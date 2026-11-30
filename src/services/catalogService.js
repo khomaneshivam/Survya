@@ -254,18 +254,35 @@ function createItem(entityId, data, tenantId = 1) {
     finalSlug = `${baseSlug}-${counter++}`;
   }
 
+  let taxRate = parseFloat(data.tax_rate !== undefined ? data.tax_rate : (data.gst_percent !== undefined ? data.gst_percent : 0));
+  let gstPercent = parseFloat(data.gst_percent !== undefined ? data.gst_percent : (data.tax_rate !== undefined ? data.tax_rate : 0));
+  const masterTaxSlabId = data.master_tax_slab_id || null;
+  if (masterTaxSlabId) {
+    try {
+      const slab = db.prepare("SELECT tax_rate FROM master_tax_slabs WHERE id = ?").get(masterTaxSlabId);
+      if (slab) {
+        taxRate = Number(slab.tax_rate);
+        gstPercent = Number(slab.tax_rate);
+      }
+    } catch (_) {}
+  }
+
+  const isTaxInclusive = data.is_tax_inclusive ? 1 : 0;
+
   const stmt = db.prepare(`
     INSERT INTO catalog_items (
       tenant_id, entity_id, category_id, item_type, title, slug, sku,
       short_description, description, image_url, gallery_json, base_price,
-      tax_rate, hsn_sac_code, max_adults, max_children, bed_type, carpet_area_sqft,
+      tax_rate, gst_percent, master_tax_slab_id, is_tax_inclusive,
+      hsn_sac_code, max_adults, max_children, bed_type, carpet_area_sqft,
       dietary_flag, spice_level, prep_time_minutes, is_sold_out_today,
       inventory_tracking, stock_quantity, low_stock_threshold, weight_grams,
       duration_minutes, buffer_minutes, is_active, sort_order, attributes_json
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, ?, ?, ?, ?,
       ?, ?, ?, ?,
       ?, ?, ?, ?,
       ?, ?, ?, ?, ?
@@ -285,7 +302,10 @@ function createItem(entityId, data, tenantId = 1) {
     data.image_url || null,
     JSON.stringify(data.gallery || []),
     parseFloat(data.base_price || 0),
-    parseFloat(data.tax_rate || 0),
+    taxRate,
+    gstPercent,
+    masterTaxSlabId,
+    isTaxInclusive,
     data.hsn_sac_code || null,
     parseInt(data.max_adults || 2, 10),
     parseInt(data.max_children || 0, 10),
@@ -330,11 +350,29 @@ function updateItem(id, data) {
 
   const fields = [
     'category_id', 'title', 'sku', 'short_description', 'description', 'image_url',
-    'base_price', 'tax_rate', 'hsn_sac_code', 'max_adults', 'max_children',
+    'base_price', 'tax_rate', 'gst_percent', 'master_tax_slab_id', 'is_tax_inclusive',
+    'hsn_sac_code', 'max_adults', 'max_children',
     'bed_type', 'carpet_area_sqft', 'dietary_flag', 'spice_level', 'prep_time_minutes',
     'is_sold_out_today', 'inventory_tracking', 'stock_quantity', 'low_stock_threshold',
     'weight_grams', 'duration_minutes', 'buffer_minutes', 'is_active', 'sort_order'
   ];
+
+  // Synchronize tax fields
+  if (data.master_tax_slab_id) {
+    try {
+      const slab = db.prepare("SELECT tax_rate FROM master_tax_slabs WHERE id = ?").get(data.master_tax_slab_id);
+      if (slab) {
+        data.tax_rate = Number(slab.tax_rate);
+        data.gst_percent = Number(slab.tax_rate);
+      }
+    } catch (_) {}
+  } else {
+    if (data.tax_rate !== undefined && data.gst_percent === undefined) {
+      data.gst_percent = data.tax_rate;
+    } else if (data.gst_percent !== undefined && data.tax_rate === undefined) {
+      data.tax_rate = data.gst_percent;
+    }
+  }
 
   const updates = [];
   const params = [];

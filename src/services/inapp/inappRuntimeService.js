@@ -871,7 +871,7 @@ function navigateSession(slug, {
   // If CRM pipeline is linked and we have a contact phone, upsert CRM record
   if (experience.crmPipelineId && contactPhone) {
     try {
-      const crmRecord = crmPipelineService.createRecord({
+      const crmRecord = crmPipelineService.upsertRecord(experience.tenant_id || 1, {
         tenantId: experience.tenant_id || 1,
         pipelineId: experience.crmPipelineId,
         contactPhone,

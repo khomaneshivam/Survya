@@ -14,8 +14,9 @@ const TABLE_SCHEMAS = {
   "campaigns": "CREATE TABLE IF NOT EXISTS `campaigns` (\n  `id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `file_name` longtext COLLATE utf8mb4_unicode_ci,\n  `total_contacts` bigint DEFAULT '0',\n  `valid_contacts` bigint DEFAULT '0',\n  `invalid_contacts` bigint DEFAULT '0',\n  `sent_count` bigint DEFAULT '0',\n  `failed_count` bigint DEFAULT '0',\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'DRAFT',\n  `message_type` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'TEMPLATE',\n  `template_name` longtext COLLATE utf8mb4_unicode_ci,\n  `template_language` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'en_US',\n  `message_body` longtext COLLATE utf8mb4_unicode_ci,\n  `mapping_config` longtext COLLATE utf8mb4_unicode_ci,\n  `delay_ms` bigint DEFAULT '250',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `started_at` datetime DEFAULT NULL,\n  `completed_at` datetime DEFAULT NULL,\n  `scheduled_at` datetime DEFAULT NULL,\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `phone_number_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `delivered_count` bigint DEFAULT '0',\n  `read_count` bigint DEFAULT '0',\n  `unknown_count` bigint DEFAULT '0',\n  `estimated_cost` double DEFAULT '0',\n  PRIMARY KEY (`id`),\n  KEY `idx_campaigns_status_scheduled` (`status`,`scheduled_at`),\n  KEY `idx_campaigns_user` (`user_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "catalog_categories": "CREATE TABLE IF NOT EXISTS `catalog_categories` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `entity_id` bigint NOT NULL,\n  `name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `slug` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `description` longtext COLLATE utf8mb4_unicode_ci,\n  `icon` longtext COLLATE utf8mb4_unicode_ci,\n  `sort_order` bigint DEFAULT '0',\n  `is_active` bigint DEFAULT '1',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "catalog_item_variants": "CREATE TABLE IF NOT EXISTS `catalog_item_variants` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `item_id` bigint NOT NULL,\n  `title` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `sku` longtext COLLATE utf8mb4_unicode_ci,\n  `price_delta` double DEFAULT '0',\n  `override_base_price` double DEFAULT NULL,\n  `stock_quantity` bigint DEFAULT '0',\n  `is_active` bigint DEFAULT '1',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-  "catalog_items": "CREATE TABLE IF NOT EXISTS `catalog_items` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `entity_id` bigint NOT NULL,\n  `category_id` bigint DEFAULT NULL,\n  `item_type` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `title` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `slug` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `sku` longtext COLLATE utf8mb4_unicode_ci,\n  `short_description` longtext COLLATE utf8mb4_unicode_ci,\n  `description` longtext COLLATE utf8mb4_unicode_ci,\n  `image_url` longtext COLLATE utf8mb4_unicode_ci,\n  `gallery_json` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '[]',\n  `base_price` double NOT NULL DEFAULT '0',\n  `tax_rate` double DEFAULT '0',\n  `hsn_sac_code` longtext COLLATE utf8mb4_unicode_ci,\n  `max_adults` bigint DEFAULT '2',\n  `max_children` bigint DEFAULT '1',\n  `bed_type` longtext COLLATE utf8mb4_unicode_ci,\n  `carpet_area_sqft` bigint DEFAULT NULL,\n  `dietary_flag` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'NONE',\n  `spice_level` bigint DEFAULT '0',\n  `prep_time_minutes` bigint DEFAULT '15',\n  `is_sold_out_today` bigint DEFAULT '0',\n  `inventory_tracking` bigint DEFAULT '1',\n  `stock_quantity` bigint DEFAULT '0',\n  `low_stock_threshold` bigint DEFAULT '5',\n  `weight_grams` double DEFAULT '0',\n  `duration_minutes` bigint DEFAULT '30',\n  `buffer_minutes` bigint DEFAULT '10',\n  `is_active` bigint DEFAULT '1',\n  `sort_order` bigint DEFAULT '0',\n  `attributes_json` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '{}',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "catalog_items": "CREATE TABLE IF NOT EXISTS `catalog_items` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `entity_id` bigint NOT NULL,\n  `category_id` bigint DEFAULT NULL,\n  `item_type` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `title` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `slug` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `sku` longtext COLLATE utf8mb4_unicode_ci,\n  `short_description` longtext COLLATE utf8mb4_unicode_ci,\n  `description` longtext COLLATE utf8mb4_unicode_ci,\n  `image_url` longtext COLLATE utf8mb4_unicode_ci,\n  `gallery_json` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '[]',\n  `base_price` double NOT NULL DEFAULT '0',\n  `tax_rate` double DEFAULT '0',\n  `gst_percent` double NOT NULL DEFAULT '0',\n  `is_tax_inclusive` tinyint(1) DEFAULT '0',\n  `hsn_sac_code` longtext COLLATE utf8mb4_unicode_ci,\n  `max_adults` bigint DEFAULT '2',\n  `max_children` bigint DEFAULT '1',\n  `bed_type` longtext COLLATE utf8mb4_unicode_ci,\n  `carpet_area_sqft` bigint DEFAULT NULL,\n  `dietary_flag` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'NONE',\n  `spice_level` bigint DEFAULT '0',\n  `prep_time_minutes` bigint DEFAULT '15',\n  `is_sold_out_today` bigint DEFAULT '0',\n  `inventory_tracking` bigint DEFAULT '1',\n  `stock_quantity` bigint DEFAULT '0',\n  `low_stock_threshold` bigint DEFAULT '5',\n  `weight_grams` double DEFAULT '0',\n  `duration_minutes` bigint DEFAULT '30',\n  `buffer_minutes` bigint DEFAULT '10',\n  `is_active` bigint DEFAULT '1',\n  `sort_order` bigint DEFAULT '0',\n  `attributes_json` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '{}',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "chat_links": "CREATE TABLE IF NOT EXISTS `chat_links` (\n  `id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `tenant_id` bigint DEFAULT '1',\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `phone_number_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `phone_number` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `title` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `slug` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `default_message` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `welcome_title` longtext COLLATE utf8mb4_unicode_ci,\n  `welcome_description` longtext COLLATE utf8mb4_unicode_ci,\n  `auto_reply_enabled` bigint DEFAULT '1',\n  `auto_reply_message` longtext COLLATE utf8mb4_unicode_ci,\n  `flow_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `category` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'GENERAL',\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'ACTIVE',\n  `clicks_count` bigint DEFAULT '0',\n  `conversations_count` bigint DEFAULT '0',\n  `last_clicked_at` datetime DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `custom_fields` text COLLATE utf8mb4_unicode_ci,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "chat_link_events": "CREATE TABLE IF NOT EXISTS `chat_link_events` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `link_id` varchar(64) NOT NULL,\n  `event_type` varchar(32) NOT NULL,\n  `visitor_ip` varchar(64) DEFAULT NULL,\n  `session_token` varchar(128) DEFAULT NULL,\n  `contact_phone` varchar(32) DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "contact_consents": "CREATE TABLE IF NOT EXISTS `contact_consents` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `contact_id` bigint NOT NULL,\n  `purpose` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'BOOKING',\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'GRANTED',\n  `source` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'WHATSAPP_INBOUND',\n  `captured_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `revoked_at` datetime DEFAULT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "contact_suppressions": "CREATE TABLE IF NOT EXISTS `contact_suppressions` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `clean_phone` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'USER_OPT_OUT',\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "contacts": "CREATE TABLE IF NOT EXISTS `contacts` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `phone_e164` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `name` longtext COLLATE utf8mb4_unicode_ci,\n  `email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `source` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'WHATSAPP',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
@@ -52,7 +53,7 @@ const TABLE_SCHEMAS = {
   "tenants": "CREATE TABLE IF NOT EXISTS `tenants` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `slug` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'ACTIVE',\n  `plan_code` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'TRIAL',\n  `subscription_status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'TRIALING',\n  `trial_ends_at` datetime DEFAULT NULL,\n  `parent_agency_tenant_id` bigint DEFAULT NULL,\n  `branding_json` json DEFAULT NULL,\n  `gstin` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `billing_address` text COLLATE utf8mb4_unicode_ci,\n  `quota_monthly_messages` int NOT NULL DEFAULT '10000',\n  `quota_waba_lines` int NOT NULL DEFAULT '1',\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `deleted_at` datetime DEFAULT NULL,\n  `deleted_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `timezone` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'Asia/Kolkata',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "tenant_subscriptions": "CREATE TABLE IF NOT EXISTS `tenant_subscriptions` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL,\n  `plan_code` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `billing_cycle` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'MONTHLY',\n  `amount_inr` double NOT NULL DEFAULT '0',\n  `gst_inr` double NOT NULL DEFAULT '0',\n  `total_inr` double NOT NULL DEFAULT '0',\n  `razorpay_subscription_id` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `razorpay_payment_id` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `invoice_number` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',\n  `period_start` datetime DEFAULT NULL,\n  `period_end` datetime DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_sub_tenant` (`tenant_id`, `status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "tenant_user_memberships": "CREATE TABLE IF NOT EXISTS `tenant_user_memberships` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `tenant_id` bigint NOT NULL,\n  `role` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ADMIN',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_user_tenant_membership` (`user_id`, `tenant_id`),\n  KEY `idx_membership_tenant` (`tenant_id`, `user_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-  "unified_order_items": "CREATE TABLE IF NOT EXISTS `unified_order_items` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `order_id` bigint NOT NULL,\n  `item_id` bigint NOT NULL,\n  `variant_id` bigint DEFAULT NULL,\n  `item_title` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `variant_title` longtext COLLATE utf8mb4_unicode_ci,\n  `quantity` bigint NOT NULL DEFAULT '1',\n  `unit_price` double NOT NULL,\n  `tax_amount` double DEFAULT '0',\n  `total_price` double NOT NULL,\n  `special_instructions` longtext COLLATE utf8mb4_unicode_ci,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "unified_order_items": "CREATE TABLE IF NOT EXISTS `unified_order_items` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `order_id` bigint NOT NULL,\n  `item_id` bigint NOT NULL,\n  `variant_id` bigint DEFAULT NULL,\n  `item_title` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `variant_title` longtext COLLATE utf8mb4_unicode_ci,\n  `quantity` bigint NOT NULL DEFAULT '1',\n  `unit_price` double NOT NULL,\n  `tax_rate` double DEFAULT '0',\n  `is_tax_inclusive` tinyint(1) DEFAULT '0',\n  `tax_amount` double DEFAULT '0',\n  `total_price` double NOT NULL,\n  `special_instructions` longtext COLLATE utf8mb4_unicode_ci,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "unified_orders": "CREATE TABLE IF NOT EXISTS `unified_orders` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `entity_id` bigint NOT NULL,\n  `order_number` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `domain` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_phone` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `customer_email` longtext COLLATE utf8mb4_unicode_ci,\n  `source` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'CHAT_LINK',\n  `link_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `check_in_date` longtext COLLATE utf8mb4_unicode_ci,\n  `check_out_date` longtext COLLATE utf8mb4_unicode_ci,\n  `table_number` longtext COLLATE utf8mb4_unicode_ci,\n  `appointment_slot` longtext COLLATE utf8mb4_unicode_ci,\n  `shipping_address_json` longtext COLLATE utf8mb4_unicode_ci,\n  `subtotal` double NOT NULL DEFAULT '0',\n  `tax_total` double NOT NULL DEFAULT '0',\n  `discount_total` double DEFAULT '0',\n  `grand_total` double NOT NULL DEFAULT '0',\n  `currency` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'INR',\n  `order_status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'PENDING',\n  `payment_status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'UNPAID',\n  `payment_method` longtext COLLATE utf8mb4_unicode_ci,\n  `payment_reference` longtext COLLATE utf8mb4_unicode_ci,\n  `notes` longtext COLLATE utf8mb4_unicode_ci,\n  `metadata_json` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '{}',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "users": "CREATE TABLE IF NOT EXISTS `users` (\n  `id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `email` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `phone` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `password_hash` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `role` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'USER',\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'ACTIVE',\n  `assigned_phone_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `last_login_at` datetime DEFAULT NULL,\n  `tenant_id` bigint DEFAULT '1',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "waba_phone_numbers": "CREATE TABLE IF NOT EXISTS `waba_phone_numbers` (\n  `id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `display_name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `phone_number` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `phone_number_id` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `waba_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `quality_rating` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'GREEN',\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'VERIFIED',\n  `is_default` bigint DEFAULT '0',\n  `registered_by` longtext COLLATE utf8mb4_unicode_ci,\n  `access_token` longtext COLLATE utf8mb4_unicode_ci,\n  `access_token_enc` longtext COLLATE utf8mb4_unicode_ci,\n  `token_type` varchar(50) COLLATE utf8mb4_unicode_ci DEFAULT 'PERMANENT',\n  `coexistence_mode` tinyint(1) NOT NULL DEFAULT '0',\n  `embedded_signup_version` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'v4',\n  `last_verified_at` datetime DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
@@ -79,7 +80,7 @@ const TABLE_SCHEMAS = {
   "inapp_sessions": "CREATE TABLE IF NOT EXISTS `inapp_sessions` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint NOT NULL,\n  `session_token` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `visitor_phone` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `visitor_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `visitor_email` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `current_screen_key` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'welcome',\n  `navigation_stack_json` longtext COLLATE utf8mb4_unicode_ci,\n  `state_data_json` longtext COLLATE utf8mb4_unicode_ci,\n  `crm_record_id` bigint DEFAULT NULL,\n  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ACTIVE',\n  `last_activity_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `expires_at` datetime DEFAULT NULL,\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `idx_inapp_session_token` (`session_token`),\n  KEY `idx_inapp_session_exp` (`tenant_id`, `experience_id`, `status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "inapp_rate_negotiations": "CREATE TABLE IF NOT EXISTS `inapp_rate_negotiations` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint NOT NULL,\n  `session_id` bigint DEFAULT NULL,\n  `catalog_item_id` bigint DEFAULT NULL,\n  `item_title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `quantity` int NOT NULL DEFAULT '1',\n  `base_unit_price` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `customer_offer_price` decimal(12,2) NOT NULL DEFAULT '0.00',\n  `agent_counter_price` decimal(12,2) DEFAULT NULL,\n  `approved_final_price` decimal(12,2) DEFAULT NULL,\n  `notes` text COLLATE utf8mb4_unicode_ci,\n  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING_AGENT',\n  `assigned_user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `valid_until` datetime DEFAULT NULL,\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `created_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT 'system',\n  `updated_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT 'system',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_inapp_neg_session` (`session_id`),\n  KEY `idx_inapp_neg_exp` (`tenant_id`, `experience_id`, `status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "inapp_call_requests": "CREATE TABLE IF NOT EXISTS `inapp_call_requests` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint NOT NULL,\n  `session_id` bigint DEFAULT NULL,\n  `visitor_phone` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `visitor_name` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `call_type` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'INSTANT_CALLBACK',\n  `topic` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT '',\n  `preferred_slot_at` datetime DEFAULT NULL,\n  `sla_deadline_at` datetime DEFAULT NULL,\n  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'QUEUED',\n  `assigned_user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `call_notes` text COLLATE utf8mb4_unicode_ci,\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `created_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT 'system',\n  `updated_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT 'system',\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_inapp_call_session` (`session_id`),\n  KEY `idx_inapp_call_exp` (`tenant_id`, `experience_id`, `status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-  "system_job_queue": "CREATE TABLE IF NOT EXISTS `system_job_queue` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` int NOT NULL DEFAULT '1',\n  `queue_name` varchar(48) NOT NULL DEFAULT 'default',\n  `job_type` varchar(64) NOT NULL,\n  `idempotency_key` varchar(160) DEFAULT NULL,\n  `payload_json` json NOT NULL,\n  `priority` int NOT NULL DEFAULT '50',\n  `status` varchar(24) NOT NULL DEFAULT 'PENDING',\n  `run_at` datetime NOT NULL,\n  `attempts` int NOT NULL DEFAULT '0',\n  `max_attempts` int NOT NULL DEFAULT '5',\n  `locked_by` varchar(96) DEFAULT NULL,\n  `locked_at` datetime DEFAULT NULL,\n  `last_error` text,\n  `completed_at` datetime DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_system_job_idempotency` (`idempotency_key`),\n  KEY `idx_job_claim` (`queue_name`, `status`, `run_at`, `priority`),\n  KEY `idx_job_stale_lock` (`status`, `locked_at`),\n  KEY `idx_job_tenant_status` (`tenant_id`, `status`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "system_job_queue": "CREATE TABLE IF NOT EXISTS `system_job_queue` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` int NOT NULL DEFAULT '1',\n  `queue_name` varchar(48) NOT NULL DEFAULT 'default',\n  `job_type` varchar(64) NOT NULL,\n  `idempotency_key` varchar(160) DEFAULT NULL,\n  `payload_json` json NOT NULL,\n  `priority` int NOT NULL DEFAULT '50',\n  `status` varchar(24) NOT NULL DEFAULT 'PENDING',\n  `run_at` datetime NOT NULL,\n  `attempts` int NOT NULL DEFAULT '0',\n  `max_attempts` int NOT NULL DEFAULT '5',\n  `locked_by` varchar(96) DEFAULT NULL,\n  `locked_at` datetime DEFAULT NULL,\n  `last_error` text,\n  `completed_at` datetime DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_system_job_idempotency` (`idempotency_key`),\n  KEY `idx_job_claim` (`queue_name`, `status`, `run_at`, `priority`),\n  KEY `idx_job_stale_lock` (`status`, `locked_at`),\n  KEY `idx_job_tenant_status` (`tenant_id`, `status`, `created_at`),\n  KEY `idx_job_purge` (`status`, `updated_at`),\n  KEY `idx_job_active_type` (`status`, `job_type`, `tenant_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "system_job_schedules": "CREATE TABLE IF NOT EXISTS `system_job_schedules` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` int NOT NULL DEFAULT '1',\n  `schedule_name` varchar(64) NOT NULL,\n  `job_type` varchar(64) NOT NULL,\n  `queue_name` varchar(48) NOT NULL DEFAULT 'maintenance',\n  `cron_expression` varchar(64) DEFAULT NULL,\n  `interval_seconds` int NOT NULL DEFAULT '60',\n  `payload_json` json DEFAULT NULL,\n  `is_enabled` tinyint(1) NOT NULL DEFAULT '1',\n  `last_enqueued_at` datetime DEFAULT NULL,\n  `next_run_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_system_job_schedule_name` (`schedule_name`),\n  KEY `idx_sched_next` (`is_enabled`, `next_run_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "contact_marketing_cooldowns": "CREATE TABLE IF NOT EXISTS `contact_marketing_cooldowns` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` int NOT NULL DEFAULT '1',\n  `phone_e164` varchar(32) NOT NULL,\n  `phone_number_id` varchar(64) DEFAULT NULL,\n  `error_code` int NOT NULL DEFAULT '131049',\n  `reason` text DEFAULT NULL,\n  `cooldown_until` datetime NOT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uk_cooldown_tenant_phone` (`tenant_id`, `phone_e164`),\n  KEY `idx_cooldown_until` (`tenant_id`, `cooldown_until`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "ai_knowledge_sources": "CREATE TABLE IF NOT EXISTS `ai_knowledge_sources` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `source_type` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'TEXT_FAQ',\n  `content_text` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `tags_json` json DEFAULT NULL,\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `deleted_at` datetime DEFAULT NULL,\n  `deleted_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `updated_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_ai_know_tenant` (`tenant_id`, `active_status`, `delete_status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
@@ -147,6 +148,9 @@ const INDEXES = [
   "CREATE INDEX idx_chat_links_slug ON chat_links (slug)",
   "CREATE INDEX idx_chat_links_tenant ON chat_links (tenant_id, status)",
   "CREATE INDEX idx_chat_links_phone ON chat_links (phone_number(64))",
+  "CREATE INDEX idx_chat_link_events_lookup ON chat_link_events (tenant_id, link_id, event_type, created_at)",
+  "CREATE INDEX idx_job_purge ON system_job_queue (status, updated_at)",
+  "CREATE INDEX idx_job_active_type ON system_job_queue (status, job_type, tenant_id)",
   "CREATE INDEX idx_auto_booking_user ON automated_booking_dispatches (user_id)",
   "CREATE INDEX idx_contacts_tenant_phone ON contacts (tenant_id, phone_e164(64))",
   "CREATE INDEX idx_room_types_tenant_prop ON room_types (tenant_id, property_id)",
@@ -549,6 +553,14 @@ function runColumnMigrations(db) {
     if (!ciCols.includes("master_unit_id")) db.exec("ALTER TABLE catalog_items ADD COLUMN master_unit_id BIGINT NULL AFTER master_category_id");
     if (!ciCols.includes("master_tax_slab_id")) db.exec("ALTER TABLE catalog_items ADD COLUMN master_tax_slab_id BIGINT NULL AFTER master_unit_id");
     if (!ciCols.includes("master_location_id")) db.exec("ALTER TABLE catalog_items ADD COLUMN master_location_id BIGINT NULL AFTER master_tax_slab_id");
+    if (!ciCols.includes("is_tax_inclusive")) db.exec("ALTER TABLE catalog_items ADD COLUMN is_tax_inclusive TINYINT(1) DEFAULT 0");
+  } catch (e) {}
+
+  // Ensure unified_order_items has is_tax_inclusive and tax_rate columns
+  try {
+    const uoiCols = db.prepare("DESCRIBE unified_order_items").all().map(c => c.Field);
+    if (!uoiCols.includes("is_tax_inclusive")) db.exec("ALTER TABLE unified_order_items ADD COLUMN is_tax_inclusive TINYINT(1) DEFAULT 0");
+    if (!uoiCols.includes("tax_rate")) db.exec("ALTER TABLE unified_order_items ADD COLUMN tax_rate DOUBLE DEFAULT 0");
   } catch (e) {}
 
   // Ensure catalog_item_media has universal multi-sector columns
@@ -1129,40 +1141,40 @@ function seedDefaults(db, config) {
       const insertItem = db.prepare(`
         INSERT INTO catalog_items (
           id, tenant_id, entity_id, category_id, item_type, title, slug, sku,
-          short_description, description, base_price, tax_rate, max_adults, max_children,
+          short_description, description, base_price, tax_rate, gst_percent, max_adults, max_children,
           bed_type, carpet_area_sqft, stock_quantity, stock_qty, is_active, sort_order
-        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50, 50, 1, ?)
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50, 50, 1, ?)
       `);
       insertItem.run(
         1, 1, 1, 'ROOM', 'Deluxe Sea View Villa', 'deluxe-sea-view-villa', 'VILLA-SEA-01',
         'King bed, panoramic ocean view balcony, complimentary breakfast',
         'Wake up to the Arabian Sea with direct private beach access and open-air rain shower.',
-        8500.0, 12.0, 2, 1, 'King Bed', 480, 1
+        8500.0, 12.0, 12.0, 2, 1, 'King Bed', 480, 1
       );
       insertItem.run(
         2, 1, 1, 'ROOM', 'Private Pool Villa Deluxe', 'private-pool-villa-deluxe', 'VILLA-POOL-02',
         'Private plunge pool, sundeck, butler service',
         'Exclusive 2-bedroom luxury villa with private 25ft swimming pool and private dining gazebos.',
-        12500.0, 18.0, 4, 2, '2x King Beds', 850, 2
+        12500.0, 18.0, 18.0, 4, 2, '2x King Beds', 850, 2
       );
       insertItem.run(
         3, 1, 2, 'ROOM', 'Coconut Grove Cottage', 'coconut-grove-cottage', 'COTTAGE-COCO-03',
         'Detached cottage in natural palm trees, quiet serenity',
         'Spacious eco-friendly cottage with wooden interiors, hammock verandah, and high-speed Wi-Fi.',
-        5200.0, 12.0, 3, 1, 'Queen + Single Bed', 360, 3
+        5200.0, 12.0, 12.0, 3, 1, 'Queen + Single Bed', 360, 3
       );
 
       const insertFood = db.prepare(`
         INSERT INTO catalog_items (
           id, tenant_id, entity_id, category_id, item_type, title, slug, sku,
-          short_description, base_price, tax_rate, dietary_flag, spice_level,
+          short_description, base_price, tax_rate, gst_percent, dietary_flag, spice_level,
           prep_time_minutes, is_sold_out_today, stock_quantity, stock_qty, is_active, sort_order
-        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50, 50, 1, ?)
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50, 50, 1, ?)
       `);
-      insertFood.run(4, 2, 3, 'FOOD', 'Authentic Surmai Fish Thali', 'surmai-fish-thali', 'DISH-SURMAI-01', 'Fresh Kingfish fry, Malvani curry, 2 bhakris, tisrya masala & solkadhi', 480.0, 5.0, 'NON_VEG', 2, 20, 0, 1);
-      insertFood.run(5, 2, 3, 'FOOD', 'Butter Garlic Prawns (Tawa)', 'butter-garlic-prawns', 'DISH-PRAWN-02', 'Jumbo Arabian sea prawns tossed in golden garlic and compound butter', 420.0, 5.0, 'NON_VEG', 1, 15, 0, 2);
-      insertFood.run(6, 2, 4, 'FOOD', 'Artisanal Margherita Pizza (12")', 'margherita-pizza', 'DISH-PIZZA-01', 'San Marzano tomato sauce, fresh buffalo mozzarella, fresh basil', 380.0, 5.0, 'VEG', 0, 12, 0, 3);
-      insertFood.run(7, 2, 5, 'FOOD', 'Chilled Kokum Solkadhi Cooler', 'kokum-solkadhi', 'BEV-SOLKADHI-01', 'Hand-extracted coconut milk with kokum, garlic, and fresh green chili', 110.0, 5.0, 'VEGAN', 1, 5, 0, 4);
+      insertFood.run(4, 2, 3, 'FOOD', 'Authentic Surmai Fish Thali', 'surmai-fish-thali', 'DISH-SURMAI-01', 'Fresh Kingfish fry, Malvani curry, 2 bhakris, tisrya masala & solkadhi', 480.0, 5.0, 5.0, 'NON_VEG', 2, 20, 0, 1);
+      insertFood.run(5, 2, 3, 'FOOD', 'Butter Garlic Prawns (Tawa)', 'butter-garlic-prawns', 'DISH-PRAWN-02', 'Jumbo Arabian sea prawns tossed in golden garlic and compound butter', 420.0, 5.0, 5.0, 'NON_VEG', 1, 15, 0, 2);
+      insertFood.run(6, 2, 4, 'FOOD', 'Artisanal Margherita Pizza (12")', 'margherita-pizza', 'DISH-PIZZA-01', 'San Marzano tomato sauce, fresh buffalo mozzarella, fresh basil', 380.0, 5.0, 5.0, 'VEG', 0, 12, 0, 3);
+      insertFood.run(7, 2, 5, 'FOOD', 'Chilled Kokum Solkadhi Cooler', 'kokum-solkadhi', 'BEV-SOLKADHI-01', 'Hand-extracted coconut milk with kokum, garlic, and fresh green chili', 110.0, 5.0, 5.0, 'VEGAN', 1, 5, 0, 4);
 
       const insertMatrix = db.prepare(`
         INSERT IGNORE INTO daily_inventory_matrix (
@@ -1312,6 +1324,62 @@ function seedDefaults(db, config) {
     }
   } catch (_) {}
 
+  // 10c. Idempotent Baseline Tax Slabs & Catalog Item Tax Binding
+  try {
+    const insertTaxSlab = db.prepare(`
+      INSERT INTO master_tax_slabs (
+        tenant_id, slab_code, title, tax_rate, cgst_rate, sgst_rate, igst_rate, is_default, active_status, delete_status
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, 1, 0)
+    `);
+    const existingSlabs = db.prepare("SELECT slab_code FROM master_tax_slabs WHERE tenant_id = 1").all().map(s => s.slab_code);
+    const defaultSlabs = [
+      { code: 'SLAB_0', title: 'GST 0% (Exempt)', rate: 0.0, cgst: 0.0, sgst: 0.0, igst: 0.0, isDefault: 0 },
+      { code: 'SLAB_5', title: 'GST 5% (F&B / Essential)', rate: 5.0, cgst: 2.5, sgst: 2.5, igst: 5.0, isDefault: 0 },
+      { code: 'SLAB_12', title: 'GST 12% (Standard Room / Services)', rate: 12.0, cgst: 6.0, sgst: 6.0, igst: 12.0, isDefault: 1 },
+      { code: 'SLAB_18', title: 'GST 18% (Luxury / Premium)', rate: 18.0, cgst: 9.0, sgst: 9.0, igst: 18.0, isDefault: 0 },
+      { code: 'SLAB_28', title: 'GST 28% (Super Luxury)', rate: 28.0, cgst: 14.0, sgst: 14.0, igst: 28.0, isDefault: 0 }
+    ];
+    for (const s of defaultSlabs) {
+      if (!existingSlabs.includes(s.code)) {
+        insertTaxSlab.run(s.code, s.title, s.rate, s.cgst, s.sgst, s.igst, s.isDefault);
+      }
+    }
+
+    // Sync gst_percent with tax_rate where missing
+    db.prepare(`
+      UPDATE catalog_items
+      SET gst_percent = tax_rate
+      WHERE COALESCE(gst_percent, 0) = 0 AND COALESCE(tax_rate, 0) > 0
+    `).run();
+
+    const slab5 = db.prepare("SELECT id FROM master_tax_slabs WHERE tenant_id = 1 AND slab_code = 'SLAB_5' LIMIT 1").get();
+    if (slab5?.id) {
+      db.prepare(`
+        UPDATE catalog_items
+        SET master_tax_slab_id = ?, gst_percent = 5.0, tax_rate = 5.0
+        WHERE tenant_id = 1 AND (id IN (4, 5, 6, 7) OR item_type = 'FOOD') AND (master_tax_slab_id IS NULL OR gst_percent = 0)
+      `).run(slab5.id);
+    }
+
+    const slab12 = db.prepare("SELECT id FROM master_tax_slabs WHERE tenant_id = 1 AND slab_code = 'SLAB_12' LIMIT 1").get();
+    if (slab12?.id) {
+      db.prepare(`
+        UPDATE catalog_items
+        SET master_tax_slab_id = ?, gst_percent = 12.0, tax_rate = 12.0
+        WHERE tenant_id = 1 AND id IN (1, 3) AND (master_tax_slab_id IS NULL OR gst_percent = 0)
+      `).run(slab12.id);
+    }
+
+    const slab18 = db.prepare("SELECT id FROM master_tax_slabs WHERE tenant_id = 1 AND slab_code = 'SLAB_18' LIMIT 1").get();
+    if (slab18?.id) {
+      db.prepare(`
+        UPDATE catalog_items
+        SET master_tax_slab_id = ?, gst_percent = 18.0, tax_rate = 18.0
+        WHERE tenant_id = 1 AND id = 2 AND (master_tax_slab_id IS NULL OR gst_percent = 0)
+      `).run(slab18.id);
+    }
+  } catch (_) {}
+
   // 11. Seed Default Dynamic CRM Pipelines
   try {
     const pipelineCount = db.prepare("SELECT COUNT(*) as count FROM crm_pipelines WHERE tenant_id = 1 AND delete_status = 0").get()?.count || 0;
@@ -1401,23 +1469,32 @@ function seedDefaults(db, config) {
   // 4. Default System Job Schedules for Transactional Worker
   try {
     const defaultSchedules = [
-      ["session_cleanup_sweep", "SESSION_CLEANUP", "maintenance", 60, JSON.stringify({ sweepType: "ALL" })],
-      ["callback_sla_check_sweep", "CALLBACK_SLA_CHECK", "high_priority", 30, JSON.stringify({})],
-      ["negotiation_expire_sweep", "NEGOTIATION_EXPIRE", "maintenance", 60, JSON.stringify({})],
-      ["abandoned_inapp_nudge_sweep", "ABANDONED_INAPP_NUDGE", "workflows", 300, JSON.stringify({})],
-      ["campaign_broadcast_sweep", "BROADCAST_DISPATCH", "broadcasts", 10, JSON.stringify({})],
-      ["release_expired_holds_sweep", "RELEASE_EXPIRED_HOLDS", "maintenance", 60, JSON.stringify({})],
+      ["session_cleanup_sweep", "SESSION_CLEANUP", "maintenance", 300, JSON.stringify({ sweepType: "ALL" })],
+      ["callback_sla_check_sweep", "CALLBACK_SLA_CHECK", "high_priority", 300, JSON.stringify({})],
+      ["negotiation_expire_sweep", "NEGOTIATION_EXPIRE", "maintenance", 300, JSON.stringify({})],
+      ["abandoned_inapp_nudge_sweep", "ABANDONED_INAPP_NUDGE", "workflows", 3600, JSON.stringify({ disabled: true })],
+      ["campaign_broadcast_sweep", "BROADCAST_DISPATCH", "broadcasts", 15, JSON.stringify({})],
+      ["release_expired_holds_sweep", "RELEASE_EXPIRED_HOLDS", "maintenance", 300, JSON.stringify({})],
       ["rollup_flow_dropoffs_sweep", "ROLLUP_FLOW_DROPOFFS", "maintenance", 600, JSON.stringify({})],
-      ["prune_old_events_sweep", "PRUNE_OLD_EVENTS", "maintenance", 86400, JSON.stringify({ thresholdDays: 90 })]
+      ["prune_old_events_sweep", "PRUNE_OLD_EVENTS", "maintenance", 86400, JSON.stringify({ thresholdDays: 90 })],
+      ["prune_maintenance_records_sweep", "PRUNE_MAINTENANCE_RECORDS", "maintenance", 86400, JSON.stringify({ jobRetentionDays: 7, logRetentionDays: 14, tokenRetentionDays: 7 })]
     ];
     for (const [sName, jType, qName, intervalSec, pJson] of defaultSchedules) {
       const exists = db.prepare("SELECT id FROM system_job_schedules WHERE schedule_name = ?").get(sName);
       if (!exists) {
+        const isEnabled = sName === "abandoned_inapp_nudge_sweep" ? 0 : 1;
         db.prepare(`
           INSERT INTO system_job_schedules (
             tenant_id, schedule_name, job_type, queue_name, interval_seconds, payload_json, is_enabled, next_run_at
-          ) VALUES (1, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
-        `).run(sName, jType, qName, intervalSec, pJson);
+          ) VALUES (1, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        `).run(sName, jType, qName, intervalSec, pJson, isEnabled);
+      } else {
+        // Refresh interval_seconds and retired status
+        if (sName === "abandoned_inapp_nudge_sweep") {
+          db.prepare("UPDATE system_job_schedules SET is_enabled = 0, interval_seconds = ? WHERE schedule_name = ?").run(intervalSec, sName);
+        } else {
+          db.prepare("UPDATE system_job_schedules SET interval_seconds = ? WHERE schedule_name = ? AND interval_seconds < ?").run(intervalSec, sName, intervalSec);
+        }
       }
     }
   } catch (schedErr) {

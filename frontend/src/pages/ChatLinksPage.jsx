@@ -560,7 +560,12 @@ export default function ChatLinksPage({ onNavigate }) {
           <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{r.clicks_count || 0}</span>
           <span style={{ color: 'var(--text-muted)' }}> clicks · </span>
           <span style={{ fontWeight: 600, color: 'var(--sarvya-blue)' }}>{r.conversations_count || 0}</span>
-          <span style={{ color: 'var(--text-muted)' }}> chats</span>
+          <span style={{ color: 'var(--text-muted)' }}> convos</span>
+          {Number(r.clicks_count) > 0 && (
+            <span style={{ marginLeft: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
+              ({Math.min(100, Math.round(((r.conversations_count || 0) / r.clicks_count) * 100))}%)
+            </span>
+          )}
         </div>
       )
     },

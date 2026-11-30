@@ -481,6 +481,56 @@ class JobWorkerEngine extends EventEmitter {
       const res = flowAnalyticsService.pruneOldEvents(thresholdDays);
       return res;
     });
+
+    // 17. Maintenance: Automated Queue, Webhook & Token Retention Pruner
+    this.registerHandler("PRUNE_MAINTENANCE_RECORDS", async (payload, job) => {
+      const { db } = require("../../config/database");
+      const jobRetentionDays = payload?.jobRetentionDays || 7;
+      const logRetentionDays = payload?.logRetentionDays || 14;
+      const tokenRetentionDays = payload?.tokenRetentionDays || 7;
+
+      const cutoffJobs = new Date(Date.now() - jobRetentionDays * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+      const cutoffLogs = new Date(Date.now() - logRetentionDays * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+      const cutoffTokens = new Date(Date.now() - tokenRetentionDays * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+
+      let purgedJobs = 0;
+      let purgedLogs = 0;
+      let purgedTokens = 0;
+
+      // 1. Purge completed and cancelled jobs > 7 days
+      try {
+        const resJobs = db.prepare(`
+          DELETE FROM system_job_queue
+          WHERE status IN ('COMPLETED', 'CANCELLED') AND updated_at < ?
+        `).run(cutoffJobs);
+        purgedJobs = resJobs.changes || 0;
+      } catch (_) {}
+
+      // 2. Purge webhook idempotency and ingress logs > 14 days
+      try {
+        const resLogs = db.prepare(`
+          DELETE FROM webhook_logs
+          WHERE received_at < ?
+        `).run(cutoffLogs);
+        purgedLogs = resLogs.changes || 0;
+      } catch (_) {}
+
+      // 3. Purge expired guest tokens / continuation tokens > 7 days
+      try {
+        const resTokens = db.prepare(`
+          DELETE FROM guest_tokens
+          WHERE expires_at < ?
+        `).run(cutoffTokens);
+        purgedTokens = resTokens.changes || 0;
+      } catch (_) {}
+
+      return {
+        purgedJobs,
+        purgedLogs,
+        purgedTokens,
+        message: `Pruned ${purgedJobs} completed/cancelled jobs, ${purgedLogs} webhook logs, and ${purgedTokens} expired tokens. Protected financial, audit, and DPDP records.`
+      };
+    });
   }
 
   /**
@@ -719,10 +769,60 @@ class JobWorkerEngine extends EventEmitter {
   }
 
   /**
+   * Evaluates if a recurring schedule has actionable work before queuing
+   */
+  async _isScheduleEligible(conn, sched) {
+    try {
+      const jType = sched.job_type;
+      const { db } = require("../../config/database");
+
+      if (jType === "CALLBACK_SLA_CHECK") {
+        const hasWork = db.prepare("SELECT 1 FROM inapp_call_requests WHERE status = 'REQUESTED' LIMIT 1").get();
+        return Boolean(hasWork);
+      }
+      if (jType === "RELEASE_EXPIRED_HOLDS") {
+        const hasWork = db.prepare("SELECT 1 FROM booking_holds WHERE status = 'ACTIVE' AND expires_at <= CURRENT_TIMESTAMP LIMIT 1").get();
+        return Boolean(hasWork);
+      }
+      if (jType === "ROLLUP_FLOW_DROPOFFS") {
+        const hasWork = db.prepare("SELECT 1 FROM conversation_flow_sessions WHERE status = 'DROPPED_OFF' AND dropoff_logged_at IS NULL LIMIT 1").get();
+        return Boolean(hasWork);
+      }
+      if (jType === "BROADCAST_DISPATCH") {
+        const hasWork = db.prepare("SELECT 1 FROM whatsapp_campaigns WHERE status IN ('QUEUED', 'SENDING') LIMIT 1").get();
+        return Boolean(hasWork);
+      }
+      if (jType === "ABANDONED_INAPP_NUDGE") {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return true; // Fail-open so unexpected errors do not block processing
+    }
+  }
+
+  /**
    * Inspects system_job_schedules and enqueues due recurring jobs
+   * Employs MySQL leader election lock to eliminate worker stampedes
+   * Eliminates empty recurring runs when no actionable records exist
    */
   async _syncRecurringSchedules(conn) {
+    let hasLock = true;
+    let mysqlLockAcquired = false;
     try {
+      try {
+        const [lockRows] = await conn.query("SELECT GET_LOCK('survya_scheduler_leader', 0) as locked");
+        if (lockRows && lockRows[0] && Number(lockRows[0].locked) === 0) {
+          hasLock = false;
+        } else if (lockRows && lockRows[0] && Number(lockRows[0].locked) === 1) {
+          mysqlLockAcquired = true;
+        }
+      } catch (_) {
+        // Fallback for non-MySQL/SQLite environments
+      }
+
+      if (!hasLock) return;
+
       const [dueSchedules] = await conn.query(`
         SELECT *
         FROM system_job_schedules
@@ -733,9 +833,23 @@ class JobWorkerEngine extends EventEmitter {
       if (!dueSchedules || dueSchedules.length === 0) return;
 
       for (const sched of dueSchedules) {
-        // Idempotency key per schedule trigger slot (e.g. schedName_minuteBucket)
-        const minuteBucket = Math.floor(Date.now() / 60000);
-        const idempotencyKey = `sched_${sched.schedule_name}_${minuteBucket}`;
+        const intervalSec = Math.max(10, parseInt(sched.interval_seconds, 10) || 60);
+
+        // Pre-check if schedule has actionable work before queuing
+        const isEligible = await this._isScheduleEligible(conn, sched);
+        if (!isEligible) {
+          await conn.query(`
+            UPDATE system_job_schedules
+            SET next_run_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND),
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `, [intervalSec, sched.id]);
+          continue;
+        }
+
+        // Sub-minute accurate bucket based on intervalSec
+        const bucket = Math.floor(Date.now() / (intervalSec * 1000));
+        const idempotencyKey = `sched_${sched.schedule_name}_${bucket}`;
 
         let payloadStr = "{}";
         if (sched.payload_json) {
@@ -759,7 +873,6 @@ class JobWorkerEngine extends EventEmitter {
         ]);
 
         // Advance next_run_at
-        const intervalSec = Math.max(10, parseInt(sched.interval_seconds, 10) || 60);
         await conn.query(`
           UPDATE system_job_schedules
           SET last_enqueued_at = UTC_TIMESTAMP(),
@@ -770,6 +883,12 @@ class JobWorkerEngine extends EventEmitter {
       }
     } catch (schedErr) {
       console.warn("[JobWorkerEngine] Schedule sync warning:", schedErr.message);
+    } finally {
+      if (mysqlLockAcquired) {
+        try {
+          await conn.query("SELECT RELEASE_LOCK('survya_scheduler_leader')");
+        } catch (_) {}
+      }
     }
   }
 }

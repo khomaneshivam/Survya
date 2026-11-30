@@ -333,7 +333,7 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
     throw new Error("Enquiry not found.");
   }
 
-  const ALLOWED_STATUSES = ["NEW", "QUALIFIED", "QUOTED", "WON", "LOST", "CANCELLED"];
+  const ALLOWED_STATUSES = ["NEW", "QUALIFIED", "QUOTED", "WON", "CONFIRMED", "LOST", "CANCELLED"];
   let newStatus = existing.status;
 
   if (data.status) {
@@ -403,7 +403,86 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
     lost_reason
   });
 
+  if (newStatus === "WON" || newStatus === "CONFIRMED") {
+    try {
+      syncWonEnquiryToFulfillmentAndCrm(tenantId, id);
+    } catch (syncErr) {
+      console.warn("[enquiryService] Won enquiry sync warning:", syncErr.message);
+    }
+  }
+
   return getEnquiryById(tenantId, id);
+}
+
+/**
+ * Synchronize a Won or Confirmed enquiry to universal_transactions and CRM fulfillment idempotently.
+ */
+function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
+  const enquiry = getEnquiryById(tenantId, enquiryId);
+  if (!enquiry || (enquiry.status !== "WON" && enquiry.status !== "CONFIRMED")) return null;
+
+  const refCode = `TXN-ENQ-${enquiry.id}`;
+  const existingTxn = db.prepare("SELECT id FROM universal_transactions WHERE reference_code = ?").get(refCode);
+
+  // Get latest quote if any
+  const latestQuote = enquiry.quotes && enquiry.quotes.length > 0 ? enquiry.quotes[0] : null;
+  const grandTotal = Number(latestQuote?.total || 0);
+  const subtotal = Number(latestQuote?.subtotal || grandTotal);
+  const tax = Number(latestQuote?.tax_total || latestQuote?.tax || 0);
+
+  if (!existingTxn) {
+    try {
+      db.prepare(`
+        INSERT INTO universal_transactions (
+          tenant_id, reference_code, transaction_type, source_channel,
+          customer_phone, customer_name, customer_email,
+          service_date, service_end_date,
+          subtotal_amount, tax_amount, grand_total,
+          deposit_due, amount_paid, balance_due,
+          currency, payment_status, fulfillment_status,
+          notes, metadata_json, created_at, updated_at
+        ) VALUES (
+          ?, ?, 'HOSPITALITY_STAY', 'CRM_ENQUIRY',
+          ?, ?, ?,
+          ?, ?,
+          ?, ?, ?,
+          0, ?, 0,
+          'INR', 'PAID', 'CONFIRMED',
+          ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+        )
+      `).run(
+        tenantId,
+        refCode,
+        enquiry.phone_e164,
+        enquiry.guest_name || "Guest",
+        enquiry.guest_email || null,
+        enquiry.check_in ? String(enquiry.check_in).split("T")[0] : null,
+        enquiry.check_out ? String(enquiry.check_out).split("T")[0] : null,
+        subtotal,
+        tax,
+        grandTotal,
+        grandTotal,
+        enquiry.notes || `Booking confirmed from Enquiry #${enquiry.id}`,
+        JSON.stringify({
+          enquiry_id: enquiry.id,
+          room_preference: enquiry.room_preference,
+          room_type_id: enquiry.room_type_id,
+          room_type_name: enquiry.room_type_name
+        })
+      );
+    } catch (err) {
+      console.warn("[enquiryService] Failed to insert universal_transaction for enquiry:", err.message);
+    }
+  }
+
+  // Update latest quote to ACCEPTED if it was DRAFT or SENT
+  if (latestQuote && (latestQuote.status === "DRAFT" || latestQuote.status === "SENT")) {
+    try {
+      db.prepare("UPDATE quotes SET status = 'ACCEPTED', updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(latestQuote.id);
+    } catch (_) {}
+  }
+
+  return true;
 }
 
 /**
@@ -553,5 +632,6 @@ module.exports = {
   listEnquiries,
   getEnquiryById,
   updateEnquiry,
-  getDashboardSummary
+  getDashboardSummary,
+  syncWonEnquiryToFulfillmentAndCrm
 };

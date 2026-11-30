@@ -1,5 +1,22 @@
 const { db } = require("../config/database");
 
+function round2(val) {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+function resolveTaxRate(catalogItem) {
+  if (catalogItem.master_tax_rate !== null && catalogItem.master_tax_rate !== undefined) {
+    return Number(catalogItem.master_tax_rate);
+  }
+  if (catalogItem.gst_percent !== null && catalogItem.gst_percent !== undefined && Number(catalogItem.gst_percent) > 0) {
+    return Number(catalogItem.gst_percent);
+  }
+  if (catalogItem.tax_rate !== null && catalogItem.tax_rate !== undefined && Number(catalogItem.tax_rate) > 0) {
+    return Number(catalogItem.tax_rate);
+  }
+  return Number(catalogItem.gst_percent || catalogItem.tax_rate || 0);
+}
+
 /**
  * Generates human-friendly unique order number: ORD-2026-9281
  */
@@ -46,6 +63,15 @@ function createOrder(data, tenantId = 1) {
       if (variant) {
         variantTitle = variant.title;
         unitPrice = variant.override_base_price !== null ? variant.override_base_price : (catalogItem.base_price + (variant.price_delta || 0));
+      } else if (catalogItem.variants_json) {
+        try {
+          const varList = typeof catalogItem.variants_json === 'string' ? JSON.parse(catalogItem.variants_json) : catalogItem.variants_json;
+          const matched = Array.isArray(varList) ? varList.find(v => String(v.id) === String(it.variant_id) || String(v.sku) === String(it.variant_id)) : null;
+          if (matched) {
+            variantTitle = matched.title || matched.name;
+            unitPrice = matched.override_base_price !== undefined ? Number(matched.override_base_price) : (matched.price !== undefined ? Number(matched.price) : (catalogItem.base_price + (Number(matched.price_delta) || 0)));
+          }
+        } catch (_) {}
       }
     }
 
@@ -58,15 +84,24 @@ function createOrder(data, tenantId = 1) {
       }
     }
 
-    const itemSubtotal = unitPrice * qty;
-    const taxRate = catalogItem.master_tax_rate !== null && catalogItem.master_tax_rate !== undefined
-      ? Number(catalogItem.master_tax_rate)
-      : Number(catalogItem.gst_percent ?? catalogItem.tax_rate ?? 0);
-    const itemTax = Math.round((itemSubtotal * (taxRate / 100)) * 100) / 100;
-    const itemTotal = itemSubtotal + itemTax;
+    const taxRate = resolveTaxRate(catalogItem);
+    const isTaxInclusive = Boolean(catalogItem.is_tax_inclusive);
+    let itemSubtotal;
+    let itemTax;
+    let itemTotal;
 
-    subtotal += itemSubtotal;
-    taxTotal += itemTax;
+    if (isTaxInclusive) {
+      itemTotal = round2(unitPrice * qty);
+      itemTax = round2(itemTotal - (itemTotal / (1 + (taxRate / 100))));
+      itemSubtotal = round2(itemTotal - itemTax);
+    } else {
+      itemSubtotal = round2(unitPrice * qty);
+      itemTax = round2(itemSubtotal * (taxRate / 100));
+      itemTotal = round2(itemSubtotal + itemTax);
+    }
+
+    subtotal = round2(subtotal + itemSubtotal);
+    taxTotal = round2(taxTotal + itemTax);
 
     preparedItems.push({
       item_id: catalogItem.id,
@@ -75,6 +110,8 @@ function createOrder(data, tenantId = 1) {
       variant_title: variantTitle,
       quantity: qty,
       unit_price: unitPrice,
+      tax_rate: taxRate,
+      is_tax_inclusive: isTaxInclusive ? 1 : 0,
       tax_amount: itemTax,
       total_price: itemTotal,
       special_instructions: it.special_instructions || null
@@ -82,8 +119,24 @@ function createOrder(data, tenantId = 1) {
   }
 
   const rawDiscount = parseFloat(data.discount_total || 0);
-  const discountTotal = Number.isFinite(rawDiscount) && rawDiscount > 0 ? Math.round(rawDiscount * 100) / 100 : 0;
-  const grandTotal = Math.max(0, Math.round((subtotal + taxTotal - discountTotal) * 100) / 100);
+  const discountTotal = Number.isFinite(rawDiscount) && rawDiscount > 0 ? round2(rawDiscount) : 0;
+  
+  // Optional pre-tax prorated discount adjustment if requested
+  if (data.discount_pre_tax && discountTotal > 0 && subtotal > 0) {
+    taxTotal = 0;
+    subtotal = 0;
+    for (const pit of preparedItems) {
+      const itemRatio = pit.unit_price * pit.quantity;
+      const proratedItemDiscount = round2((itemRatio / (subtotal || itemRatio)) * discountTotal);
+      const discountedItemBase = Math.max(0, itemRatio - proratedItemDiscount);
+      pit.tax_amount = round2(discountedItemBase * (pit.tax_rate / 100));
+      pit.total_price = round2(discountedItemBase + pit.tax_amount);
+      subtotal = round2(subtotal + discountedItemBase);
+      taxTotal = round2(taxTotal + pit.tax_amount);
+    }
+  }
+
+  const grandTotal = Math.max(0, round2(subtotal + taxTotal - (data.discount_pre_tax ? 0 : discountTotal)));
 
   const orderStmt = db.prepare(`
     INSERT INTO unified_orders (
@@ -127,18 +180,38 @@ function createOrder(data, tenantId = 1) {
 
   const orderId = info.lastInsertRowid;
 
-  const itemStmt = db.prepare(`
-    INSERT INTO unified_order_items (
-      order_id, item_id, variant_id, item_title, variant_title,
-      quantity, unit_price, tax_amount, total_price, special_instructions
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
+  let hasTaxCols = false;
+  try {
+    const uoiCols = db.prepare("DESCRIBE unified_order_items").all().map(c => c.Field);
+    hasTaxCols = uoiCols.includes("tax_rate") && uoiCols.includes("is_tax_inclusive");
+  } catch (_) {}
+
+  const itemStmt = hasTaxCols
+    ? db.prepare(`
+        INSERT INTO unified_order_items (
+          order_id, item_id, variant_id, item_title, variant_title,
+          quantity, unit_price, tax_rate, is_tax_inclusive, tax_amount, total_price, special_instructions
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+    : db.prepare(`
+        INSERT INTO unified_order_items (
+          order_id, item_id, variant_id, item_title, variant_title,
+          quantity, unit_price, tax_amount, total_price, special_instructions
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
 
   for (const pit of preparedItems) {
-    itemStmt.run(
-      orderId, pit.item_id, pit.variant_id, pit.item_title, pit.variant_title,
-      pit.quantity, pit.unit_price, pit.tax_amount, pit.total_price, pit.special_instructions
-    );
+    if (hasTaxCols) {
+      itemStmt.run(
+        orderId, pit.item_id, pit.variant_id, pit.item_title, pit.variant_title,
+        pit.quantity, pit.unit_price, pit.tax_rate, pit.is_tax_inclusive, pit.tax_amount, pit.total_price, pit.special_instructions
+      );
+    } else {
+      itemStmt.run(
+        orderId, pit.item_id, pit.variant_id, pit.item_title, pit.variant_title,
+        pit.quantity, pit.unit_price, pit.tax_amount, pit.total_price, pit.special_instructions
+      );
+    }
   }
 
   return getOrderById(orderId);

@@ -33,10 +33,10 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20.x
+      - name: Setup Node.js 22.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: 'frontend/package-lock.json'
 
@@ -70,6 +70,7 @@ jobs:
   # ============================================================================
   backend-test:
     name: Backend QA & MySQL Database Tests
+    needs: frontend-build
     runs-on: ubuntu-latest
 
     services:
@@ -112,16 +113,26 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20.x
+      - name: Setup Node.js 22.x
         uses: actions/setup-node@v4
         with:
-          node-version: 20.x
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: 'package-lock.json'
 
       - name: Install Backend Dependencies
         run: |
           npm ci
+
+      - name: Download Frontend Build Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+
+      - name: Install Frontend Dependencies for Cross-Package Tests
+        run: |
+          npm --prefix frontend ci --ignore-scripts
 
       - name: Prepare Required Directories
         run: |

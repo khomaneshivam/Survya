@@ -151,6 +151,11 @@ describe("WhatsApp Resort Booking & Guest Management Platform (PRD v1.0 MVP)", (
       // Check-in Dec 2, Check-out Dec 4 (2 nights: Dec 2, Dec 3) -> Should NOT be available (Dec 3 closed)
       const stay2 = inventoryService.checkStayAvailability(testTenantId, "2026-12-02", "2026-12-04", testRoomTypeId, 1);
       assert.strictEqual(stay2.available, false);
+
+      // Restore 2026-12-03 inventory immediately so other test suites are not poisoned
+      inventoryService.bulkUpdateInventory(testTenantId, [
+        { room_type_id: testRoomTypeId, inventory_date: "2026-12-03", available_qty: 5, is_closed: 0 }
+      ]);
     });
   });
 
@@ -455,5 +460,15 @@ describe("WhatsApp Resort Booking & Guest Management Platform (PRD v1.0 MVP)", (
       assert.strictEqual(enquiry.check_out, "2026-12-30");
       assert.strictEqual(enquiry.status, "NEW");
     });
+  });
+
+  after(() => {
+    try {
+      db.prepare(`
+        UPDATE room_inventory_daily
+        SET is_closed = 0, available_qty = 5
+        WHERE tenant_id = 1 AND room_type_id = 1 AND inventory_date = '2026-12-03'
+      `).run();
+    } catch (_) {}
   });
 });

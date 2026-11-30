@@ -34,7 +34,7 @@ async function execute(node, context) {
   const durationLabel = `${durationValue} ${durationUnit.toLowerCase()}`;
 
   // In Simulator / Dry Run Mode:
-  if (dryRun || context.isSimulation) {
+  if (dryRun || context.isSimulation || context.transportSimulation) {
     if (fastForward) {
       return {
         success: true,
