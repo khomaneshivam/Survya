@@ -95,7 +95,7 @@ async function exchangeCode({
 
   let tenantIsSandbox = false;
   try {
-    const tRow = db.prepare("SELECT is_sandbox FROM tenants WHERE id = ? LIMIT 1").get(numericTenantId);
+    const tRow = db.prepare("SELECT is_sandbox FROM tenants WHERE id = ? LIMIT 1").get(targetTenantId);
     tenantIsSandbox = Number(tRow?.is_sandbox) === 1;
   } catch (_) {}
 

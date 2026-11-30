@@ -41,9 +41,12 @@ import { formatIndianDateTime } from '../utils/indianTime';
 
 const STATUS_BADGE = {
   NEW: { label: 'New', tone: 'blue' },
+  QUALIFIED: { label: 'Qualified', tone: 'blue' },
   QUOTED: { label: 'Quoted', tone: 'purple' },
   WON: { label: 'Confirmed Won', tone: 'green' },
-  LOST: { label: 'Closed Lost', tone: 'coral' }
+  CONFIRMED: { label: 'Confirmed Won', tone: 'green' },
+  LOST: { label: 'Closed Lost', tone: 'coral' },
+  CANCELLED: { label: 'Cancelled', tone: 'coral' }
 };
 
 export default function EnquiriesPage() {

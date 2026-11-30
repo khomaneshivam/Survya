@@ -136,6 +136,7 @@ async function execute(node, context) {
     const raw = String(userInput || '').trim();
     let isValid = false;
     let parsedValue = raw;
+    let parsedContext = null;
 
     switch (inputType) {
       case 'EMAIL':
@@ -154,6 +155,37 @@ async function execute(node, context) {
         const num = Number(raw.replace(/,/g, ''));
         isValid = !isNaN(num) && raw.length > 0;
         parsedValue = num;
+        break;
+      }
+
+      case 'GUEST_PARSER':
+      case 'GUEST_COUNT':
+      case 'PARTY_SIZE': {
+        const adultsMatch = raw.match(/(\d+)\s*(?:adult|ad)/i);
+        const childrenMatch = raw.match(/(\d+)\s*(?:child|kid|ch)/i);
+        let adults = adultsMatch ? parseInt(adultsMatch[1], 10) : null;
+        const children = childrenMatch ? parseInt(childrenMatch[1], 10) : 0;
+
+        if (adults === null) {
+          const numMatch = raw.match(/\d+/);
+          if (numMatch) {
+            adults = parseInt(numMatch[0], 10);
+          }
+        }
+
+        if (adults !== null && adults > 0) {
+          isValid = true;
+          parsedValue = adults + children;
+          parsedContext = {
+            [varName]: parsedValue,
+            guest_count: parsedValue,
+            guests: parsedValue,
+            adults: adults,
+            children: children
+          };
+        } else {
+          isValid = false;
+        }
         break;
       }
 
@@ -200,7 +232,8 @@ async function execute(node, context) {
         nextHandle: 'valid',
         updatedData: {
           [varName]: parsedValue,
-          [retryKey]: 0
+          [retryKey]: 0,
+          ...(parsedContext || {})
         },
         traceNote: `Validated input for "${varName}": ${JSON.stringify(parsedValue)} [Handle: valid]`
       };

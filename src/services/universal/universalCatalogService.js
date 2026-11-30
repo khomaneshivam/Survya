@@ -181,7 +181,23 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
   const inventoryMode = data.inventory_mode || data.inventoryMode || "UNIT_STOCK"; // UNIT_STOCK | DATE_RANGE | TIME_SLOT | QUOTE_SERVICE
   const basePrice = data.base_price !== undefined ? Number(data.base_price) : (data.basePrice !== undefined ? Number(data.basePrice) : 0);
   const compareAtPrice = Number(data.compare_at_price || data.compareAtPrice) > 0 ? Number(data.compare_at_price || data.compareAtPrice) : null;
-  const gstPercent = data.gst_percent !== undefined ? Number(data.gst_percent) : (data.gstPercent !== undefined ? Number(data.gstPercent) : 0);
+  let gstPercent = data.gst_percent !== undefined ? Number(data.gst_percent) : (data.gstPercent !== undefined ? Number(data.gstPercent) : 0);
+  let taxRate = data.tax_rate !== undefined ? Number(data.tax_rate) : (data.taxRate !== undefined ? Number(data.taxRate) : gstPercent);
+  if (gstPercent === 0 && taxRate > 0) gstPercent = taxRate;
+  if (taxRate === 0 && gstPercent > 0) taxRate = gstPercent;
+
+  const masterTaxSlabId = data.master_tax_slab_id || data.masterTaxSlabId || null;
+  if (masterTaxSlabId) {
+    try {
+      const slab = db.prepare("SELECT tax_rate FROM master_tax_slabs WHERE id = ?").get(masterTaxSlabId);
+      if (slab) {
+        taxRate = Number(slab.tax_rate);
+        gstPercent = Number(slab.tax_rate);
+      }
+    } catch (_) {}
+  }
+
+  const isTaxInclusive = (data.is_tax_inclusive || data.isTaxInclusive) ? 1 : 0;
   const stockQty = data.stock_qty !== undefined ? Number(data.stock_qty) : (data.stockQty !== undefined ? Number(data.stockQty) : 0);
   const trackInventory = data.track_inventory !== undefined ? (data.track_inventory ? 1 : 0) : (data.trackInventory !== undefined ? (data.trackInventory ? 1 : 0) : 1);
   const allowRateDiscussion = (data.allow_rate_discussion || data.allowRateDiscussion) ? 1 : 0;
@@ -217,14 +233,14 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
   const stmt = db.prepare(`
     INSERT INTO catalog_items (
       tenant_id, entity_id, item_type, title, slug, sku, description,
-      base_price, compare_at_price, gst_percent, currency,
+      base_price, compare_at_price, gst_percent, tax_rate, is_tax_inclusive, currency,
       inventory_mode, category_name, stock_qty, reserved_qty, track_inventory, is_sold_out,
       allow_rate_discussion, auto_approve_min_price, hard_floor_price, variants_json,
       master_category_id, master_unit_id, master_tax_slab_id, master_location_id,
       is_active, active_status, delete_status, sort_order, created_by, updated_by, created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
       ?, ?, ?, 0, ?, 0,
       ?, ?, ?, ?,
       ?, ?, ?, ?,
@@ -243,6 +259,8 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
     basePrice,
     compareAtPrice,
     gstPercent,
+    taxRate,
+    isTaxInclusive,
     data.currency || "INR",
     inventoryMode,
     data.category_name ? String(data.category_name).trim() : null,
@@ -254,7 +272,7 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
     variantsJson,
     data.master_category_id || data.masterCategoryId || null,
     data.master_unit_id || data.masterUnitId || null,
-    data.master_tax_slab_id || data.masterTaxSlabId || null,
+    masterTaxSlabId,
     data.master_location_id || data.masterLocationId || null,
     Number(data.sort_order) || 0,
     userId,
@@ -296,12 +314,30 @@ function updateItem(tenantId = 1, id, data = {}, userId = "system") {
 
   const allowedFields = [
     "entity_id", "item_type", "title", "sku", "description",
-    "base_price", "compare_at_price", "gst_percent", "currency",
+    "base_price", "compare_at_price", "gst_percent", "tax_rate", "is_tax_inclusive", "currency",
     "inventory_mode", "category_name", "stock_qty", "track_inventory",
     "is_sold_out", "allow_rate_discussion", "auto_approve_min_price",
     "hard_floor_price", "is_active", "sort_order",
     "master_category_id", "master_unit_id", "master_tax_slab_id", "master_location_id"
   ];
+
+  // Synchronize tax fields
+  if (data.master_tax_slab_id || data.masterTaxSlabId) {
+    const slabId = data.master_tax_slab_id || data.masterTaxSlabId;
+    try {
+      const slab = db.prepare("SELECT tax_rate FROM master_tax_slabs WHERE id = ?").get(slabId);
+      if (slab) {
+        data.tax_rate = Number(slab.tax_rate);
+        data.gst_percent = Number(slab.tax_rate);
+      }
+    } catch (_) {}
+  } else {
+    if (data.tax_rate !== undefined && data.gst_percent === undefined) {
+      data.gst_percent = data.tax_rate;
+    } else if (data.gst_percent !== undefined && data.tax_rate === undefined) {
+      data.tax_rate = data.gst_percent;
+    }
+  }
 
   for (const field of allowedFields) {
     if (data[field] !== undefined) {

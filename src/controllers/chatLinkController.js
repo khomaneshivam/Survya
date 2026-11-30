@@ -369,9 +369,13 @@ async function getPublicLinkBySlug(req, res) {
     const { slug } = req.params;
     const baseUrl = getBaseUrl(req);
     const queryParams = { ...req.query };
+    const visitorIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || null;
+    const sessionToken = req.query.s || req.headers["x-session-token"] || null;
 
     const link = chatLinkService.getLinkByIdOrSlug(slug, {
       incrementClicks: true,
+      visitorIp,
+      sessionToken,
       queryParams,
       baseUrl
     });

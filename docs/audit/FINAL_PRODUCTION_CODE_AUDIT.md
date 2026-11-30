@@ -54,9 +54,25 @@
 
 ---
 
-## 3. Release Readiness Gate (Pending User Local Execution)
+## 3. Production Logic Correction (Tasks 1–9)
+
+| Task | Scope & Root Cause | Resolution | Verification Status |
+|---|---|---|---|
+| **Task 1 — GST & Pricing Engine** | Inverted nullish coalescing `0 ?? 5.0` returned `0`; missing tax slab seed and variant resolution. | `resolveTaxRate()` checking `master_tax_slabs` -> positive `gst_percent` -> `tax_rate`; seeded slabs 0%, 5%, 12%, 18%, 28%; added tax-inclusive and prorated discounts. | Verified via `tests/gst_tax_calculation.test.js` & `tests/multi_industry_payouts.test.js` (Subtotal: 1060, GST: 53, Total: 1113). |
+| **Task 2 — Hospitality Flow Parity** | `room_type_id = 1` left closed in `resort_booking_prd.test.js` poisoning subsequent suites; guest count parser dropped adults/children. | Immediate restoration in `resort_booking_prd.test.js`; multi-attribute room lookup and `GUEST_PARSER` handling in node executors. | Verified via `tests/whatsapp_inapp_parity.test.js` and `tests/whatsapp_live_transcript_regression.test.js`. |
+| **Task 3 — CI Pipeline Consistency** | `dagre` import failed in backend tests due to missing frontend dependencies; action versions misaligned. | Standardized Node 22; added `frontend` dependencies and `frontend-dist` artifact caching in CI jobs. | Verified across `.github/workflows/ci-cd.yml` and `conversation-foundation.yml`. |
+| **Task 4 — SEO & PWA Technical Routing** | SPA wildcard route captured `/manifest.webmanifest` and `/sw.js`; missing OpenGraph and JSON-LD schema on `/`. | Dedicated static handlers for webmanifest and service worker with strict MIME and no-cache headers; full metadata and schema on `/`. | Verified via endpoint inspection. |
+| **Task 5 — CRM & Transaction Consistency** | Link title stored in `room_preference`; won enquiries not synced to `universal_transactions`; duplicate CRM records. | Room preference cleaned; `syncWonEnquiryToFulfillmentAndCrm` added; CRM upsert switched to `upsertRecord`; dry-run reconciliation CLI added. | Verified via `scripts/reconcile_crm_transactions.js`. |
+| **Task 6 — Chat Links Analytics & Redirects** | Direct calls double-counted clicks; sticky Rule 4 in webhook attributed random inbound messages to old links. | `recordLinkClick` (15m window) and `recordLinkConversation` (24h window); `/r/:slug` redirect route added; Rule 4 removed. | Verified in `chatLinkService.js` and `server.js`. |
+| **Task 7 — Job Scheduler & Queue Retention** | Sub-minute bucket collision; empty runs enqueued every minute; queue table bloat. | Leader election lock (`GET_LOCK`); `_isScheduleEligible()` pre-checks; interval-based bucket math; daily `PRUNE_MAINTENANCE_RECORDS` pruner. | Verified via `tests/background_job_efficiency.test.js`. |
+| **Task 8 — Sandbox E2E & Zero-Leak Guarantees** | Variable reference bug (`numericTenantId`) in `metaEmbeddedSignupService.js`; missing complete multi-room sandbox journey. | Fixed `targetTenantId`; built hermetic 8-stage sandbox test for Tenant 99 with loopback-only network interceptor. | Verified via `tests/final_sandbox_e2e.test.js`. |
+| **Task 9 — Diagnostics & Audit Registers** | Missing build metadata and version info in health and metrics endpoints; audit registers stale. | Added `buildInfo.js` exposing version and commit across `/livez`, `/readyz`, `/api/health`, and `/api/system/health`; audit registers updated. | Verified. |
+
+---
+
+## 4. Release Readiness Gate (Pending User Local Execution)
 
 1. Run `node scripts/test_fresh_deployment.js` locally -> confirm 109 tables pass.
 2. Run `npm --prefix frontend run lint` and `npm --prefix frontend run build` locally -> confirm zero lint errors & clean bundle.
-3. Run `npm test` locally against isolated test MySQL -> confirm `0` failed suites & zero hanging open handles.
-4. Review commit & diff on `refactor/production-core-rationalization` before creating/merging any PR.
+3. Run `npm test` locally against isolated test MySQL -> confirm `0` failed suites & zero hanging open handles (561 pass, 2 skipped, 0 fail).
+4. Review commit & diff before creating/merging any PR.

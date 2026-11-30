@@ -176,6 +176,7 @@ app.use(
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 const distPath = path.join(__dirname, "frontend", "dist");
+const frontendPublicPath = path.join(__dirname, "frontend", "public");
 const publicPath = path.join(__dirname, "public");
 
 // Uploads Path Traversal Guard & File Execution Defense (must execute BEFORE /uploads/inbound auth)
@@ -236,6 +237,9 @@ const setCustomCacheHeaders = (res, filePath) => {
 
 if (fs.existsSync(distPath)) {
   app.use(express.static(distPath, { setHeaders: setCustomCacheHeaders }));
+}
+if (fs.existsSync(frontendPublicPath)) {
+  app.use(express.static(frontendPublicPath, { setHeaders: setCustomCacheHeaders }));
 }
 app.use(express.static(publicPath, { setHeaders: setCustomCacheHeaders }));
 
@@ -317,17 +321,40 @@ app.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey", "/a
   }
 });
 
+// Dedicated Click-to-Chat / QR Redirect Route with tracking (/r/:slug, /c/:slug/redirect)
+app.get(["/r/:slug", "/c/:slug/redirect"], (req, res) => {
+  try {
+    const chatLinkService = require("./src/services/chatLinkService");
+    const visitorIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || null;
+    const sessionToken = req.query.s || null;
+    const link = chatLinkService.getLinkByIdOrSlug(req.params.slug, {
+      incrementClicks: true,
+      visitorIp,
+      sessionToken,
+      queryParams: req.query
+    });
+    if (link && link.urls?.waMeUrl) {
+      return res.redirect(302, link.urls.waMeUrl);
+    }
+  } catch (e) { }
+  return res.redirect(302, `/c/${encodeURIComponent(req.params.slug)}`);
+});
+
 // Direct WhatsApp Link Redirect Helper (/c/:slug?redirect=whatsapp, /chat/:slug)
 app.get(["/c/:slug", "/chat/:slug"], (req, res, next) => {
   if (req.query.redirect === "whatsapp" || req.query.wa === "1") {
     try {
       const chatLinkService = require("./src/services/chatLinkService");
+      const visitorIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || null;
+      const sessionToken = req.query.s || null;
       const link = chatLinkService.getLinkByIdOrSlug(req.params.slug, {
         incrementClicks: true,
+        visitorIp,
+        sessionToken,
         queryParams: req.query
       });
       if (link && link.urls?.waMeUrl) {
-        return res.redirect(link.urls.waMeUrl);
+        return res.redirect(302, link.urls.waMeUrl);
       }
     } catch (e) { }
   }
@@ -335,16 +362,19 @@ app.get(["/c/:slug", "/chat/:slug"], (req, res, next) => {
 });
 
 // 4b. Liveness, Database-Verified Readiness & Lightweight Operational Metrics Endpoints
+const { getBuildInfo } = require("./src/utils/buildInfo");
+
 app.get("/livez", (req, res) => {
   return res.status(200).json({
     status: "alive",
+    build: getBuildInfo(),
     uptimeSeconds: Math.round(process.uptime()),
     requestId: req.requestId || null,
     timestamp: new Date().toISOString()
   });
 });
 
-app.get(["/api/health", "/health", "/readyz"], (req, res) => {
+app.get(["/api/health", "/health", "/readyz", "/api/system/health"], (req, res) => {
   const startedAt = process.hrtime.bigint();
   try {
     const { db } = require("./src/config/database");
@@ -355,6 +385,7 @@ app.get(["/api/health", "/health", "/readyz"], (req, res) => {
     }
     return res.status(200).json({
       status: "healthy",
+      build: getBuildInfo(),
       database: "connected",
       dbLatencyMs,
       uptimeSeconds: Math.round(process.uptime()),
@@ -364,6 +395,7 @@ app.get(["/api/health", "/health", "/readyz"], (req, res) => {
   } catch (err) {
     return res.status(503).json({
       status: "unhealthy",
+      build: getBuildInfo(),
       database: "disconnected",
       error: config.NODE_ENV === "production" ? "Database unreachable" : err.message,
       requestId: req.requestId || null,
@@ -520,13 +552,48 @@ ${xmlEntries}
   res.send(sitemapXml);
 });
 
+// 5d. Technical PWA: manifest.webmanifest & manifest.json
+app.get(["/manifest.webmanifest", "/manifest.json"], (req, res) => {
+  res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  const candidates = [
+    path.join(distPath, "manifest.webmanifest"),
+    path.join(frontendPublicPath, "manifest.webmanifest"),
+    path.join(publicPath, "manifest.webmanifest")
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return res.sendFile(candidate);
+    }
+  }
+  return res.status(404).type("text/plain").send("Manifest not found");
+});
+
+// 5e. Technical PWA: sw.js
+app.get("/sw.js", (req, res) => {
+  res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+  res.setHeader("Service-Worker-Allowed", "/");
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  const candidates = [
+    path.join(distPath, "sw.js"),
+    path.join(frontendPublicPath, "sw.js"),
+    path.join(publicPath, "sw.js")
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return res.sendFile(candidate);
+    }
+  }
+  return res.status(404).type("text/plain").send("Service worker not found");
+});
+
 // 6. SPA fallback
 app.get("*", (req, res) => {
   // If request is for an asset, script, style, image, or font that doesn't exist, NEVER return index.html!
   // Return 404 so browsers fail cleanly and client-side chunk recovery can trigger.
   if (
     req.path.startsWith("/assets/") ||
-    /\.(js|mjs|css|map|wasm|json|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|eot)$/i.test(req.path)
+    /\.(js|mjs|css|map|wasm|json|webmanifest|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|eot)$/i.test(req.path)
   ) {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     return res.status(404).type("text/plain").send("Asset not found");

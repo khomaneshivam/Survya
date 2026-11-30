@@ -165,12 +165,25 @@ function calculateCartQuote(tenantId = 1, options = {}) {
       ? Number(item.master_tax_rate)
       : (Number(item.gst_percent || item.tax_rate) || 0);
 
-    const lineGst = (lineFinalSubtotal * resolvedGstPercent) / 100;
+    const isTaxInclusive = Boolean(item.is_tax_inclusive);
+    let lineSubtotalAmount;
+    let lineGst;
+    let lineTotalAmount;
 
-    itemsSubtotal += lineFinalSubtotal;
+    if (isTaxInclusive) {
+      lineTotalAmount = Math.round(lineFinalSubtotal * 100) / 100;
+      lineGst = Math.round((lineTotalAmount - (lineTotalAmount / (1 + (resolvedGstPercent / 100)))) * 100) / 100;
+      lineSubtotalAmount = Math.round((lineTotalAmount - lineGst) * 100) / 100;
+    } else {
+      lineSubtotalAmount = Math.round(lineFinalSubtotal * 100) / 100;
+      lineGst = Math.round(((lineSubtotalAmount * resolvedGstPercent) / 100) * 100) / 100;
+      lineTotalAmount = Math.round((lineSubtotalAmount + lineGst) * 100) / 100;
+    }
+
+    itemsSubtotal += lineSubtotalAmount;
     itemsGstTotal += lineGst;
-    const roundedLineGst = Math.round(lineGst * 100) / 100;
-    const lineTotal = Math.round((lineFinalSubtotal + lineGst) * 100) / 100;
+    const roundedLineGst = lineGst;
+    const lineTotal = lineTotalAmount;
 
     processedItems.push({
       id: item.id,

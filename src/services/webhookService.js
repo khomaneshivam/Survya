@@ -423,18 +423,6 @@ class WebhookService {
       }
     }
 
-    // 4. Fallback to existing session or past conversation link for this contact
-    if (cleanPhone) {
-      const pastLink = db.prepare(`
-        SELECT cl.* 
-        FROM customer_replies cr
-        JOIN chat_links cl ON cr.link_id = cl.id
-        WHERE cr.from_phone = ? AND cr.link_id IS NOT NULL
-        ORDER BY cr.id DESC LIMIT 1
-      `).get(cleanPhone);
-      if (pastLink) return pastLink;
-    }
-
     return null;
   }
 

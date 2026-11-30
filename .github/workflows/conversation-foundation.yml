@@ -20,8 +20,8 @@ jobs:
     name: Conversation isolation and syntax
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
@@ -73,14 +73,17 @@ jobs:
       META_APP_SECRET: integration_test_meta_secret_only
       WHATSAPP_API_TOKEN: ci_test_whatsapp_api_token_at_least_50_characters_long_for_offline_simulation_only
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install frontend dependencies used by cross-package source tests
         run: npm ci --ignore-scripts
+        working-directory: frontend
+      - name: Build frontend for static asset tests
+        run: npm run build
         working-directory: frontend
       - run: npm test
 
@@ -91,8 +94,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm

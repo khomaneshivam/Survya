@@ -377,6 +377,78 @@ function bulkGenerateLinks(items = [], { tenantId = 1, userId = "system", defaul
 }
 
 /**
+ * Record a link click with IP/session deduplication window
+ */
+function recordLinkClick(tenantId, linkId, { visitorIp = null, sessionToken = null } = {}) {
+  try {
+    if (sessionToken || visitorIp) {
+      const cutoff15m = new Date(Date.now() - 15 * 60000).toISOString().slice(0, 19).replace('T', ' ');
+      const recent = db.prepare(`
+        SELECT id FROM chat_link_events
+        WHERE link_id = ? AND event_type = 'CLICK'
+          AND ((session_token IS NOT NULL AND session_token = ?) OR (visitor_ip IS NOT NULL AND visitor_ip = ?))
+          AND created_at >= ?
+        LIMIT 1
+      `).get(linkId, sessionToken || '', visitorIp || '', cutoff15m);
+
+      if (recent) return false;
+    }
+
+    db.prepare(`
+      INSERT INTO chat_link_events (tenant_id, link_id, event_type, visitor_ip, session_token)
+      VALUES (?, ?, 'CLICK', ?, ?)
+    `).run(tenantId || 1, linkId, visitorIp || null, sessionToken || null);
+
+    db.prepare(`
+      UPDATE chat_links 
+      SET clicks_count = clicks_count + 1, last_clicked_at = CURRENT_TIMESTAMP 
+      WHERE id = ?
+    `).run(linkId);
+
+    return true;
+  } catch (err) {
+    console.warn("[chatLinkService] recordLinkClick warning:", err.message);
+    return false;
+  }
+}
+
+/**
+ * Record a unique conversation start with 24h contact phone deduplication
+ */
+function recordLinkConversation(tenantId, linkId, contactPhone = null, sessionToken = null) {
+  try {
+    const cleanDigits = String(contactPhone || "").replace(/\D/g, "");
+    if (cleanDigits) {
+      const cutoff24h = new Date(Date.now() - 24 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
+      const recent = db.prepare(`
+        SELECT id FROM chat_link_events
+        WHERE link_id = ? AND event_type = 'CONVERSATION_START' AND contact_phone = ?
+          AND created_at >= ?
+        LIMIT 1
+      `).get(linkId, cleanDigits, cutoff24h);
+
+      if (recent) return false;
+    }
+
+    db.prepare(`
+      INSERT INTO chat_link_events (tenant_id, link_id, event_type, contact_phone, session_token)
+      VALUES (?, ?, 'CONVERSATION_START', ?, ?)
+    `).run(tenantId || 1, linkId, cleanDigits || null, sessionToken || null);
+
+    db.prepare(`
+      UPDATE chat_links 
+      SET conversations_count = conversations_count + 1 
+      WHERE id = ?
+    `).run(linkId);
+
+    return true;
+  } catch (err) {
+    console.warn("[chatLinkService] recordLinkConversation warning:", err.message);
+    return false;
+  }
+}
+
+/**
  * Gets a single link by ID or Slug (optionally tracking click counter)
  */
 function getLinkByIdOrSlug(idOrSlug, {
@@ -384,6 +456,8 @@ function getLinkByIdOrSlug(idOrSlug, {
   userId = null,
   isAdmin = false,
   incrementClicks = false,
+  visitorIp = null,
+  sessionToken = null,
   queryParams = {},
   baseUrl = ""
 } = {}) {
@@ -413,14 +487,10 @@ function getLinkByIdOrSlug(idOrSlug, {
   }
 
   if (incrementClicks) {
-    try {
-      db.prepare(`
-        UPDATE chat_links 
-        SET clicks_count = clicks_count + 1, last_clicked_at = CURRENT_TIMESTAMP 
-        WHERE id = ?
-      `).run(row.id);
-      row.clicks_count += 1;
-    } catch (e) {}
+    const recorded = recordLinkClick(row.tenant_id, row.id, { visitorIp, sessionToken });
+    if (recorded) {
+      row.clicks_count = (row.clicks_count || 0) + 1;
+    }
   }
 
   const interpolated = interpolateMessage(row.default_message, queryParams);
@@ -589,7 +659,7 @@ function startConversationFromLink({
   queryParams = {},
   intakeData = null
 }) {
-  const link = getLinkByIdOrSlug(slug, { incrementClicks: true, queryParams });
+  const link = getLinkByIdOrSlug(slug, { incrementClicks: false, queryParams });
   if (!link) {
     const err = new Error("Chat Link not found or invalid.");
     err.statusCode = 404;
@@ -651,10 +721,8 @@ function startConversationFromLink({
     link.user_id || null
   );
 
-  // 3. Increment conversation count on link
-  try {
-    db.prepare("UPDATE chat_links SET conversations_count = conversations_count + 1 WHERE id = ?").run(link.id);
-  } catch (e) {}
+  // 3. Increment conversation count on link (with 24h contact deduplication)
+  recordLinkConversation(tenantId, link.id, targetPhone, intakeData?.sessionToken || null);
 
   // 4. Store / upsert the guest contact in CRM contacts table & capture consent
   let contactRecord = null;
@@ -679,7 +747,7 @@ function startConversationFromLink({
       const checkOut = intakeData?.check_out || queryParams?.check_out || queryParams?.checkout || new Date(Date.now() + 86400000 * 2).toISOString().split("T")[0];
       const adults = Math.max(1, parseInt(intakeData?.adults || intakeData?.total_guests || queryParams?.guests || queryParams?.adults || 2, 10));
       const children = Math.max(0, parseInt(intakeData?.children || 0, 10));
-      const roomPref = intakeData?.room_preference || link.title;
+      const roomPref = intakeData?.room_preference || queryParams?.room_preference || null;
 
       enquiryRecord = enquiryService.createEnquiry(tenantId, {
         phone: targetPhone,
@@ -1093,6 +1161,8 @@ module.exports = {
   updateLink,
   deleteLink,
   startConversationFromLink,
+  recordLinkClick,
+  recordLinkConversation,
   getWebConversationMessages,
   sendWebCustomerMessage
 };

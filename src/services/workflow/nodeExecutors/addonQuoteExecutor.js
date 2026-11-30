@@ -11,9 +11,9 @@ module.exports = {
   type: "ADDON_UPSELL_AND_QUOTE",
 
   async execute(node, context) {
-    const { session = {}, userInput = "", userPayload = null, tenantId = 1, isWaitingForThisNode, dryRun = false, isSandbox = false, isSimulation = false } = context;
+    const { session = {}, userInput = "", userPayload = null, tenantId = 1, isWaitingForThisNode, dryRun = false, isSandbox = false, isSimulation = false, transportSimulation = false } = context;
     const cfg = { ...(node.config || {}), ...(node.data || {}) };
-    const isSim = Boolean(dryRun || isSandbox || isSimulation);
+    const isSim = Boolean(dryRun || isSandbox || isSimulation || transportSimulation);
 
     const selectedItemId = session.selectedItemId || session.selected_item_id || cfg.defaultItemId || null;
     const entityId = cfg.entityId || session.entityId || null;

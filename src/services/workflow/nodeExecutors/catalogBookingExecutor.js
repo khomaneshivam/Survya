@@ -13,8 +13,23 @@ async function execute(node, context) {
   const evalContext = variableContext || session;
 
   const action = config.action || 'HOSPITALITY_CHECK_AVAILABILITY';
-  const checkIn = getPath(evalContext, config.checkinVar || 'check_in_date') || getPath(evalContext, 'check_in') || '2026-12-01';
-  const checkOut = getPath(evalContext, config.checkoutVar || 'check_out_date') || getPath(evalContext, 'check_out') || '2026-12-03';
+  let checkIn = getPath(evalContext, config.checkinVar || 'check_in_date') || getPath(evalContext, 'check_in') || '2026-12-01';
+  let checkOut = getPath(evalContext, config.checkoutVar || 'check_out_date') || getPath(evalContext, 'check_out') || '2026-12-03';
+
+  // Ensure checkOut > checkIn
+  try {
+    const cin = new Date(checkIn);
+    const cout = new Date(checkOut);
+    if (isNaN(cin.getTime())) {
+      checkIn = new Date().toISOString().split('T')[0];
+    }
+    if (isNaN(cout.getTime()) || cout <= cin) {
+      const d = new Date(checkIn);
+      d.setDate(d.getDate() + 2);
+      checkOut = d.toISOString().split('T')[0];
+    }
+  } catch (_) {}
+
   const guests = Number(getPath(evalContext, config.guestsVar || 'guest_count') || getPath(evalContext, 'adults') || 2);
   const children = Number(getPath(evalContext, 'children') || 0);
   const roomName = getPath(evalContext, 'selected_room_name') || getPath(evalContext, 'room_type') || getPath(evalContext, 'selected_option') || '';
@@ -23,11 +38,24 @@ async function execute(node, context) {
   if (action === 'HOSPITALITY_CHECK_AVAILABILITY' || action === 'CHECK_AVAILABILITY') {
     let roomType = null;
     if (roomName) {
+      const cleanRoom = String(roomName).replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, '').trim();
+      const firstWord = cleanRoom.split(/\s+/)[0];
+
       roomType = db.prepare(`
         SELECT * FROM room_types
-        WHERE property_id = ? AND tenant_id = ? AND (name LIKE ? OR room_code LIKE ?)
+        WHERE property_id = ? AND tenant_id = ? AND active = 1
+          AND (name LIKE ? OR room_code LIKE ? OR view_type LIKE ? OR description LIKE ?)
         ORDER BY id ASC LIMIT 1
-      `).get(propertyId, tenantId, `%${roomName}%`, `%${roomName}%`);
+      `).get(propertyId, tenantId, `%${cleanRoom}%`, `%${cleanRoom}%`, `%${cleanRoom}%`, `%${cleanRoom}%`);
+
+      if (!roomType && firstWord && firstWord.length >= 3) {
+        roomType = db.prepare(`
+          SELECT * FROM room_types
+          WHERE property_id = ? AND tenant_id = ? AND active = 1
+            AND (name LIKE ? OR room_code LIKE ? OR view_type LIKE ? OR description LIKE ?)
+          ORDER BY id ASC LIMIT 1
+        `).get(propertyId, tenantId, `%${firstWord}%`, `%${firstWord}%`, `%${firstWord}%`, `%${firstWord}%`);
+      }
     }
     if (!roomType) {
       roomType = db.prepare(`
@@ -200,6 +228,7 @@ async function execute(node, context) {
     }
 
     try {
+      const quoteTotal = Number(getPath(evalContext, 'quote_total') || getPath(evalContext, 'catalog.quoteTotal') || 0);
       const enq = enquiryService.createEnquiry(tenantId, {
         property_id: propertyId,
         phone: context.senderPhone || '919876543210',
@@ -210,7 +239,14 @@ async function execute(node, context) {
         children,
         rooms_requested: 1,
         room_type_id: Number(getPath(evalContext, 'catalog.room_type_id') || getPath(evalContext, 'matched_room_id') || 0) || null,
-        notes: 'Automated WhatsApp Booking Flow'
+        room_preference: getPath(evalContext, 'matched_room_name') || getPath(evalContext, 'selected_room_name') || null,
+        preferences: {
+          quote_total: quoteTotal,
+          quote_subtotal: Number(getPath(evalContext, 'quote_subtotal') || 0),
+          tax_total: Number(getPath(evalContext, 'tax_total') || 0),
+          nights: Number(getPath(evalContext, 'nights') || 1)
+        },
+        notes: quoteTotal > 0 ? `Automated WhatsApp Booking Flow (Quote: ₹${quoteTotal})` : 'Automated WhatsApp Booking Flow'
       }, 'conversation_engine');
 
       return {
