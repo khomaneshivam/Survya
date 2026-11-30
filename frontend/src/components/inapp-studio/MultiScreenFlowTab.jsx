@@ -84,6 +84,14 @@ export default function MultiScreenFlowTab({
       try { parsedConfig = JSON.parse(formData.config_json || '{}'); } catch (err) {}
       try { parsedNav = JSON.parse(formData.navigation_rules_json || '{}'); } catch (err) {}
 
+      if (formData.screen_type === 'DYNAMIC_FORM') {
+        parsedConfig = {
+          ...parsedConfig,
+          componentType: 'dynamic_form'
+        };
+        delete parsedConfig.component_type;
+      }
+
       const payload = {
         screen_key: formData.screen_key,
         title: formData.title,
@@ -339,7 +347,19 @@ export default function MultiScreenFlowTab({
               <select
                 className="input-field"
                 value={formData.screen_type}
-                onChange={e => setFormData({ ...formData, screen_type: e.target.value })}
+                onChange={e => {
+                  const nextType = e.target.value;
+                  let nextConfigJson = formData.config_json;
+                  if (nextType === 'DYNAMIC_FORM') {
+                    try {
+                      const cfg = JSON.parse(formData.config_json || '{}');
+                      cfg.componentType = 'dynamic_form';
+                      delete cfg.component_type;
+                      nextConfigJson = JSON.stringify(cfg, null, 2);
+                    } catch (_) {}
+                  }
+                  setFormData({ ...formData, screen_type: nextType, config_json: nextConfigJson });
+                }}
                 style={{ width: '100%' }}
               >
                 {SCREEN_TYPES.map(st => (

@@ -374,7 +374,19 @@ class InappExperienceService {
     const displayOrder = data.display_order !== undefined ? data.display_order : (data.sort_order !== undefined ? data.sort_order : maxOrder + 1);
 
     const screenType = String(data.screen_type || "HERO_WELCOME").toUpperCase();
-    const configJson = typeof data.config_json === "object" ? JSON.stringify(data.config_json) : (data.config_json || "{}");
+    let rawCreateCfg = {};
+    try {
+      rawCreateCfg = typeof data.config_json === "object" && data.config_json !== null
+        ? { ...data.config_json }
+        : JSON.parse(data.config_json || "{}");
+    } catch (_) {
+      rawCreateCfg = {};
+    }
+    if (screenType === "DYNAMIC_FORM") {
+      rawCreateCfg.componentType = "dynamic_form";
+      delete rawCreateCfg.component_type;
+    }
+    const configJson = JSON.stringify(rawCreateCfg);
     const navRulesJson = typeof data.navigation_rules_json === "object" ? JSON.stringify(data.navigation_rules_json) : (data.navigation_rules_json || "{}");
 
     const stmt = db.prepare(`
@@ -425,7 +437,18 @@ class InappExperienceService {
     const title = data.title !== undefined ? data.title : existing.title;
     const subtitle = data.subtitle !== undefined ? data.subtitle : existing.subtitle;
     const screenType = data.screen_type !== undefined ? String(data.screen_type).toUpperCase() : existing.screen_type;
-    const configJson = data.config_json !== undefined ? (typeof data.config_json === "object" ? JSON.stringify(data.config_json) : data.config_json) : existing.config_json;
+    let rawConfigObj = {};
+    try {
+      const cfgSource = data.config_json !== undefined ? data.config_json : existing.config_json;
+      rawConfigObj = typeof cfgSource === "object" && cfgSource !== null ? { ...cfgSource } : JSON.parse(cfgSource || "{}");
+    } catch (_) {
+      rawConfigObj = {};
+    }
+    if (screenType === "DYNAMIC_FORM") {
+      rawConfigObj.componentType = "dynamic_form";
+      delete rawConfigObj.component_type;
+    }
+    const configJson = JSON.stringify(rawConfigObj);
     const navRulesJson = data.navigation_rules_json !== undefined ? (typeof data.navigation_rules_json === "object" ? JSON.stringify(data.navigation_rules_json) : data.navigation_rules_json) : existing.navigation_rules_json;
     const displayOrder = data.display_order !== undefined ? data.display_order : (data.sort_order !== undefined ? data.sort_order : existing.display_order);
 

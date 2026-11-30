@@ -23,6 +23,7 @@ const COMPONENT_TYPES = Object.freeze({
   PHONE_INPUT: "phone_input",
   ADDRESS_COLLECTION: "address_collection",
   REQUIREMENT_COLLECTION: "requirement_collection",
+  DYNAMIC_FORM: "dynamic_form",
   PRICE_BREAKDOWN: "price_breakdown",
   CART_SUMMARY: "cart_summary",
   BOOKING_SUMMARY: "booking_summary",
@@ -165,6 +166,13 @@ const REGISTRY_DEFINITIONS = {
   [COMPONENT_TYPES.REQUIREMENT_COLLECTION]: {
     type: COMPONENT_TYPES.REQUIREMENT_COLLECTION,
     label: "Requirement Collection Form",
+    category: "INPUT",
+    requiresInput: true,
+    outputKey: "requirements"
+  },
+  [COMPONENT_TYPES.DYNAMIC_FORM]: {
+    type: COMPONENT_TYPES.DYNAMIC_FORM,
+    label: "Dynamic Form",
     category: "INPUT",
     requiresInput: true,
     outputKey: "requirements"

@@ -902,8 +902,14 @@ function navigateSession(slug, {
 
   // Append conversational turn into transcript
   const nextScreen = screens.find(s => s.screenKey === nextScreenKey) || null;
-  const userSummary = stateData.selectedItemTitle
-    || (Object.keys(safeFormValues).length > 0 ? Object.values(safeFormValues).slice(0, 3).join(", ") : action);
+  const submittedSummary = Object.keys(safeFormValues).length > 0
+    ? Object.entries(safeFormValues)
+        .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object")
+        .map(([k, v]) => (typeof v === "boolean" ? (k === "summary_confirmed" ? "Confirmed summary" : k) : String(v)))
+        .slice(0, 3)
+        .join(", ")
+    : "";
+  const userSummary = submittedSummary || stateData.selectedItemTitle || action;
   transcript = appendConversationTurn(transcript, {
     userSummary,
     userData: safeFormValues,
