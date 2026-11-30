@@ -53,6 +53,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   const [loadingFlows, setLoadingFlows] = useState(false);
   const [selectedFlowId, setSelectedFlowId] = useState(initialFlowId);
   const [selectedFlow, setSelectedFlow] = useState(null);
+  const [loadingCanvasFlow, setLoadingCanvasFlow] = useState(false);
   const [canvasNodes, setCanvasNodes] = useState([]);
   const [canvasTransitions, setCanvasTransitions] = useState([]);
   const [selectedNodeId, setSelectedNodeId] = useState(null);
@@ -157,39 +158,53 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
     }
   }, [activeTab, selectedFlowId, flows]);
 
+  // Load single flow helper
+  const fetchFlowGraphIntoState = useCallback(async (flowId) => {
+    if (!flowId) return;
+    setLoadingCanvasFlow(true);
+    try {
+      const res = await automationApi.getFlow(flowId);
+      if (res && res.success) {
+        const f = res.flow;
+        setSelectedFlow(f);
+        const ver = (res.draftVersion?.nodes || res.draftVersion?.nodes_json)
+          ? res.draftVersion
+          : (res.publishedVersion || {});
+        const rawN = ver.nodes || (ver.nodes_json ? JSON.parse(ver.nodes_json) : []);
+        const rawT = ver.transitions || (ver.transitions_json ? JSON.parse(ver.transitions_json) : []);
+        setCanvasNodes(Array.isArray(rawN) ? rawN : []);
+        setCanvasTransitions(Array.isArray(rawT) ? rawT : []);
+      } else {
+        setBannerNotice({ type: 'error', text: res?.error || `Failed to load flow #${flowId} for canvas.` });
+      }
+    } catch (err) {
+      console.warn('Failed to load flow for canvas:', err);
+      setBannerNotice({ type: 'error', text: err.message || 'Unable to load flow into canvas.' });
+    } finally {
+      setLoadingCanvasFlow(false);
+    }
+  }, []);
+
   // Load single flow for Canvas
   useEffect(() => {
-    async function loadCanvasFlow() {
-      if (!selectedFlowId || activeTab !== 'canvas') return;
-      try {
-        const res = await automationApi.getFlow(selectedFlowId);
-        if (res && res.success) {
-          const f = res.flow;
-          setSelectedFlow(f);
-          const ver = (res.draftVersion?.nodes || res.draftVersion?.nodes_json)
-            ? res.draftVersion
-            : (res.publishedVersion || {});
-          const rawN = ver.nodes || (ver.nodes_json ? JSON.parse(ver.nodes_json) : []);
-          const rawT = ver.transitions || (ver.transitions_json ? JSON.parse(ver.transitions_json) : []);
-          setCanvasNodes(Array.isArray(rawN) ? rawN : []);
-          setCanvasTransitions(Array.isArray(rawT) ? rawT : []);
-        } else {
-          setBannerNotice({ type: 'error', text: res?.error || `Failed to load flow #${selectedFlowId} for canvas.` });
-        }
-      } catch (err) {
-        console.warn('Failed to load flow for canvas:', err);
-        setBannerNotice({ type: 'error', text: err.message || 'Unable to load flow into canvas.' });
-      }
+    if (!selectedFlowId || activeTab !== 'canvas') return;
+    const summaryMatch = flows.find((f) => String(f.id) === String(selectedFlowId));
+    if (summaryMatch) {
+      setSelectedFlow((prev) => (prev && String(prev.id) === String(selectedFlowId) ? prev : summaryMatch));
     }
-    loadCanvasFlow();
-  }, [selectedFlowId, activeTab]);
+    fetchFlowGraphIntoState(selectedFlowId);
+  }, [selectedFlowId, activeTab, flows, fetchFlowGraphIntoState]);
 
   // Handle open Canvas for a flow
   const handleOpenFlowInCanvas = useCallback((flowId) => {
+    const summaryMatch = flows.find((f) => String(f.id) === String(flowId));
+    if (summaryMatch) {
+      setSelectedFlow(summaryMatch);
+    }
     setSelectedFlowId(flowId);
     setSelectedNodeId(null);
     setActiveTab('canvas');
-  }, []);
+  }, [flows]);
 
   // Handle Blueprint Applied
   const handleBlueprintApplied = useCallback(async (result) => {
@@ -550,8 +565,10 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                setSelectedFlow(r);
                 setSelectedFlowId(r.id);
+                await fetchFlowGraphIntoState(r.id);
                 setSimulatorOpen(true);
               }}
               title="Test in Simulator"
@@ -1028,7 +1045,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
 
       {/* TAB 2: VISUAL CANVAS */}
       {activeTab === 'canvas' && (
-        <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 110px)', minHeight: '620px', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100dvh - 168px)', minHeight: '460px', overflow: 'hidden' }}>
           {/* Canvas Header */}
           <div style={{
             background: '#FFFFFF',
@@ -1092,7 +1109,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
                   onBlur={(e) => e.target.style.borderColor = 'transparent'}
                 />
                 <span style={{ fontSize: '0.70rem', color: '#64748B', marginLeft: '6px' }}>
-                  ID: {selectedFlow?.id || '—'} · Status: <strong>{selectedFlow?.status || 'DRAFT'}</strong>
+                  ID: {selectedFlow?.id || selectedFlowId || '—'} · Status: <strong>{selectedFlow?.status || (loadingCanvasFlow ? 'LOADING...' : 'DRAFT')}</strong>
                 </span>
               </div>
             </div>
@@ -1164,8 +1181,8 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
           </div>
 
           {/* Canvas Working Area with Palette and Inspector */}
-          <div style={{ flex: 1, minHeight: '560px', display: 'flex', alignItems: 'stretch', position: 'relative', overflow: 'hidden' }}>
-            <div style={{ flex: 1, minWidth: 0, minHeight: '560px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+          <div style={{ flex: 1, minHeight: '400px', display: 'flex', alignItems: 'stretch', position: 'relative', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minWidth: 0, minHeight: '400px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
               <FlowCanvas
                 nodes={canvasNodes}
                 transitions={canvasTransitions}
@@ -1180,8 +1197,12 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
               <NodeInspectorDrawer
                 node={canvasNodes.find(n => n.id === selectedNodeId)}
                 nodes={canvasNodes}
-                onUpdateNode={(updated) => {
-                  setCanvasNodes(prev => prev.map(n => n.id === updated.id ? updated : n));
+                transitions={canvasTransitions}
+                onUpdateNode={(updater) => {
+                  setCanvasNodes(prev => prev.map(n => {
+                    if (n.id !== selectedNodeId) return n;
+                    return typeof updater === 'function' ? updater(n) : updater;
+                  }));
                 }}
                 onClose={() => setSelectedNodeId(null)}
               />
@@ -1728,6 +1749,10 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
       <BusinessProfileSetupDrawer
         isOpen={businessProfileDrawerOpen}
         onClose={() => setBusinessProfileDrawerOpen(false)}
+        onOpenGlobalSettings={() => {
+          setBusinessProfileDrawerOpen(false);
+          setGlobalSettingsOpen(true);
+        }}
         onProfileUpdated={async () => {
           await loadFlows();
           await loadGlobalSettings();

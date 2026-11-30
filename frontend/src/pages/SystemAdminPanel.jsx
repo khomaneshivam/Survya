@@ -78,6 +78,7 @@ export default function SystemAdminPanel({ onNavigate }) {
   });
   const [showToken, setShowToken] = useState(false);
   const [showAppSecret, setShowAppSecret] = useState(false);
+  const [appSecretStatus, setAppSecretStatus] = useState({ configured: false, source: 'none', conflict: false, hasDbOverride: false, hasEnvFallback: false });
   const [savingSettings, setSavingSettings] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
   const [metaConnectionResult, setMetaConnectionResult] = useState(null);
@@ -93,6 +94,8 @@ export default function SystemAdminPanel({ onNavigate }) {
     isCustomOverride: false,
     isHttps: false,
     metaAppSecretConfigured: false,
+    metaAppSecretSource: 'none',
+    metaAppSecretConflict: false,
     subscriptionFields: ['messages', 'message_deliveries', 'messaging_postbacks', 'message_reactions'],
     stats: { totalReplies: 0, lastEventAt: null }
   });
@@ -160,6 +163,9 @@ export default function SystemAdminPanel({ onNavigate }) {
       if (settingsRes?.ok) {
         const d = await settingsRes.json();
         const s = d.settings || d.data || {};
+        if (d.metaAppSecretStatus) {
+          setAppSecretStatus(d.metaAppSecretStatus);
+        }
         setMetaSettings((prev) => ({
           ...prev,
           WHATSAPP_API_TOKEN: s.WHATSAPP_API_TOKEN || '',
@@ -256,6 +262,28 @@ export default function SystemAdminPanel({ onNavigate }) {
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to update settings');
       flashSuccess('System platform settings saved successfully.');
+      loadAdminData();
+    } catch (err) {
+      flashError(err.message);
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  async function handleResetMetaAppSecretToEnv() {
+    setSavingSettings(true);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ resetMetaAppSecretToEnv: true })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to clear DB secret override');
+      flashSuccess('Cleared stale DB META_APP_SECRET override; active verification now uses .env.');
       loadAdminData();
     } catch (err) {
       flashError(err.message);
@@ -940,9 +968,14 @@ export default function SystemAdminPanel({ onNavigate }) {
                   </div>
 
                   <div>
-                    <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                      Meta App Secret (HMAC-SHA256 Signature Verification)
-                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: '13px', fontWeight: 600 }}>
+                        Meta App Secret (HMAC-SHA256 Signature Verification)
+                      </label>
+                      <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 7px', borderRadius: '999px', background: appSecretStatus.conflict ? '#FEF2F2' : '#EEF5FB', color: appSecretStatus.conflict ? '#991B1B' : '#1E5B85' }}>
+                        Source: {appSecretStatus.source === 'db_settings' ? 'DB Override' : (appSecretStatus.source === 'none' ? 'Not Set' : '.env')}
+                      </span>
+                    </div>
                     <div style={{ position: 'relative' }}>
                       <input
                         type={showAppSecret ? 'text' : 'password'}
@@ -960,6 +993,32 @@ export default function SystemAdminPanel({ onNavigate }) {
                         {showAppSecret ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
+                    {appSecretStatus.conflict && (
+                      <div style={{ marginTop: '6px', padding: '8px 10px', borderRadius: '6px', background: '#FEF2F2', border: '1px solid #FECACA', fontSize: '11.5px', color: '#991B1B', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>Warning: DB META_APP_SECRET differs from <code>.env</code> (dbDiffersFromEnv=true).</span>
+                        <button
+                          type="button"
+                          onClick={handleResetMetaAppSecretToEnv}
+                          disabled={savingSettings}
+                          style={{ border: '1px solid #FCA5A5', background: '#FFFFFF', color: '#991B1B', borderRadius: '5px', padding: '3px 8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Clear DB Override (Use .env)
+                        </button>
+                      </div>
+                    )}
+                    {!appSecretStatus.conflict && appSecretStatus.hasDbOverride && appSecretStatus.hasEnvFallback && (
+                      <div style={{ marginTop: '6px', fontSize: '11.5px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <span>Using DB override (also set in .env).</span>
+                        <button
+                          type="button"
+                          onClick={handleResetMetaAppSecretToEnv}
+                          disabled={savingSettings}
+                          style={{ border: '1px solid var(--border-color)', background: '#FFFFFF', color: 'var(--text-secondary)', borderRadius: '5px', padding: '2px 8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
+                        >
+                          Reset to .env
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1018,8 +1077,14 @@ export default function SystemAdminPanel({ onNavigate }) {
             />
             <KpiCard
               title="Payload HMAC-SHA256"
-              value={webhookConfig.metaAppSecretConfigured ? "VERIFIED (SECURE)" : "UNCONFIGURED"}
-              subValue={webhookConfig.metaAppSecretConfigured ? "X-Hub-Signature-256 cryptographically enforced" : "Configure META_APP_SECRET for production"}
+              value={webhookConfig.metaAppSecretConflict
+                ? "SECRET CONFLICT"
+                : (webhookConfig.metaAppSecretConfigured ? `VERIFIED (${webhookConfig.metaAppSecretSource === 'db' ? 'DB' : '.ENV'})` : "UNCONFIGURED")}
+              subValue={webhookConfig.metaAppSecretConflict
+                ? "Stale DB secret overrides .env (dbDiffersFromEnv=true) — reset in Meta Settings"
+                : (webhookConfig.metaAppSecretConfigured
+                    ? `X-Hub-Signature-256 enforced via ${webhookConfig.metaAppSecretSource === 'db' ? 'DB settings' : '.env'}`
+                    : "Configure META_APP_SECRET for production")}
               icon={Lock}
             />
             <KpiCard

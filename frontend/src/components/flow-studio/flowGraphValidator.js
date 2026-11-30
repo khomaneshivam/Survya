@@ -269,6 +269,7 @@ export function validateFlowGraph(nodes = [], transitions = []) {
 
     while (queue.length > 0) {
       const currId = queue.shift();
+      const currNode = nodeMap.get(currId);
       const transitionsFromCurr = outgoingMap.get(currId) || [];
 
       transitionsFromCurr.forEach((t) => {
@@ -277,6 +278,21 @@ export function validateFlowGraph(nodes = [], transitions = []) {
           queue.push(t.target);
         }
       });
+
+      // Match runtime engine fallback routing inside CONDITION rule configs
+      if (currNode?.type === 'CONDITION') {
+        const cfg = currNode.config || {};
+        (cfg.rules || []).forEach((r) => {
+          if (r?.targetNodeId && nodeMap.has(r.targetNodeId) && !visited.has(r.targetNodeId)) {
+            visited.add(r.targetNodeId);
+            queue.push(r.targetNodeId);
+          }
+        });
+        if (cfg.defaultTargetNodeId && nodeMap.has(cfg.defaultTargetNodeId) && !visited.has(cfg.defaultTargetNodeId)) {
+          visited.add(cfg.defaultTargetNodeId);
+          queue.push(cfg.defaultTargetNodeId);
+        }
+      }
     }
 
     safeNodes.forEach((node) => {
@@ -316,16 +332,19 @@ export function validateFlowGraph(nodes = [], transitions = []) {
 
     if ((node.type === 'SEND_MESSAGE' || node.type === 'BUTTON_MENU') && (node.config?.options || []).length > 0) {
       const options = node.config.options;
-      options.forEach((opt) => {
-        const hasEdge = outgoing.some((t) => t.sourceHandle === opt.id || t.optionId === opt.id);
-        if (!hasEdge && outgoing.length < options.length) {
-          warnings.push({
-            nodeId: node.id,
-            severity: 'warning',
-            message: `Button '${opt.title || opt.id}' on '${node.title || node.id}' has no outgoing connection.`
-          });
-        }
-      });
+      const hasDefaultFallbackEdge = outgoing.some((t) => !t.sourceHandle || t.sourceHandle === 'default');
+      if (!hasDefaultFallbackEdge) {
+        options.forEach((opt) => {
+          const hasEdge = outgoing.some((t) => t.sourceHandle === opt.id || t.optionId === opt.id);
+          if (!hasEdge && outgoing.length < options.length) {
+            warnings.push({
+              nodeId: node.id,
+              severity: 'warning',
+              message: `Button '${opt.title || opt.id}' on '${node.title || node.id}' has no outgoing connection.`
+            });
+          }
+        });
+      }
     }
   });
 

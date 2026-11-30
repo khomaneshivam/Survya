@@ -57,6 +57,7 @@ function safeFormatNodeJson(val) {
 export default function NodeInspectorDrawer({
   node,
   nodes = EMPTY_ARRAY,
+  transitions = EMPTY_ARRAY,
   variables = EMPTY_OBJECT,
   onUpdateNode,
   onClose
@@ -118,12 +119,12 @@ export default function NodeInspectorDrawer({
     return list;
   }, [nodes, variables]);
 
-  // Validation diagnostics for this specific node
+  // Validation diagnostics for this specific node (using real graph edges)
   const nodeIssues = useMemo(() => {
     if (!node) return [];
-    const report = validateFlowGraph(nodes, []);
+    const report = validateFlowGraph(nodes, transitions);
     return report.allIssues.filter(i => i.nodeId === node.id);
-  }, [node, nodes]);
+  }, [node, nodes, transitions]);
 
   if (!node) return null;
   const configFields = getNodeDefinition(node.type)?.configFields || [];
@@ -132,15 +133,22 @@ export default function NodeInspectorDrawer({
     onUpdateNode({ ...node, title: val });
   };
 
+  const handleConfigPatch = (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    onUpdateNode((prevNode) => {
+      const base = prevNode && prevNode.id === node.id ? prevNode : node;
+      return {
+        ...base,
+        config: {
+          ...(base.config || {}),
+          ...patch
+        }
+      };
+    });
+  };
+
   const handleConfigChange = (key, val) => {
-    const updated = {
-      ...node,
-      config: {
-        ...(node.config || {}),
-        [key]: val
-      }
-    };
-    onUpdateNode(updated);
+    handleConfigPatch({ [key]: val });
   };
 
   // Helper to insert a variable chip into a specific string config field
@@ -148,7 +156,11 @@ export default function NodeInspectorDrawer({
     const currentVal = node.config?.[fieldKey] || '';
     const token = `{{${varKey}}}`;
     const newVal = currentVal ? `${currentVal} ${token}` : token;
-    handleConfigChange(fieldKey, newVal);
+    if (fieldKey === 'text') {
+      handleConfigPatch({ text: newVal, prompt: newVal });
+    } else {
+      handleConfigChange(fieldKey, newVal);
+    }
     setVariablePickerField(null);
   };
 
@@ -171,14 +183,15 @@ export default function NodeInspectorDrawer({
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Upload failed');
       }
-      handleConfigChange('mediaUrl', data.url || data.relativeUrl);
+      const mediaPatch = { mediaUrl: data.url || data.relativeUrl };
       if (file.type.startsWith('image/')) {
-        handleConfigChange('mediaType', 'IMAGE');
+        mediaPatch.mediaType = 'IMAGE';
       } else if (file.type === 'application/pdf') {
-        handleConfigChange('mediaType', 'DOCUMENT');
+        mediaPatch.mediaType = 'DOCUMENT';
       } else if (file.type.startsWith('video/')) {
-        handleConfigChange('mediaType', 'VIDEO');
+        mediaPatch.mediaType = 'VIDEO';
       }
+      handleConfigPatch(mediaPatch);
     } catch (err) {
       alert(`Media upload failed: ${err.message}`);
     } finally {
@@ -555,8 +568,7 @@ export default function NodeInspectorDrawer({
                         })()}
                         onChange={(e) => {
                           const list = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-                          handleConfigChange('keywords', list);
-                          handleConfigChange('triggerKeywords', list);
+                          handleConfigPatch({ keywords: list, triggerKeywords: list });
                         }}
                         placeholder="hi, hello, book, rates, room, enquiry"
                       />
@@ -638,10 +650,10 @@ export default function NodeInspectorDrawer({
                   <textarea
                     className="form-input"
                     rows={4}
-                    value={node.config?.text || node.config?.prompt || ''}
+                    value={node.config?.text ?? node.config?.prompt ?? ''}
                     onChange={(e) => {
-                      handleConfigChange('text', e.target.value);
-                      handleConfigChange('prompt', e.target.value);
+                      const val = e.target.value;
+                      handleConfigPatch({ text: val, prompt: val });
                     }}
                     placeholder="Hello {{contact.name}}! Welcome to our resort..."
                   />
@@ -669,8 +681,7 @@ export default function NodeInspectorDrawer({
                       <button
                         type="button"
                         onClick={() => {
-                          handleConfigChange('mediaUrl', '');
-                          handleConfigChange('caption', '');
+                          handleConfigPatch({ mediaUrl: '', caption: '' });
                         }}
                         style={{ border: 'none', background: 'transparent', color: '#EF4444', cursor: 'pointer', fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '2px' }}
                       >
@@ -949,8 +960,10 @@ export default function NodeInspectorDrawer({
                     className="form-input"
                     value={node.config?.inputType || node.config?.validation?.type || 'TEXT'}
                     onChange={(e) => {
-                      handleConfigChange('inputType', e.target.value);
-                      handleConfigChange('validation', { ...(node.config?.validation || {}), type: e.target.value });
+                      handleConfigPatch({
+                        inputType: e.target.value,
+                        validation: { ...(node.config?.validation || {}), type: e.target.value }
+                      });
                     }}
                   >
                     <option value="DATE">📅 Date (Today or future YYYY-MM-DD or "tomorrow")</option>
@@ -970,8 +983,8 @@ export default function NodeInspectorDrawer({
                     className="form-input"
                     value={node.config?.saveAs || node.config?.variable || ''}
                     onChange={(e) => {
-                      handleConfigChange('saveAs', e.target.value.trim());
-                      handleConfigChange('variable', e.target.value.trim());
+                      const v = e.target.value.trim();
+                      handleConfigPatch({ saveAs: v, variable: v });
                     }}
                     placeholder="check_in_date"
                   />
@@ -987,8 +1000,10 @@ export default function NodeInspectorDrawer({
                     className="form-input"
                     value={node.config?.retryMessage || node.config?.validation?.errorMessage || ''}
                     onChange={(e) => {
-                      handleConfigChange('retryMessage', e.target.value);
-                      handleConfigChange('validation', { ...(node.config?.validation || {}), errorMessage: e.target.value });
+                      handleConfigPatch({
+                        retryMessage: e.target.value,
+                        validation: { ...(node.config?.validation || {}), errorMessage: e.target.value }
+                      });
                     }}
                     placeholder="⚠️ Please enter a valid date in YYYY-MM-DD format (e.g. 2026-12-01):"
                   />

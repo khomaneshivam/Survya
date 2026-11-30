@@ -64,6 +64,13 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
     db.prepare("DELETE FROM email_notification_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM tenant_email_settings WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM business_goal_outcomes WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM universal_transaction_items WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM crm_records WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM quotes WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM customer_replies WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM contacts WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM system_job_queue WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM chat_links WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_sessions WHERE tenant_id = ?").run(T1);
@@ -116,6 +123,13 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
     db.prepare("DELETE FROM email_notification_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM tenant_email_settings WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM business_goal_outcomes WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM universal_transaction_items WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM crm_records WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM quotes WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM customer_replies WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM contacts WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM system_job_queue WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM chat_links WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_sessions WHERE tenant_id = ?").run(T1);
@@ -336,6 +350,7 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
         sessionToken,
         action: "NEXT",
         formValues: {
+          prior_step_choice: "Book a Stay",
           full_name: "Kiran Sawant",
           whatsapp_phone: guestPhone,
           check_in_date: "2027-01-10",
@@ -374,5 +389,21 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
     assert.ok(enq, "CRM booking enquiry must be created even when businessEntityId is null");
     assert.equal(enq.check_in, "2027-01-10");
     assert.equal(enq.check_out, "2027-01-13");
+
+    const crmRec = db.prepare("SELECT * FROM crm_records WHERE tenant_id = ? AND contact_phone = ? ORDER BY id DESC LIMIT 1").get(T1, guestPhone);
+    assert.ok(crmRec, "CRM pipeline record must be created via default pipeline fallback even when crmPipelineId is null");
+
+    const txn = db.prepare("SELECT * FROM universal_transactions WHERE tenant_id = ? AND customer_phone = ? AND source_channel = 'IN_APP' ORDER BY id DESC LIMIT 1").get(T1, guestPhone);
+    assert.ok(txn, "Orders & Bookings universal_transactions row must be created on goal completion");
+
+    // 5. Verify DYNAMIC_FORM step transcript bubble only summarizes the current screen's submitted fields
+    const guestTurn = (step1.body.data.transcript || []).find(t => t.role === "customer");
+    assert.ok(guestTurn?.summary, "Customer turn summary must exist");
+    assert.ok(!guestTurn.summary.includes("prior_step"), "Transcript summary must not leak prior step keys");
+
+    const liveAnalytics = await requestJson(server, "GET", "/api/v1/studio/analytics?days=30", { token: ownerToken });
+    assert.equal(liveAnalytics.status, 200);
+    assert.ok(liveAnalytics.body.data.funnel.chatLaunches >= 2);
+    assert.ok(liveAnalytics.body.data.funnel.goalsCompleted >= 2);
   });
 });

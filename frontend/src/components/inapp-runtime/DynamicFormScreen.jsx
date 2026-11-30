@@ -57,8 +57,19 @@ export default function DynamicFormScreen({
     fields.forEach(f => { allTouched[f.fieldKey] = true; });
     setTouched(allTouched);
 
+    // Scope submission Strictly to fields defined on this screen so prior-step stateData isn't echoed in this turn's bubble
+    const scopedValues = {};
+    if (Array.isArray(fields) && fields.length > 0) {
+      fields.forEach((f) => {
+        if (f?.fieldKey && formValues[f.fieldKey] !== undefined) {
+          scopedValues[f.fieldKey] = formValues[f.fieldKey];
+        }
+      });
+    }
+    const payloadValues = (Array.isArray(fields) && fields.length > 0) ? scopedValues : formValues;
+
     // Validate entire form against DB rules
-    const validation = validateFormSubmission(fields, formValues);
+    const validation = validateFormSubmission(fields, payloadValues);
     if (!validation.valid) {
       setClientErrors(validation.errors);
       return;
@@ -66,7 +77,7 @@ export default function DynamicFormScreen({
 
     setClientErrors({});
     if (onSubmit) {
-      onSubmit(formValues);
+      onSubmit(payloadValues);
     }
   };
 

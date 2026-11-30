@@ -71,6 +71,7 @@ const TAB_META = {
 export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
   const { token, user, isPlatformAdmin, isWorkspaceAdmin, logout, switchWorkspace } = useAuth();
   const [metaStatus, setMetaStatus] = useState({ connected: false, loading: true });
+  const [serverHealth, setServerHealth] = useState({ reachable: true, loading: true });
   const [phoneNumbers, setPhoneNumbers] = useState([]);
   const [workspaces, setWorkspaces] = useState([]);
   const [activeNumber, setActiveNumber] = useState(null);
@@ -99,6 +100,16 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
 
+  const checkServerHealth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      const data = await res.json().catch(() => null);
+      setServerHealth({ reachable: res.ok && data?.status === 'healthy', loading: false });
+    } catch {
+      setServerHealth({ reachable: false, loading: false });
+    }
+  }, []);
+
   const checkMetaHealth = useCallback(async () => {
     setIsVerifying(true);
     try {
@@ -106,6 +117,7 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
       const headers = activeToken ? { Authorization: `Bearer ${activeToken}` } : {};
       const res = await fetch('/api/settings/verify-meta', { headers });
       const data = await res.json();
+      setServerHealth({ reachable: true, loading: false });
       setMetaStatus({
         connected: Boolean(data.success),
         loading: false,
@@ -113,11 +125,12 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
         hint: data.hint
       });
     } catch (err) {
+      await checkServerHealth();
       setMetaStatus({ connected: false, loading: false, message: err.message });
     } finally {
       setIsVerifying(false);
     }
-  }, [token]);
+  }, [token, checkServerHealth]);
 
   const fetchWorkspaceContext = useCallback(async () => {
     if (!token) return;
@@ -156,9 +169,12 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
   }, [token]);
 
   useEffect(() => {
+    checkServerHealth();
     checkMetaHealth();
     fetchWorkspaceContext();
-  }, [checkMetaHealth, fetchWorkspaceContext]);
+    const timer = setInterval(checkServerHealth, 60000);
+    return () => clearInterval(timer);
+  }, [checkServerHealth, checkMetaHealth, fetchWorkspaceContext]);
 
   async function handleCreateWorkspace(e) {
     e.preventDefault();
@@ -434,33 +450,56 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
           )}
         </div>
 
+        {/* Backend API Reachability Pill */}
+        {!serverHealth.loading && !serverHealth.reachable ? (
+          <button
+            type="button"
+            onClick={checkServerHealth}
+            className="sarvya-badge sarvya-badge-coral"
+            title="Survya backend API unreachable — click to recheck"
+            style={{ cursor: 'pointer', padding: '4px 10px' }}
+          >
+            <span className="sarvya-status-dot" style={{ background: '#C9403D' }} />
+            <span>Server Offline</span>
+          </button>
+        ) : (
+          <span
+            className="sarvya-badge sarvya-badge-green hide-on-mobile"
+            title="Survya backend & live SSE sync reachable"
+            style={{ padding: '4px 9px', fontSize: '11.5px' }}
+          >
+            <span className="sarvya-status-dot" style={{ background: '#4C7A2B' }} />
+            <span>System Live</span>
+          </span>
+        )}
+
         {/* Meta API Health: Interactive Check for Workspace/Platform Admins, Subtle Indicator for Agents */}
         {isWorkspaceAdmin ? (
           <button
             type="button"
             onClick={checkMetaHealth}
             className={`sarvya-badge ${metaStatus.connected ? 'sarvya-badge-green' : 'sarvya-badge-coral'}`}
-            title={metaStatus.connected ? 'Meta Cloud API connected' : (metaStatus.message || 'Check Meta connection')}
+            title={metaStatus.connected ? 'Meta Cloud API connected' : (metaStatus.message || 'Meta Cloud API disconnected (click to recheck)')}
             style={{ cursor: 'pointer', padding: '4px 10px' }}
           >
             <span
               className="sarvya-status-dot"
               style={{ background: metaStatus.connected ? '#4C7A2B' : '#C9403D' }}
             />
-            <span>{metaStatus.loading ? 'Checking' : (metaStatus.connected ? 'Meta Live' : 'Offline')}</span>
+            <span>{metaStatus.loading ? 'Checking' : (metaStatus.connected ? 'Meta Live' : 'Meta Offline')}</span>
             <RefreshCw size={11} className={isVerifying ? 'spin-slow' : ''} />
           </button>
         ) : (
           <div
             className={`sarvya-badge ${metaStatus.connected ? 'sarvya-badge-green' : 'sarvya-badge-neutral'}`}
             style={{ padding: '4px 9px', fontSize: '11.5px' }}
-            title={metaStatus.connected ? 'WhatsApp service ready' : 'WhatsApp service connecting'}
+            title={metaStatus.connected ? 'WhatsApp service ready' : 'WhatsApp Cloud API in standby'}
           >
             <span
               className="sarvya-status-dot"
               style={{ background: metaStatus.connected ? '#4C7A2B' : '#8C8C8C' }}
             />
-            <span>{metaStatus.connected ? 'WhatsApp Ready' : 'Standby'}</span>
+            <span>{metaStatus.connected ? 'WhatsApp Ready' : 'Meta Standby'}</span>
           </div>
         )}
 

@@ -513,8 +513,12 @@
   .saas-input,
   .sarvya-input,
   .sarvya-select,
-  .sarvya-textarea {
+  .sarvya-textarea,
+  .input-field,
+  .form-input {
     width: 100%;
+    min-height: 38px;
+    box-sizing: border-box;
     background: var(--bg-surface);
     border: 1px solid var(--border-color);
     border-radius: var(--radius-md);
@@ -525,23 +529,36 @@
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
 
+  textarea.input-field,
+  textarea.form-input,
+  textarea.sarvya-textarea {
+    min-height: 72px;
+    resize: vertical;
+  }
+
   .saas-input::placeholder,
   .sarvya-input::placeholder,
-  .sarvya-textarea::placeholder {
+  .sarvya-textarea::placeholder,
+  .input-field::placeholder,
+  .form-input::placeholder {
     color: var(--text-muted);
   }
 
   .saas-input:hover:not(:disabled),
   .sarvya-input:hover:not(:disabled),
   .sarvya-select:hover:not(:disabled),
-  .sarvya-textarea:hover:not(:disabled) {
+  .sarvya-textarea:hover:not(:disabled),
+  .input-field:hover:not(:disabled),
+  .form-input:hover:not(:disabled) {
     border-color: var(--border-strong);
   }
 
   .saas-input:focus,
   .sarvya-input:focus,
   .sarvya-select:focus,
-  .sarvya-textarea:focus {
+  .sarvya-textarea:focus,
+  .input-field:focus,
+  .form-input:focus {
     outline: none;
     border-color: var(--sarvya-blue);
     box-shadow: 0 0 0 3px rgba(40, 118, 184, 0.14);
@@ -550,7 +567,9 @@
   .saas-input:disabled,
   .sarvya-input:disabled,
   .sarvya-select:disabled,
-  .sarvya-textarea:disabled {
+  .sarvya-textarea:disabled,
+  .input-field:disabled,
+  .form-input:disabled {
     background: var(--bg-app);
     color: var(--text-muted);
     cursor: not-allowed;
@@ -659,35 +678,91 @@
   }
 
   /* =======================================================================
-     Page-Level Horizontal Tabs (Accessible, single-row, shape underline)
+     Page-Level Horizontal Tabs (Accessible, single-row, scrollable with hints)
      ======================================================================= */
-  .sarvya-tablist {
+  .sarvya-tabs-shell {
+    position: relative;
     display: flex;
     align-items: center;
-    gap: 4px;
+    min-width: 0;
     border-bottom: 1px solid var(--border-color);
+  }
+
+  .sarvya-tablist {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
     overflow-x: auto;
-    scrollbar-width: none;
+    scroll-padding-inline: 28px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .sarvya-tablist.has-more-end:not(.has-more-start) {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  .sarvya-tablist.has-more-start:not(.has-more-end) {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px);
+    mask-image: linear-gradient(to right, transparent 0, #000 28px);
+  }
+
+  .sarvya-tablist.has-more-start.has-more-end {
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0, #000 28px, #000 calc(100% - 28px), transparent 100%);
   }
 
   .sarvya-tablist::-webkit-scrollbar {
-    display: none;
+    height: 3px;
+  }
+
+  .sarvya-tablist::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
+
+  .sarvya-tab-scroll-btn {
+    position: relative;
+    z-index: 2;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    cursor: pointer;
+    box-shadow: var(--shadow-xs);
+    margin-inline: 2px;
+    transition: all 140ms ease;
+  }
+
+  .sarvya-tab-scroll-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--border-strong);
+    background: var(--bg-subtle);
   }
 
   .sarvya-tab {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 10px 14px;
+    gap: 6px;
+    padding: 9px 12px;
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    flex-shrink: 0;
+    flex: none;
     transition: color 140ms ease;
   }
 
@@ -1255,6 +1330,16 @@
     background: var(--status-error-bg);
     color: var(--status-error-text);
     border-color: var(--status-error-border);
+  }
+
+  .react-flow svg {
+    max-width: none;
+  }
+
+  .react-flow .react-flow__edges {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
   }
 
   .btn-whatsapp {

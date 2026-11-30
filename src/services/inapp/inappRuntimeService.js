@@ -965,12 +965,28 @@ function navigateSession(slug, {
 
   let crmRecordId = session.crm_record_id || null;
 
-  // If CRM pipeline is linked and we have a contact phone, upsert CRM record
-  if (experience.crmPipelineId && contactPhone) {
+  // If CRM pipeline is linked (or resolve tenant's default active pipeline for standalone experiences) and we have a contact phone, upsert CRM record
+  const tenantIdForCrm = experience.tenantId || experience.tenant_id || 1;
+  let targetPipelineId = experience.crmPipelineId || null;
+  if (!targetPipelineId && contactPhone && !session.demo_mode) {
     try {
-      const crmRecord = crmPipelineService.upsertRecord(experience.tenantId || experience.tenant_id || 1, {
-        tenantId: experience.tenantId || experience.tenant_id || 1,
-        pipelineId: experience.crmPipelineId,
+      crmPipelineService.ensureDefaultPipelines(tenantIdForCrm);
+      const preferredIndustry =
+        String(experience.domainType || "").toUpperCase() === "HOSPITALITY"
+          ? "BOOKING"
+          : (String(experience.domainType || "").toUpperCase() === "B2B_SALES" ? "B2B_SALES" : "LEAD_GEN");
+      const matchedPipe =
+        db.prepare("SELECT id FROM crm_pipelines WHERE tenant_id = ? AND industry_type = ? AND delete_status = 0 ORDER BY id ASC LIMIT 1").get(tenantIdForCrm, preferredIndustry) ||
+        db.prepare("SELECT id FROM crm_pipelines WHERE tenant_id = ? AND delete_status = 0 ORDER BY id ASC LIMIT 1").get(tenantIdForCrm);
+      if (matchedPipe?.id) targetPipelineId = matchedPipe.id;
+    } catch (_) {}
+  }
+
+  if (targetPipelineId && contactPhone && !session.demo_mode) {
+    try {
+      const crmRecord = crmPipelineService.upsertRecord(tenantIdForCrm, {
+        tenantId: tenantIdForCrm,
+        pipelineId: targetPipelineId,
         contactPhone,
         contactName: contactName || "In-App Visitor",
         contactEmail: contactEmail || null,
@@ -997,11 +1013,19 @@ function navigateSession(slug, {
     }
   }
 
-  // Append conversational turn into transcript
+  // Append conversational turn into transcript (scoped to current screen's fields when declared)
   const nextScreen = screens.find(s => s.screenKey === nextScreenKey) || null;
-  const submittedSummary = Object.keys(safeFormValues).length > 0
-    ? Object.entries(safeFormValues)
-        .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object")
+  const fromScreenFields = fromScreen ? (formFieldsByScreen[fromScreen.id] || []) : [];
+  const allowedFieldKeys = fromScreenFields.length > 0
+    ? new Set(fromScreenFields.map(f => f.fieldKey).filter(Boolean))
+    : null;
+  const summaryEntries = Object.entries(safeFormValues)
+    .filter(([k, v]) => (!allowedFieldKeys || allowedFieldKeys.has(k)) && v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object");
+  const effectiveEntries = summaryEntries.length > 0
+    ? summaryEntries
+    : Object.entries(safeFormValues).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object");
+  const submittedSummary = effectiveEntries.length > 0
+    ? effectiveEntries
         .map(([k, v]) => (typeof v === "boolean" ? (k === "summary_confirmed" ? "Confirmed summary" : k) : String(v)))
         .slice(0, 3)
         .join(", ")

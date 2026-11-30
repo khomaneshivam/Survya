@@ -36,57 +36,9 @@ const DEFAULT_INTAKE_FIELDS = [
   { id: 'special_requests', label: 'Special Requests / Occasion', type: 'text', required: false, enabled: false }
 ];
 
-/**
- * Renders WhatsApp-style *bold*, _italic_, and URLs with linebreaks preserved
- */
-function formatChatText(text) {
-  if (!text) return '';
-  const str = String(text);
-  const lines = str.split('\n');
+import formatWhatsAppText from '../utils/formatWhatsAppText';
 
-  return lines.map((line, lineIdx) => {
-    const parts = [];
-    let matchIdx = 0;
-    const regex = /(\*[^*]+\*|_[^_]+_|https?:\/\/[^\s]+)/g;
-    let lastIndex = 0;
-    let match;
-
-    while ((match = regex.exec(line)) !== null) {
-      if (match.index > lastIndex) {
-        parts.push(line.slice(lastIndex, match.index));
-      }
-      const token = match[0];
-      if (token.startsWith('*') && token.endsWith('*') && token.length > 2) {
-        parts.push(<strong key={`b_${lineIdx}_${matchIdx++}`}>{token.slice(1, -1)}</strong>);
-      } else if (token.startsWith('_') && token.endsWith('_') && token.length > 2) {
-        parts.push(<em key={`i_${lineIdx}_${matchIdx++}`}>{token.slice(1, -1)}</em>);
-      } else if (token.startsWith('http://') || token.startsWith('https://')) {
-        parts.push(
-          <a
-            key={`a_${lineIdx}_${matchIdx++}`}
-            href={token}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'inherit', textDecoration: 'underline', fontWeight: 600 }}
-          >
-            {token}
-          </a>
-        );
-      }
-      lastIndex = regex.lastIndex;
-    }
-    if (lastIndex < line.length) {
-      parts.push(line.slice(lastIndex));
-    }
-
-    return (
-      <React.Fragment key={lineIdx}>
-        {parts.length > 0 ? parts : ' '}
-        {lineIdx < lines.length - 1 && <br />}
-      </React.Fragment>
-    );
-  });
-}
+const formatChatText = formatWhatsAppText;
 
 const QUICK_SUGGESTIONS = [
   { icon: '🖼️', label: 'View Photos', text: 'Hi! Could you show me the photos and gallery of the resort property and villas?' },

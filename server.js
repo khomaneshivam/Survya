@@ -637,9 +637,15 @@ if (require.main === module) {
     defaultWorker.start();
     maintenanceWorker.start();
 
-    // Auto-subscribe Meta Webhooks for WABA if credentials are valid
+    // Log active Meta Webhook App Secret source on startup so stale DB overrides never silently cause HMAC failures
+    let secretSourceLabel = "Not Configured";
     try {
       const metaService = require("./src/services/metaWhatsAppService");
+      const secInfo = metaService.resolveMetaAppSecret();
+      secretSourceLabel = `${secInfo.source}${secInfo.appSecret ? ` (len=${secInfo.appSecret.length})` : ""}`;
+      if (secInfo.conflict) {
+        console.warn("[Webhook Security WARNING] META_APP_SECRET in db_settings differs from .env (dbDiffersFromEnv=true)! Clear the DB override in Admin Settings or update it to match Meta Dashboard.");
+      }
       metaService.ensureWabaSubscribedApp().catch(() => {});
     } catch (e) {}
 
@@ -653,6 +659,7 @@ if (require.main === module) {
 📡 Server running on: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}
 💾 Database: ${dbTarget}
 📱 Meta Phone ID: ${config.WHATSAPP_PHONE_NUMBER_ID || "Not Configured"}
+🔐 Webhook App Secret Source: ${secretSourceLabel}
 ⏰ Scheduler: Active (Auto-Dispatches Scheduled Campaigns)
 ========================================================================
     `);

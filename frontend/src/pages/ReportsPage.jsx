@@ -963,10 +963,10 @@ export default function ReportsPage() {
               {totalTargeted.toLocaleString()}
             </div>
             <div style={{ fontSize: '0.72rem', color: '#67676B', marginTop: '2px' }}>
-              100% Verified Contacts
+              {totalTargeted > 0 ? '100% Targeted Contacts' : 'No targeted contacts yet'}
             </div>
             <div className="funnel-progress-track">
-              <div className="funnel-progress-fill" style={{ width: '100%', background: '#67676B' }} />
+              <div className="funnel-progress-fill" style={{ width: totalTargeted > 0 ? '100%' : '0%', background: '#67676B' }} />
             </div>
           </div>
 
@@ -1048,13 +1048,17 @@ export default function ReportsPage() {
         <div className="saas-card" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Meta Quality Tier</span>
-            <ShieldCheck size={16} color="#2F5219" />
+            <ShieldCheck size={16} color={totalSent > 0 ? '#2F5219' : '#67676B'} />
           </div>
-          <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#2F5219', marginTop: '6px' }}>
-            Tier 1 • High
+          <div style={{ fontSize: '1.45rem', fontWeight: 800, color: totalSent > 0 ? (Number(deliveryPercent) >= 90 ? '#2F5219' : '#B45309') : '#67676B', marginTop: '6px' }}>
+            {totalSent > 0
+              ? (Number(deliveryPercent) >= 95 ? 'Tier 1 • High' : Number(deliveryPercent) >= 80 ? 'Tier 2 • Medium' : 'Low Delivery')
+              : 'Awaiting Traffic'}
           </div>
-          <div style={{ fontSize: '0.72rem', color: '#2F5219', marginTop: '4px', fontWeight: 600 }}>
-            {overview?.deliveryRate || '100%'} Deliverability Health
+          <div style={{ fontSize: '0.72rem', color: totalSent > 0 ? '#2F5219' : '#67676B', marginTop: '4px', fontWeight: 600 }}>
+            {totalSent > 0
+              ? `${overview?.deliveryRate || `${deliveryPercent}%`} Deliverability Health`
+              : 'No dispatches recorded yet'}
           </div>
         </div>
 

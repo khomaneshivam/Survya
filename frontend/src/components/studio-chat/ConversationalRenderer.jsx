@@ -29,21 +29,44 @@ export default function ConversationalRenderer({
   submitError = null,
   submissionResult = null,
   serverFieldErrors = {},
+  lastNetworkOkAt = 0,
   onSelectItem,
   onAction,
   onSwitchChannel,
   onReset
 }) {
-  const [isOffline, setIsOffline] = useState(
-    typeof navigator !== 'undefined' ? !navigator.onLine : false
-  );
+  const [isOffline, setIsOffline] = useState(false);
   const threadEndRef = useRef(null);
 
+  const verifyReachability = async () => {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        setIsOffline(false);
+        return true;
+      }
+      setIsOffline(true);
+      return false;
+    } catch {
+      setIsOffline(true);
+      return false;
+    }
+  };
+
   useEffect(() => {
-    const onOnline = () => setIsOffline(false);
-    const onOffline = () => setIsOffline(true);
+    if (lastNetworkOkAt > 0) {
+      setIsOffline(false);
+    }
+  }, [lastNetworkOkAt]);
+
+  useEffect(() => {
+    const onOnline = () => { setIsOffline(false); };
+    const onOffline = () => { verifyReachability(); };
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      verifyReachability();
+    }
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
@@ -243,9 +266,16 @@ export default function ConversationalRenderer({
           </div>
         )}
         {isOffline && (
-          <div style={{ background: '#FEE2E2', color: '#991B1B', padding: '8px 14px', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
+          <div role="status" style={{ background: '#FEE2E2', color: '#991B1B', padding: '8px 14px', fontSize: '12px', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <WifiOff size={14} />
             <span>Connection offline. Your progress is preserved until you reconnect.</span>
+            <button
+              type="button"
+              onClick={verifyReachability}
+              style={{ border: '1px solid #FCA5A5', background: '#FFFFFF', color: '#991B1B', borderRadius: '6px', padding: '2px 8px', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
+            >
+              Retry
+            </button>
           </div>
         )}
 

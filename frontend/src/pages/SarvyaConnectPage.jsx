@@ -479,48 +479,48 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
       />
 
       {/* Top Summary 4-KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="sarvya-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
         <KpiCard
           label="Connected Numbers"
           value={accountsData.accounts?.length || (accountsData.connected ? 1 : 0)}
-          hint={activeSender ? `Active: ${activeSender.display_name}` : 'Setup needed'}
+          subtitle={activeSender ? `Active: ${activeSender.display_name}` : 'Setup needed'}
           icon={Phone}
-          tone="blue"
+          accentTone="blue"
           loading={loading}
         />
         <KpiCard
           label="Active WABA Lines"
           value={accountsData.connected ? 1 : 0}
-          hint={accountsData.connected ? 'Meta Cloud API Live' : 'Not Connected'}
+          subtitle={accountsData.connected ? 'Meta Cloud API Live' : 'Not Connected'}
           icon={ShieldCheck}
-          tone="green"
+          accentTone="green"
           loading={loading}
         />
         <KpiCard
           label="Meta Templates"
           value={tplSummary.total}
-          hint={`${tplSummary.approved} Approved · ${tplSummary.pending} Pending`}
+          subtitle={`${tplSummary.approved} Approved · ${tplSummary.pending} Pending`}
           icon={Layers}
-          tone="purple"
+          accentTone="purple"
           loading={loading}
         />
         <KpiCard
           label="Monthly Spend ₹"
           value={`₹${Number(usageData.totals?.estimatedSpend || 0).toFixed(2)}`}
-          hint={`${accountsData.summary?.messagesSent ?? usageData.totals?.messages ?? 0} msgs sent`}
+          subtitle={`${accountsData.summary?.messagesSent ?? usageData.totals?.messages ?? 0} msgs sent`}
           icon={IndianRupee}
-          tone="amber"
+          accentTone="taupe"
           loading={loading}
         />
       </div>
 
       {/* Messaging Options Strip */}
       <Card>
-        <CardBody className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+        <CardBody style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '12px 18px' }}>
+          <span style={{ fontSize: '12px', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-muted)' }}>
             Messaging options
           </span>
-          <div className="flex flex-wrap gap-2">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             <Button type="button" variant="secondary" size="sm" icon={MessageSquare} onClick={() => setActiveSubTab('compose')}>
               One-to-one
             </Button>
@@ -598,46 +598,46 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
           </Card>
 
           {/* Connected SARVYA Sub-modules */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
             <Card>
-              <CardBody className="space-y-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                  <MessageSquare className="h-4 w-4 text-[var(--brand-primary)]" />
+              <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <MessageSquare style={{ width: '16px', height: '16px', color: 'var(--brand-primary)', flexShrink: 0 }} />
                   Shared Inbox & CRM Audience
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">
+                <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                   Manage two-way replies inside the 24-hour window and review opted-in guest contacts.
                 </p>
-                <div className="flex gap-2 pt-1">
+                <div style={{ display: 'flex', gap: '8px', paddingTop: '4px', flexWrap: 'wrap' }}>
                   <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate && onNavigate('inbox')}>Open Inbox</Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate && onNavigate('enquiries')}>Open CRM</Button>
                 </div>
               </CardBody>
             </Card>
             <Card>
-              <CardBody className="space-y-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                  <Send className="h-4 w-4 text-[var(--brand-primary)]" />
+              <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <Send style={{ width: '16px', height: '16px', color: 'var(--brand-primary)', flexShrink: 0 }} />
                   Bulk Campaigns & Scheduler
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">
+                <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                   Upload contacts, map custom template variables, preview cost, pause/resume live sends.
                 </p>
-                <div className="pt-1">
+                <div style={{ paddingTop: '4px' }}>
                   <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate && onNavigate('broadcast')}>Launch Campaign</Button>
                 </div>
               </CardBody>
             </Card>
             <Card>
-              <CardBody className="space-y-2">
-                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                  <BarChart3 className="h-4 w-4 text-[var(--brand-primary)]" />
+              <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  <BarChart3 style={{ width: '16px', height: '16px', color: 'var(--brand-primary)', flexShrink: 0 }} />
                   Delivery Analytics & Automation
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">
+                <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                   Track delivery/read funnels and automate check-in, arrival, and checkout triggers.
                 </p>
-                <div className="flex gap-2 pt-1">
+                <div style={{ display: 'flex', gap: '8px', paddingTop: '4px', flexWrap: 'wrap' }}>
                   <Button type="button" variant="secondary" size="sm" onClick={() => onNavigate && onNavigate('reports')}>Analytics</Button>
                   <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate && onNavigate('automation')}>Workflows</Button>
                 </div>
