@@ -991,6 +991,18 @@ function seedDefaults(db, config) {
         )
       `).run();
     }
+    // Restore canonical Tenant 1 / Property 1 identity if altered by previous migration
+    try {
+      db.prepare(
+        "UPDATE properties SET name = 'KonkanTrip Beach Resort & Spa', email = 'reservations@konkantrip.com', website = 'https://konkantrip.com' WHERE id = 1 AND tenant_id = 1 AND name = 'Hotel Green Vally'"
+      ).run();
+      db.prepare(
+        "UPDATE tenants SET name = 'KonkanTrip Beach Resort', slug = 'konkantrip' WHERE id = 1 AND slug = 'hotel-green-vally'"
+      ).run();
+      db.prepare(
+        "UPDATE room_types SET status = 'ACTIVE' WHERE status IS NULL OR status = ''"
+      ).run();
+    } catch (_) {}
   } catch (e) {}
 
   // 5. Default Room Types & 30-Day Inventory
@@ -1118,8 +1130,8 @@ function seedDefaults(db, config) {
         INSERT INTO catalog_items (
           id, tenant_id, entity_id, category_id, item_type, title, slug, sku,
           short_description, description, base_price, tax_rate, max_adults, max_children,
-          bed_type, carpet_area_sqft, is_active, sort_order
-        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+          bed_type, carpet_area_sqft, stock_quantity, stock_qty, is_active, sort_order
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50, 50, 1, ?)
       `);
       insertItem.run(
         1, 1, 1, 'ROOM', 'Deluxe Sea View Villa', 'deluxe-sea-view-villa', 'VILLA-SEA-01',
@@ -1144,8 +1156,8 @@ function seedDefaults(db, config) {
         INSERT INTO catalog_items (
           id, tenant_id, entity_id, category_id, item_type, title, slug, sku,
           short_description, base_price, tax_rate, dietary_flag, spice_level,
-          prep_time_minutes, is_sold_out_today, is_active, sort_order
-        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+          prep_time_minutes, is_sold_out_today, stock_quantity, stock_qty, is_active, sort_order
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 50, 50, 1, ?)
       `);
       insertFood.run(4, 2, 3, 'FOOD', 'Authentic Surmai Fish Thali', 'surmai-fish-thali', 'DISH-SURMAI-01', 'Fresh Kingfish fry, Malvani curry, 2 bhakris, tisrya masala & solkadhi', 480.0, 5.0, 'NON_VEG', 2, 20, 0, 1);
       insertFood.run(5, 2, 3, 'FOOD', 'Butter Garlic Prawns (Tawa)', 'butter-garlic-prawns', 'DISH-PRAWN-02', 'Jumbo Arabian sea prawns tossed in golden garlic and compound butter', 420.0, 5.0, 'NON_VEG', 1, 15, 0, 2);
@@ -1256,6 +1268,49 @@ function seedDefaults(db, config) {
   } catch (flowSeedErr) {
     console.warn("[Database] Notice on seeding conversation flow templates:", flowSeedErr.message);
   }
+
+  // 10b. Idempotent Seed Stock & Tenant 1 Hospitality Workspace Integrity Repairs
+  try {
+    db.prepare(`
+      UPDATE catalog_items
+      SET stock_qty = 50, stock_quantity = 50
+      WHERE tenant_id = 1
+        AND sku IN ('VILLA-SEA-01', 'VILLA-POOL-02', 'COTTAGE-COCO-03', 'DISH-SURMAI-01', 'DISH-PRAWN-02', 'DISH-PIZZA-01', 'BEV-SOLKADHI-01')
+        AND COALESCE(stock_qty, 0) = 0
+        AND COALESCE(stock_quantity, 0) = 0
+        AND COALESCE(reserved_qty, 0) = 0
+    `).run();
+
+    const tenant1 = db.prepare("SELECT primary_domain FROM tenants WHERE id = 1").get();
+    const t1Domain = String(tenant1?.primary_domain || "HOSPITALITY").toUpperCase();
+    if (t1Domain === "HOSPITALITY") {
+      db.prepare(`
+        UPDATE settings
+        SET value = 'Hotel Green Vally', updated_at = CURRENT_TIMESTAMP
+        WHERE \`key\` = 'BOT_BUSINESS_NAME' AND value = 'NextGen Tech Institute & Code Academy'
+      `).run();
+      db.prepare(`
+        UPDATE settings
+        SET value = '+91 87665 90634', updated_at = CURRENT_TIMESTAMP
+        WHERE \`key\` = 'BOT_HANDOFF_PHONE' AND value = '+919855443322'
+      `).run();
+
+      const strayEduFlows = db.prepare(`
+        SELECT id FROM conversation_flows
+        WHERE tenant_id = 1 AND category = 'EDUCATION_COACHING'
+          AND (phone_number_id IS NULL OR phone_number_id = '' OR name LIKE '%NextGen Tech Institute%')
+          AND (status = 'PUBLISHED' OR is_default = 1)
+      `).all();
+      for (const ef of strayEduFlows) {
+        db.prepare("UPDATE conversation_flows SET status = 'DRAFT', is_default = 0 WHERE id = ?").run(ef.id);
+        db.prepare("UPDATE workflow_triggers SET active_status = 0 WHERE tenant_id = 1 AND flow_id = ?").run(String(ef.id));
+        db.prepare("UPDATE flow_global_settings SET root_flow_id = NULL WHERE tenant_id = 1 AND root_flow_id = ?").run(ef.id);
+      }
+      if (strayEduFlows.length > 0) {
+        db.prepare("UPDATE conversation_flows SET status = 'PUBLISHED', is_default = 1 WHERE id = 1 AND tenant_id = 1").run();
+      }
+    }
+  } catch (_) {}
 
   // 11. Seed Default Dynamic CRM Pipelines
   try {

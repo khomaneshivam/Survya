@@ -32,6 +32,9 @@ function handler(enqueueJob, fakeProcess = { env: { NODE_ENV: 'development', VER
     '../services/webhookService': {},
     '../config/database': { db: {}, getSetting: () => null },
     '../config/env': { META_APP_SECRET: 'local-secret' },
+    '../services/metaWhatsAppService': {
+      resolveMetaAppSecret: () => ({ appSecret: 'local-secret', source: 'env_config', conflict: false })
+    },
     '../services/queue/jobQueueService': { enqueueJob }
   }, fakeProcess);
 }

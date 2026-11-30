@@ -155,6 +155,9 @@ test('production webhook requires a valid HMAC even with bypass env flag', () =>
     if (name === '../services/webhookService') return {};
     if (name === '../config/database') return { getSetting: () => null, db: {} };
     if (name === '../config/env') return { META_APP_SECRET: 'test-real-secret' };
+    if (name === '../services/metaWhatsAppService') return {
+      resolveMetaAppSecret: () => ({ appSecret: 'test-real-secret', source: 'env_config', conflict: false })
+    };
     throw new Error('Unexpected import ' + name);
   }, { process: { env: { NODE_ENV: 'production', VERIFY_WEBHOOK_SIGNATURE: 'false' } } });
   const body = Buffer.from('{"entry":[]}');
