@@ -1038,9 +1038,13 @@ class WebhookService {
         if (!replyUserId && matchedLink.user_id && matchedLink.user_id !== "bot") {
           replyUserId = matchedLink.user_id;
         }
-        // Increment conversations counter on chat_links
+        // Increment conversations counter on chat_links with 24h deduplication per contact
         try {
-          db.prepare("UPDATE chat_links SET conversations_count = conversations_count + 1 WHERE id = ?").run(matchedLink.id);
+          if (chatLinkService && typeof chatLinkService.recordLinkConversation === "function") {
+            chatLinkService.recordLinkConversation(matchedLink.tenant_id || 1, matchedLink.id, cleanPhone);
+          } else {
+            db.prepare("UPDATE chat_links SET conversations_count = conversations_count + 1 WHERE id = ?").run(matchedLink.id);
+          }
         } catch (e) {}
 
         // PRD: Upsert contact and capture consent for chat link lead
@@ -2539,9 +2543,13 @@ class WebhookService {
               const pauseMins = Math.max(1, Number(autoReplySettings?.takeoverPauseMinutes || 60));
               this.pauseBotForPhone(cleanPhone, pauseMins * 60 * 1000, { tenantId, phoneNumberId: incomingPhoneId });
               if (Number(tenantId) === 1 && autoReplySettings?.handoffMessage) {
-                effectiveFlowReplyText = String(autoReplySettings.handoffMessage)
+                const customHandoff = String(autoReplySettings.handoffMessage)
                   .replace(/\{\{phone\}\}/gi, autoReplySettings.handoffPhone || "+91 87665 90634")
                   .replace(/\{\{business_name\}\}/gi, autoReplySettings.businessName || "Hotel Green Vally");
+                const hasPriorBusinessOutput = /Booking Enquiry|Successfully|Voucher|Receipt|Estimated Stay|Quotation|Logged/i.test(String(flowResult.replyText || ""));
+                if (flowResult.isGlobalHandoff || !hasPriorBusinessOutput) {
+                  effectiveFlowReplyText = customHandoff;
+                }
               }
               broadcastEngine.emit("inbox:handoff", {
                 tenantId,

@@ -496,39 +496,60 @@ class JobWorkerEngine extends EventEmitter {
       let purgedJobs = 0;
       let purgedLogs = 0;
       let purgedTokens = 0;
+      const errors = [];
 
-      // 1. Purge completed and cancelled jobs > 7 days
+      // 1. Purge completed ('DONE') and cancelled jobs older than retention threshold
       try {
         const resJobs = db.prepare(`
           DELETE FROM system_job_queue
-          WHERE status IN ('COMPLETED', 'CANCELLED') AND updated_at < ?
+          WHERE status IN ('DONE', 'CANCELLED') AND updated_at < ?
         `).run(cutoffJobs);
-        purgedJobs = resJobs.changes || 0;
-      } catch (_) {}
+        purgedJobs = resJobs?.changes || 0;
+      } catch (err) {
+        console.warn("[PRUNE_MAINTENANCE_RECORDS] Failed to purge completed jobs:", err.message);
+        errors.push(`Jobs purge error: ${err.message}`);
+      }
 
-      // 2. Purge webhook idempotency and ingress logs > 14 days
+      // 2. Purge processed incoming webhook idempotency events (strictly protect unprocessed/pending/error events)
       try {
         const resLogs = db.prepare(`
-          DELETE FROM webhook_logs
-          WHERE received_at < ?
+          DELETE FROM incoming_webhook_events
+          WHERE status = 'PROCESSED' AND created_at < ?
         `).run(cutoffLogs);
-        purgedLogs = resLogs.changes || 0;
-      } catch (_) {}
+        purgedLogs = resLogs?.changes || 0;
+      } catch (err) {
+        console.warn("[PRUNE_MAINTENANCE_RECORDS] Failed to purge webhook events:", err.message);
+        errors.push(`Webhook events purge error: ${err.message}`);
+      }
 
-      // 3. Purge expired guest tokens / continuation tokens > 7 days
+      // 3. Purge expired continuation and flow tokens older than retention threshold
       try {
         const resTokens = db.prepare(`
-          DELETE FROM guest_tokens
+          DELETE FROM experience_continuation_tokens
+          WHERE expires_at < ? AND (redeemed_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at < ?)
+        `).run(cutoffTokens, cutoffTokens);
+        purgedTokens += (resTokens?.changes || 0);
+      } catch (err) {
+        console.warn("[PRUNE_MAINTENANCE_RECORDS] Failed to purge continuation tokens:", err.message);
+        errors.push(`Tokens purge error: ${err.message}`);
+      }
+
+      try {
+        const resFlowTokens = db.prepare(`
+          DELETE FROM flow_tokens
           WHERE expires_at < ?
         `).run(cutoffTokens);
-        purgedTokens = resTokens.changes || 0;
-      } catch (_) {}
+        purgedTokens += (resFlowTokens?.changes || 0);
+      } catch (err) {
+        // flow_tokens may not be populated
+      }
 
       return {
         purgedJobs,
         purgedLogs,
         purgedTokens,
-        message: `Pruned ${purgedJobs} completed/cancelled jobs, ${purgedLogs} webhook logs, and ${purgedTokens} expired tokens. Protected financial, audit, and DPDP records.`
+        errors: errors.length > 0 ? errors : undefined,
+        message: `Pruned ${purgedJobs} completed/cancelled jobs, ${purgedLogs} webhook events, and ${purgedTokens} expired tokens. Protected financial, audit, and DPDP records.`
       };
     });
   }

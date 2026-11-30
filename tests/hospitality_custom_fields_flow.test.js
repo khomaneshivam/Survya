@@ -262,11 +262,12 @@ describe("SARVYA Hospitality Customizable Intake Fields & Multi-Turn Conversatio
     const enq = db.prepare("SELECT * FROM booking_enquiries WHERE phone_e164 = ? ORDER BY id DESC LIMIT 1").get(guestPhone);
     assert.ok(enq, "Booking enquiry must be created in CRM database");
     assert.equal(enq.guest_name, "Vikram Malhotra");
-    assert.equal(enq.status, "NEW");
+    assert.equal(enq.status, "QUOTED", "Enquiry status must transition to QUOTED when itemized quote is generated and sent");
 
     // Verify quotation record exists in quotes in database
     const quote = db.prepare("SELECT * FROM quotes WHERE enquiry_id = ? LIMIT 1").get(enq.id);
     assert.ok(quote, "Quotation record linked to enquiry must exist");
     assert.ok(quote.total > 0);
+    assert.equal(quote.status, "SENT", "Delivered quotation must be in SENT status");
   });
 });

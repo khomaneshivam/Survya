@@ -1518,6 +1518,7 @@ async function processTurn({
       sessionKey,
       currentNodeId: currentNode?.id || null,
       sessionStatus: "PAUSED_AGENT_HANDOFF",
+      isGlobalHandoff: true,
       collectedData,
       replyText: "You have been connected to an agent. Our team will assist you shortly.",
       executionLogs: [...executionLogs, "Customer requested human agent handoff ('agent'). Session paused for agent."]
