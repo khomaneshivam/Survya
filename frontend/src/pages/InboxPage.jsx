@@ -319,11 +319,15 @@ function getConversationChannelType(convo) {
   const linkSlug = String(convo.linkSlug || '').toLowerCase();
   const linkTitle = String(convo.linkTitle || '').toLowerCase();
 
-  // In-App Chat: Virtual visitors starting with 919000 or explicit IN_APP source or slug/title with app/mobile
+  // In-App Chat: Virtual visitors starting with 919000 / inapp_ or explicit IN_APP / INAPP_CHAT source or slug/title with app/mobile
   if (
     source === 'IN_APP' || 
+    source === 'INAPP_CHAT' ||
+    source === 'INAPP_COMMERCE' ||
+    source === 'SURVYA_INAPP_CONFIRMATION' ||
     convo.channel === 'IN_APP' ||
     phone.startsWith('919000') || 
+    phone.startsWith('inapp_') ||
     linkSlug.includes('inapp') || 
     linkSlug.includes('in-app') || 
     linkTitle.includes('in-app') ||

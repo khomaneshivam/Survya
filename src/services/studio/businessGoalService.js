@@ -2,6 +2,9 @@ const crypto = require("crypto");
 const { db } = require("../../config/database");
 const universalPricingService = require("../universal/universalPricingService");
 const emailNotificationService = require("./emailNotificationService");
+const enquiryService = require("../enquiryService");
+const quotationService = require("../quotationService");
+const hospitalityPricingService = require("../hospitalityPricingService");
 
 const GOAL_EVENT_MAP = Object.freeze({
   LEAD_QUALIFICATION: "LeadQualified",
@@ -17,10 +20,97 @@ const GOAL_EVENT_MAP = Object.freeze({
   DEAL_CLOSED: "DealClosed"
 });
 
+/**
+ * Resolves customer identity (phone, name, email) across standard keys,
+ * DYNAMIC_FORM keys (whatsapp_phone, full_name), and explicit crmFieldMapping metadata.
+ */
+function resolveIdentityFromState(stateData = {}, session = null, formFields = []) {
+  const safeState = stateData && typeof stateData === "object" ? stateData : {};
+  let mappedPhone = null;
+  let mappedName = null;
+  let mappedEmail = null;
+
+  if (Array.isArray(formFields)) {
+    for (const f of formFields) {
+      const key = f?.fieldKey || f?.field_key;
+      const mapping = String(f?.crmFieldMapping || f?.crm_field_mapping || "").trim().toLowerCase();
+      if (!key || !mapping) continue;
+      const val = safeState[key];
+      if (val === undefined || val === null || String(val).trim() === "") continue;
+
+      if (!mappedPhone && /(phone|whatsapp|mobile)/i.test(mapping)) {
+        mappedPhone = String(val).trim();
+      } else if (!mappedName && /(name|guest_name|full_name|contact_name)/i.test(mapping)) {
+        mappedName = String(val).trim();
+      } else if (!mappedEmail && /email/i.test(mapping)) {
+        mappedEmail = String(val).trim();
+      }
+    }
+  }
+
+  const rawPhone =
+    mappedPhone ||
+    safeState.whatsapp_phone ||
+    safeState.phone ||
+    safeState.contact_phone ||
+    safeState.guest_phone ||
+    safeState.mobile ||
+    safeState.phone_number ||
+    session?.visitor_phone ||
+    null;
+
+  const rawName =
+    mappedName ||
+    safeState.full_name ||
+    safeState.name ||
+    safeState.contact_name ||
+    safeState.guest_name ||
+    session?.visitor_name ||
+    null;
+
+  const rawEmail =
+    mappedEmail ||
+    safeState.email ||
+    safeState.contact_email ||
+    safeState.guest_email ||
+    session?.visitor_email ||
+    null;
+
+  return {
+    phone: rawPhone ? String(rawPhone).trim() : null,
+    name: rawName ? String(rawName).trim() : null,
+    email: rawEmail ? String(rawEmail).trim() : null
+  };
+}
+
+function resolveStayDates(stateData = {}) {
+  const checkIn =
+    stateData.check_in_date ||
+    stateData.check_in ||
+    stateData.date_range?.start ||
+    stateData.date_range?.checkIn ||
+    null;
+  const checkOut =
+    stateData.check_out_date ||
+    stateData.check_out ||
+    stateData.date_range?.end ||
+    stateData.date_range?.checkOut ||
+    null;
+  let nights = 1;
+  if (checkIn && checkOut) {
+    const diffMs = new Date(checkOut) - new Date(checkIn);
+    const parsed = Math.round(diffMs / (1000 * 60 * 60 * 24));
+    if (Number.isFinite(parsed) && parsed > 0) nights = parsed;
+  }
+  return { checkIn, checkOut, nights };
+}
+
 function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
   // Never trust client-submitted price/total fields — compute server-side!
   const itemId = Number(stateData.selectedItemId || stateData.catalog_item_id || 0);
   const qty = Math.max(1, Number(stateData.quantity || 1));
+  const guests = Math.max(1, Number(stateData.number_of_guests ?? stateData.guests ?? stateData.adults ?? 2));
+  const { checkIn, checkOut, nights } = resolveStayDates(stateData);
 
   if (itemId > 0) {
     try {
@@ -30,8 +120,8 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
           quantity: qty
         }],
         addOns: Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : [],
-        checkIn: stateData.check_in || null,
-        checkOut: stateData.check_out || null,
+        checkIn: checkIn || null,
+        checkOut: checkOut || null,
         promoCode: stateData.promo_code || null
       });
       if (quote && Number(quote.grandTotal) > 0) {
@@ -46,9 +136,41 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
     }
 
     if (experience?.domain_type === "HOSPITALITY") {
-      const room = db.prepare("SELECT base_rate FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
+      const room = db.prepare("SELECT id, property_id, base_rate FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
       if (room) {
-        return { grandTotal: Number(room.base_rate || 0) * qty, currency: "INR", breakdown: null };
+        if (checkIn && checkOut && checkOut > checkIn) {
+          try {
+            const hQuote = hospitalityPricingService.calculateQuote({
+              propertyId: room.property_id || 1,
+              roomTypeId: room.id,
+              checkInDate: checkIn,
+              checkOutDate: checkOut,
+              adults: guests,
+              rooms: qty,
+              tenantId
+            });
+            const grand = Number(hQuote?.pricing_summary?.estimated_grand_total || 0);
+            if (grand > 0) {
+              return {
+                grandTotal: grand,
+                currency: "INR",
+                breakdown: {
+                  subtotal: Number(hQuote.pricing_summary.subtotal_before_tax || 0),
+                  taxAmount: Number(hQuote.pricing_summary.taxes?.total_tax || 0),
+                  grandTotal: grand,
+                  nights
+                }
+              };
+            }
+          } catch (_) {}
+        }
+        const sub = Number(room.base_rate || 0) * nights * qty;
+        const tax = Math.round(sub * 0.18);
+        return {
+          grandTotal: sub + tax,
+          currency: "INR",
+          breakdown: { subtotal: sub, taxAmount: tax, grandTotal: sub + tax, nights }
+        };
       }
     } else {
       const item = db.prepare("SELECT base_price, tax_rate FROM catalog_items WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
@@ -117,15 +239,18 @@ function recordGoalCompletion({
     || stateData.transaction_ref
     || `SRV-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
 
-  const customerPhone = session?.visitor_phone || stateData.phone || stateData.contact_phone || null;
-  const customerName = session?.visitor_name || stateData.name || stateData.contact_name || "Customer";
-  const customerEmail = session?.visitor_email || stateData.email || stateData.contact_email || null;
+  const identity = resolveIdentityFromState(stateData, session, stateData._formFields || []);
+  const customerPhone = identity.phone || null;
+  const customerName = identity.name || "Customer";
+  const customerEmail = identity.email || null;
+  const { checkIn, checkOut, nights } = resolveStayDates(stateData);
 
   const summary = {
     selectedItemTitle: stateData.selectedItemTitle || null,
     quantity: Number(stateData.quantity || 1),
-    checkIn: stateData.check_in || null,
-    checkOut: stateData.check_out || null,
+    nights,
+    checkIn: checkIn || null,
+    checkOut: checkOut || null,
     selectedSlot: stateData.selected_slot || null,
     selectedDate: stateData.selected_date || null,
     breakdown: pricing.breakdown || null
@@ -195,11 +320,89 @@ function recordGoalCompletion({
       customerPhone,
       customerEmail,
       selectedItemTitle: stateData.selectedItemTitle || null,
-      datesSummary: stateData.check_in ? `${stateData.check_in} to ${stateData.check_out || ""}` : (stateData.selected_date || null),
+      datesSummary: checkIn ? `${checkIn} to ${checkOut || ""}` : (stateData.selected_date || null),
       monetaryValue: pricing.grandTotal,
       currency: pricing.currency
     }
   });
+
+  // Downstream sync into CRM Contacts, Booking Enquiries, Quotes, and Orders & Bookings
+  if (!session?.demo_mode && !stateData?.demoMode && customerPhone) {
+    try {
+      enquiryService.upsertContact(numericTenantId, customerPhone, customerName, customerEmail, "IN_APP");
+    } catch (contactErr) {
+      console.warn("[businessGoalService] Contact upsert warning:", contactErr.message);
+    }
+
+    const isHospitalityOrBooking =
+      String(experience.domain_type || "").toUpperCase() === "HOSPITALITY" ||
+      ["BOOKING_REQUESTED", "BOOKING_CONFIRMED", "QUOTATION_REQUESTED", "QUOTATION_ACCEPTED", "PROPERTY_ENQUIRY"].includes(goalType);
+
+    if (isHospitalityOrBooking) {
+      try {
+        const selectedRoomId = Number(stateData.selectedItemId || 0) || null;
+        let propId = null;
+        if (selectedRoomId) {
+          const rtRow = db.prepare("SELECT property_id FROM room_types WHERE id = ? AND tenant_id = ?").get(selectedRoomId, numericTenantId);
+          if (rtRow?.property_id) propId = rtRow.property_id;
+        }
+        if (!propId) {
+          const propRow = db.prepare("SELECT id FROM properties WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ORDER BY id ASC LIMIT 1").get(numericTenantId);
+          propId = propRow?.id || 1;
+        }
+
+        const today = new Date();
+        const tmrw = new Date(today);
+        tmrw.setDate(tmrw.getDate() + 1);
+        const dayAfter = new Date(today);
+        dayAfter.setDate(dayAfter.getDate() + 2);
+        const effCheckIn = checkIn || tmrw.toISOString().split("T")[0];
+        const effCheckOut = (checkOut && checkOut > effCheckIn) ? checkOut : dayAfter.toISOString().split("T")[0];
+
+        const enq = enquiryService.createEnquiry(numericTenantId, {
+          property_id: propId,
+          phone: customerPhone,
+          guest_name: customerName,
+          email: customerEmail,
+          check_in: effCheckIn,
+          check_out: effCheckOut,
+          adults: Math.max(1, Number(stateData.number_of_guests ?? stateData.guests ?? stateData.adults ?? 2)),
+          rooms_requested: Math.max(1, Number(stateData.quantity || 1)),
+          room_type_id: selectedRoomId,
+          room_preference: stateData.selectedItemTitle || null,
+          flow_session_id: session?.id ? `inapp_${session.id}` : null,
+          notes: `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`
+        }, "inapp_studio");
+
+        if (enq?.id && pricing.grandTotal > 0 && (!enq.quotes || enq.quotes.length === 0)) {
+          const sub = Number(pricing.breakdown?.subtotal || pricing.grandTotal);
+          const tax = Number(pricing.breakdown?.taxAmount || 0);
+          const quote = quotationService.createQuote(numericTenantId, enq.id, {
+            currency: pricing.currency || "INR",
+            items: [{
+              room_type_id: selectedRoomId,
+              description: `${stateData.selectedItemTitle || "Stay"} (${nights} night${nights === 1 ? "" : "s"})`,
+              quantity: Math.max(1, Number(stateData.quantity || 1)),
+              nights,
+              unit_rate: Number((sub / Math.max(1, nights)).toFixed(2)),
+              amount: sub
+            }],
+            tax_total: tax,
+            notes: `Auto-generated from In-App Experience (${finalRef})`
+          }, "inapp_studio");
+
+          const targetQuoteStatus = goalType === "BOOKING_CONFIRMED" ? "ACCEPTED" : "SENT";
+          const targetEnqStatus = goalType === "BOOKING_CONFIRMED" ? "CONFIRMED" : "QUOTED";
+          db.prepare("UPDATE quotes SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(targetQuoteStatus, quote.id);
+          enquiryService.updateEnquiry(numericTenantId, enq.id, { status: targetEnqStatus }, "inapp_studio");
+        } else if (enq?.id && goalType === "BOOKING_CONFIRMED" && enq.status !== "CONFIRMED") {
+          enquiryService.updateEnquiry(numericTenantId, enq.id, { status: "CONFIRMED" }, "inapp_studio");
+        }
+      } catch (enqErr) {
+        console.warn("[businessGoalService] Downstream enquiry/booking sync warning:", enqErr.message);
+      }
+    }
+  }
 
   return {
     completed: true,
@@ -234,6 +437,8 @@ function listGoalOutcomes(tenantId = 1, { experienceId = null, limit = 50 } = {}
 
 module.exports = {
   GOAL_EVENT_MAP,
+  resolveIdentityFromState,
+  resolveStayDates,
   resolveAuthoritativeTotal,
   recordGoalCompletion,
   listGoalOutcomes

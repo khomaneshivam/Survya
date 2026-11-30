@@ -104,6 +104,12 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
       else process.env[k] = v;
     }
     if (server) await new Promise((resolve) => server.close(resolve));
+    try { db.prepare("DELETE FROM customer_replies WHERE tenant_id = ?").run(T1); } catch (_) {}
+    try { db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(T1); } catch (_) {}
+    try { db.prepare("DELETE FROM quotes WHERE tenant_id = ?").run(T1); } catch (_) {}
+    try { db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(T1); } catch (_) {}
+    try { db.prepare("DELETE FROM contact_consents WHERE tenant_id = ?").run(T1); } catch (_) {}
+    try { db.prepare("DELETE FROM contacts WHERE tenant_id = ?").run(T1); } catch (_) {}
     db.prepare("DELETE FROM studio_audit_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM experience_versions WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM experience_continuation_tokens WHERE tenant_id = ?").run(T1);
@@ -256,5 +262,117 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
     const afterEmails = db.prepare("SELECT COUNT(*) as c FROM email_notification_logs WHERE tenant_id = ?").get(T1).c;
     assert.equal(afterGoals, beforeGoals, "Demo sessions must never emit production goal outcomes");
     assert.equal(afterEmails, beforeEmails, "Demo sessions must never send production emails");
+  });
+
+  test("In-App Live Session with DYNAMIC_FORM (full_name, whatsapp_phone, null entity) syncs Conversations (IN_APP), Contacts, CRM Enquiry & Goal", async () => {
+    const exp = inappExperienceService.createExperience({
+      name: "Live Concierge Without Entity",
+      slug: `live-no-entity-${Date.now()}`,
+      domain_type: "HOSPITALITY",
+      goal_type: "BOOKING_CONFIRMED",
+      status: "PUBLISHED",
+      entry_screen_key: "guest_form"
+    }, T1, "owner-8851");
+
+    const formScr = inappExperienceService.createScreen(exp.id, {
+      screen_key: "guest_form",
+      title: "Guest Details",
+      screen_type: "DYNAMIC_FORM",
+      config_json: { componentType: "dynamic_form" },
+      navigation_rules_json: { defaultNext: "summary_step" }
+    }, T1, "owner-8851");
+
+    inappExperienceService.createFormField(formScr.id, {
+      field_key: "full_name",
+      label: "Full Name",
+      input_type: "TEXT",
+      crm_field_mapping: null,
+      validation_rules_json: { required: true }
+    }, T1, "owner-8851");
+    inappExperienceService.createFormField(formScr.id, {
+      field_key: "whatsapp_phone",
+      label: "WhatsApp Number",
+      input_type: "PHONE",
+      crm_field_mapping: null,
+      validation_rules_json: { required: true }
+    }, T1, "owner-8851");
+    inappExperienceService.createFormField(formScr.id, {
+      field_key: "check_in_date",
+      label: "Check-in",
+      input_type: "DATE",
+      validation_rules_json: { required: true }
+    }, T1, "owner-8851");
+    inappExperienceService.createFormField(formScr.id, {
+      field_key: "check_out_date",
+      label: "Check-out",
+      input_type: "DATE",
+      validation_rules_json: { required: true }
+    }, T1, "owner-8851");
+
+    inappExperienceService.createScreen(exp.id, {
+      screen_key: "summary_step",
+      title: "Booking Summary",
+      screen_type: "INFO",
+      config_json: { componentType: "booking_summary" },
+      navigation_rules_json: { defaultNext: "booking_confirmed" }
+    }, T1, "owner-8851");
+
+    inappExperienceService.createScreen(exp.id, {
+      screen_key: "booking_confirmed",
+      title: "Booking Request Confirmed",
+      screen_type: "CONFIRMATION",
+      config_json: { componentType: "success_receipt" }
+    }, T1, "owner-8851");
+
+    // 1. Start live session (no phone yet)
+    const startRes = await requestJson(server, "POST", `/api/v1/public/x/${exp.slug}/session`, { body: {} });
+    assert.equal(startRes.status, 200);
+    const { sessionToken, optimisticLockVersion } = startRes.body.data;
+
+    // 2. Submit DYNAMIC_FORM with full_name + whatsapp_phone + check_in_date + check_out_date
+    const guestPhone = "919820012345";
+    const step1 = await requestJson(server, "POST", `/api/v1/public/x/${exp.slug}/navigate`, {
+      body: {
+        sessionToken,
+        action: "NEXT",
+        formValues: {
+          full_name: "Kiran Sawant",
+          whatsapp_phone: guestPhone,
+          check_in_date: "2027-01-10",
+          check_out_date: "2027-01-13",
+          number_of_guests: 2
+        },
+        expectedLockVersion: optimisticLockVersion
+      }
+    });
+    assert.equal(step1.status, 200);
+    assert.equal(step1.body.data.currentScreenKey, "summary_step");
+
+    // 3. Proceed from booking_summary -> booking_confirmed (custom screenKey with CONFIRMATION + success_receipt)
+    const step2 = await requestJson(server, "POST", `/api/v1/public/x/${exp.slug}/navigate`, {
+      body: {
+        sessionToken,
+        action: "NEXT",
+        formValues: { summary_confirmed: true },
+        expectedLockVersion: step1.body.data.optimisticLockVersion
+      }
+    });
+    assert.equal(step2.status, 200);
+    assert.equal(step2.body.data.currentScreenKey, "booking_confirmed");
+    assert.equal(step2.body.data.goalStatus, "COMPLETED");
+    assert.ok(step2.body.data.goalOutcome?.referenceCode);
+
+    // 4. Verify Conversations (customer_replies with source = 'IN_APP'), Contact, and CRM Enquiry exist
+    const replies = db.prepare("SELECT * FROM customer_replies WHERE tenant_id = ? AND from_phone = ? AND source = 'IN_APP' ORDER BY id ASC").all(T1, guestPhone);
+    assert.ok(replies.length >= 3, "All session start and step turns must merge onto guest phone with source IN_APP");
+
+    const contact = db.prepare("SELECT * FROM contacts WHERE tenant_id = ? AND phone_e164 = ?").get(T1, guestPhone);
+    assert.ok(contact, "Contact must be upserted even when crmFieldMapping is null");
+    assert.equal(contact.name, "Kiran Sawant");
+
+    const enq = db.prepare("SELECT * FROM booking_enquiries WHERE tenant_id = ? AND phone_e164 = ? ORDER BY id DESC LIMIT 1").get(T1, guestPhone);
+    assert.ok(enq, "CRM booking enquiry must be created even when businessEntityId is null");
+    assert.equal(enq.check_in, "2027-01-10");
+    assert.equal(enq.check_out, "2027-01-13");
   });
 });

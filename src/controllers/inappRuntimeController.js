@@ -22,12 +22,13 @@ async function getExperience(req, res) {
 async function handleSession(req, res) {
   try {
     const { slug } = req.params;
-    const { sessionToken, contactPhone, contactName, initialData } = req.body || {};
+    const { sessionToken, contactPhone, contactName, initialData, demoMode = false } = req.body || {};
     const data = inappRuntimeService.startOrResumeSession(slug, {
       sessionToken,
       contactPhone,
       contactName,
-      initialData
+      initialData,
+      demoMode: Boolean(demoMode)
     });
     return res.status(200).json({ success: true, data });
   } catch (err) {
