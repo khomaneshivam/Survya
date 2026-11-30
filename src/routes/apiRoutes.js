@@ -515,7 +515,11 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
     const { to, message, replyId, mediaUrl, mediaId, mediaType: clientMediaType, phoneNumberId: requestedPhoneId } = req.body || {};
     const text = message !== undefined ? String(message) : (req.body?.replyText !== undefined ? String(req.body.replyText) : "");
 
-    const targetPhone = metaWhatsAppService.cleanPhone(to || "", getSetting("DEFAULT_COUNTRY_CODE") || "91");
+    const rawTo = String(to || "").trim();
+    const isVirtualInappTarget = /^inapp_\d+$/i.test(rawTo);
+    const targetPhone = isVirtualInappTarget
+      ? rawTo
+      : metaWhatsAppService.cleanPhone(rawTo, getSetting("DEFAULT_COUNTRY_CODE") || "91");
     if (!targetPhone) {
       return res.status(400).json({ success: false, message: "Recipient phone number is required." });
     }
@@ -529,14 +533,15 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
     let finalMediaType = clientMediaType || null;
     let metaMessageId = null;
 
-    // Check if recipient conversation is an in-app Web Chat guest (virtual number 919000... or prior reply with source 'CHAT_LINK')
+    // Check if recipient conversation is an in-app Web Chat / Studio guest
     const recentWebMessage = db.prepare(`
       SELECT id, source, link_id FROM customer_replies 
-      WHERE tenant_id = ? AND deleted_at IS NULL AND from_phone = ? AND (source = 'CHAT_LINK' OR from_phone LIKE '919000%')
+      WHERE tenant_id = ? AND deleted_at IS NULL AND from_phone = ?
+        AND (source IN ('CHAT_LINK', 'IN_APP', 'INAPP_CHAT', 'SURVYA_INAPP_CONFIRMATION') OR from_phone LIKE '919000%' OR from_phone LIKE 'inapp_%')
       ORDER BY id DESC LIMIT 1
     `).get(tenantId, targetPhone);
 
-    const isWebChat = Boolean(recentWebMessage || targetPhone.startsWith("919000"));
+    const isWebChat = Boolean(recentWebMessage || targetPhone.startsWith("919000") || isVirtualInappTarget);
 
     // Resolve tenant-owned WhatsApp channel for outbound dispatch
     let resolvedChannelPhoneId = null;
@@ -644,7 +649,7 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
       }
     } catch (e) {}
 
-    const replySource = isWebChat ? "CHAT_LINK" : "WHATSAPP";
+    const replySource = isWebChat ? (recentWebMessage?.source || "IN_APP") : "WHATSAPP";
     const replyLinkId = recentWebMessage?.link_id || null;
 
     // Staff Takeover: Automatically pause bot for 60 minutes in DB for this tenant + contact
@@ -689,8 +694,23 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
         reply_text: displayText,
         media_url: finalMediaUrl,
         media_type: finalMediaType,
-        reply_status: "SENT"
+        reply_status: "SENT",
+        source: replySource
       });
+      if (isWebChat && replyLinkId) {
+        const sessRow = db.prepare("SELECT session_token FROM inapp_sessions WHERE id = ? AND tenant_id = ? LIMIT 1").get(replyLinkId, tenantId);
+        if (sessRow?.session_token) {
+          const inappSseManager = require("../services/inapp/inappSseManager");
+          inappSseManager.sendToVisitor(sessRow.session_token, "chat_message", {
+            wa_message_id: assignedId,
+            from_phone: targetPhone,
+            message_type: "outbound",
+            message_body: displayText,
+            reply_text: displayText,
+            media_url: finalMediaUrl
+          });
+        }
+      }
     } catch (e) {}
 
     return res.status(200).json({

@@ -14,6 +14,84 @@ const {
   buildTranscriptFromScreen,
   appendConversationTurn
 } = require("../studio/transcriptHelper");
+const inappSseManager = require("./inappSseManager");
+const { cleanPhoneNumber, upsertContact } = require("../enquiryService");
+const { resolveIdentityFromState } = require("../studio/businessGoalService");
+
+/**
+ * Persists an In-App session start or step interaction into customer_replies (source = 'IN_APP')
+ * so every live /x/:slug session appears in Conversations -> In-App and broadcasts live via SSE.
+ */
+function syncInappTurnToInbox({
+  tenantId = 1,
+  experience = {},
+  sessionId,
+  contactPhone = null,
+  contactName = null,
+  messageBody = "",
+  messageType = "text",
+  waMessageId,
+  replyStatus = null,
+  demoMode = false
+} = {}) {
+  if (demoMode || !sessionId || !messageBody) return;
+  const numericTenantId = Number(tenantId) || 1;
+  const cleanedPhone = contactPhone ? cleanPhoneNumber(contactPhone) : "";
+  const inboxPhone = cleanedPhone || `inapp_${sessionId}`;
+  const displayName = contactName ? String(contactName).trim() : (experience?.name ? `${experience.name} Guest` : "In-App Visitor");
+  const sessionLinkId = String(sessionId);
+
+  try {
+    // If real phone was just captured on a later step, unify earlier anonymous session messages
+    if (cleanedPhone) {
+      db.prepare(`
+        UPDATE customer_replies
+        SET from_phone = ?,
+            customer_name = COALESCE(NULLIF(?, ''), customer_name)
+        WHERE tenant_id = ? AND link_id = ? AND source = 'IN_APP' AND from_phone LIKE 'inapp_%'
+      `).run(cleanedPhone, displayName, numericTenantId, sessionLinkId);
+    }
+
+    if (waMessageId) {
+      const exists = db.prepare("SELECT id FROM customer_replies WHERE wa_message_id = ? LIMIT 1").get(waMessageId);
+      if (exists) return;
+    }
+
+    const nowIso = new Date().toISOString().replace("T", " ").substring(0, 19);
+    const ins = db.prepare(`
+      INSERT INTO customer_replies (
+        tenant_id, wa_message_id, from_phone, customer_name, message_type,
+        message_body, reply_text, reply_sent_at, reply_status,
+        link_id, source, is_read, received_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'IN_APP', ?, ?)
+    `).run(
+      numericTenantId,
+      waMessageId || `inapp_${sessionId}_${Date.now()}`,
+      inboxPhone,
+      displayName,
+      messageType,
+      String(messageBody),
+      messageType === "outbound" ? String(messageBody) : null,
+      messageType === "outbound" ? nowIso : null,
+      replyStatus,
+      sessionLinkId,
+      messageType === "outbound" ? 1 : 0,
+      nowIso
+    );
+
+    inappSseManager.notifyStaff("inapp:session_activity", {
+      replyId: ins.lastInsertRowid,
+      tenantId: numericTenantId,
+      from_phone: inboxPhone,
+      customer_name: displayName,
+      message_body: String(messageBody),
+      experienceSlug: experience?.slug || null,
+      sessionId
+    });
+  } catch (err) {
+    console.warn("[inappRuntimeService] syncInappTurnToInbox warning:", err.message);
+  }
+}
 
 /**
  * Dynamic Public Multi-Screen Runtime Service
@@ -343,7 +421,7 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
   const stateData = sanitizePayloadValue(initialData && typeof initialData === "object" ? initialData : {});
   const initialTranscript = buildTranscriptFromScreen(experience.id, entryScreenKey);
 
-  db.prepare(`
+  const sessIns = db.prepare(`
     INSERT INTO inapp_sessions (
       tenant_id, experience_id, session_token, visitor_phone, visitor_name,
       current_screen_key, navigation_stack_json, state_data_json, transcript_json,
@@ -373,6 +451,20 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
     experience.publishedVersionId || null,
     experience.publishedVersionNumber || null
   );
+
+  if (!demoMode) {
+    syncInappTurnToInbox({
+      tenantId: experience.tenantId || experience.tenant_id || 1,
+      experience,
+      sessionId: Number(sessIns.lastInsertRowid),
+      contactPhone: contactPhone || null,
+      contactName: contactName || null,
+      messageBody: `Started In-App Experience: ${experience.name || experience.slug}`,
+      messageType: "text",
+      waMessageId: `inapp_start_${sessIns.lastInsertRowid}`,
+      demoMode: false
+    });
+  }
 
   return {
     sessionToken: newToken,
@@ -854,25 +946,30 @@ function navigateSession(slug, {
   }
 
   // Execute configured backend actions (e.g. CRM_UPSERT)
-  let contactPhone = session.visitor_phone;
-  let contactName = session.visitor_name;
-  let contactEmail = session.visitor_email;
+  const allScreenFields = Object.values(formFieldsByScreen || {}).flat();
+  const resolvedIdentity = resolveIdentityFromState(stateData, session, allScreenFields);
+  let contactPhone = resolvedIdentity.phone ? cleanPhoneNumber(resolvedIdentity.phone) : session.visitor_phone;
+  let contactName = resolvedIdentity.name || session.visitor_name;
+  let contactEmail = resolvedIdentity.email || session.visitor_email;
 
-  const phoneCandidate = stateData.phone || stateData.contact_phone || stateData.mobile || stateData.phone_number;
-  const nameCandidate = stateData.name || stateData.contact_name || stateData.full_name;
-  const emailCandidate = stateData.email || stateData.contact_email;
+  if (contactPhone && !stateData.phone) stateData.phone = contactPhone;
+  if (contactName && !stateData.name) stateData.name = contactName;
+  if (contactEmail && !stateData.email) stateData.email = contactEmail;
 
-  if (phoneCandidate) contactPhone = String(phoneCandidate).trim();
-  if (nameCandidate) contactName = String(nameCandidate).trim();
-  if (emailCandidate) contactEmail = String(emailCandidate).trim();
+  // Upsert Contact as soon as phone identity is captured on any live step
+  if (!session.demo_mode && contactPhone) {
+    try {
+      upsertContact(experience.tenantId || experience.tenant_id || 1, contactPhone, contactName || "In-App Visitor", contactEmail || null, "IN_APP");
+    } catch (_) {}
+  }
 
   let crmRecordId = session.crm_record_id || null;
 
   // If CRM pipeline is linked and we have a contact phone, upsert CRM record
   if (experience.crmPipelineId && contactPhone) {
     try {
-      const crmRecord = crmPipelineService.upsertRecord(experience.tenant_id || 1, {
-        tenantId: experience.tenant_id || 1,
+      const crmRecord = crmPipelineService.upsertRecord(experience.tenantId || experience.tenant_id || 1, {
+        tenantId: experience.tenantId || experience.tenant_id || 1,
         pipelineId: experience.crmPipelineId,
         contactPhone,
         contactName: contactName || "In-App Visitor",
@@ -920,7 +1017,16 @@ function navigateSession(slug, {
   });
 
   // If linked to a flow session and reaching terminal or checkout confirmation screen
-  const isCompletionScreen = nextScreenKey === "confirmation" || nextScreenKey === "thank_you" || action === "COMPLETE" || (safeFormValues && safeFormValues.checkout_complete);
+  const nextCompType = String(nextScreen?.config?.componentType || nextScreen?.config?.component_type || nextScreen?.component?.componentType || "").toLowerCase();
+  const nextScrType = String(nextScreen?.screenType || "").toUpperCase();
+  const isCompletionScreen =
+    nextScreenKey === "confirmation" ||
+    nextScreenKey === "thank_you" ||
+    nextScreenKey === "success_receipt" ||
+    nextScrType === "CONFIRMATION" ||
+    nextCompType === "success_receipt" ||
+    action === "COMPLETE" ||
+    Boolean(safeFormValues && (safeFormValues.checkout_complete || safeFormValues.confirmed));
   const nextChannelOwner = isCompletionScreen ? "WHATSAPP" : (session.channel_owner || "SURVYA");
   const nextGoalStatus = isCompletionScreen ? "COMPLETED" : (session.goal_status || "PENDING");
 
@@ -963,6 +1069,22 @@ function navigateSession(slug, {
     throw err;
   }
 
+  // Sync this step's customer Q&A into Conversations -> In-App
+  if (!session.demo_mode) {
+    const stepLabel = fromScreen?.title || activeFromKey || "Step";
+    syncInappTurnToInbox({
+      tenantId: experience.tenantId || experience.tenant_id || session.tenant_id || 1,
+      experience,
+      sessionId: session.id,
+      contactPhone: contactPhone || session.visitor_phone,
+      contactName: contactName || session.visitor_name,
+      messageBody: `${stepLabel}: ${userSummary}`,
+      messageType: "text",
+      waMessageId: `inapp_nav_${session.id}_${currentLockVersion}`,
+      demoMode: false
+    });
+  }
+
   // Evaluate & persist Business Goal Outcome + Email Notification idempotently on completion
   let goalOutcome = null;
   if (isCompletionScreen) {
@@ -974,7 +1096,7 @@ function navigateSession(slug, {
           tenantId: rawExpRow.tenant_id || 1,
           experience: rawExpRow,
           session: { ...session, visitor_phone: contactPhone || session.visitor_phone, visitor_name: contactName || session.visitor_name, visitor_email: contactEmail || session.visitor_email },
-          stateData: { ...stateData, ...safeFormValues }
+          stateData: { ...stateData, ...safeFormValues, _formFields: allScreenFields }
         });
         if (goalOutcome?.referenceCode && !stateData.referenceCode) {
           stateData.referenceCode = goalOutcome.referenceCode;
