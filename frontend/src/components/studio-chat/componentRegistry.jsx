@@ -5,6 +5,8 @@ import ItemDetailScreen from '../inapp-runtime/ItemDetailScreen';
 import RateNegotiationScreen from '../inapp-runtime/RateNegotiationScreen';
 import CallConnectScreen from '../inapp-runtime/CallConnectScreen';
 import LiveChatScreen from '../inapp-runtime/LiveChatScreen';
+import { normalizeBookingState } from './normalizeBookingState';
+import { SuccessReceipt } from './SuccessReceipt';
 import {
   CheckCircle2,
   Calendar,
@@ -35,6 +37,9 @@ export function renderConversationalStep({
   sessionToken = null,
   slug = '',
   submitting = false,
+  submitError = null,
+  submissionResult = null,
+  channelOwner = 'SURVYA',
   serverFieldErrors = {},
   onSelectItem,
   onAction,
@@ -149,7 +154,7 @@ export function renderConversationalStep({
   }
 
   // Dynamic Form or Requirement Collection
-  if ((screenType === 'DYNAMIC_FORM' || screenType === 'FORM' || componentType === 'requirement_collection') && fields.length > 0) {
+  if ((screenType === 'DYNAMIC_FORM' || screenType === 'FORM' || componentType === 'requirement_collection' || componentType === 'dynamic_form') && fields.length > 0) {
     return (
       <div className="chat-card-embed">
         <DynamicFormScreen
@@ -286,6 +291,7 @@ export function renderConversationalStep({
           stateData={stateData}
           primaryColor={primaryColor}
           submitting={submitting}
+          submitError={submitError}
           onConfirm={() => onAction('NEXT', { formValues: { summary_confirmed: true } })}
         />
       );
@@ -323,38 +329,15 @@ export function renderConversationalStep({
 
     case 'success_receipt':
       return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#15803d', fontWeight: 700, fontSize: '14px' }}>
-            <CheckCircle2 size={18} />
-            <span>{screen.title || 'Completed Successfully'}</span>
-          </div>
-          <p style={{ margin: 0, fontSize: '13px', color: '#334155' }}>
-            {screen.subtitle || 'Your request has been recorded and synced.'}
-          </p>
-          {(stateData.referenceCode || stateData.transaction_ref || stateData.selectedItemTitle || stateData.whatsapp_confirmation_sent || channelOwner === 'WHATSAPP') && (
-            <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', fontSize: '12.5px', color: '#166534', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {stateData.referenceCode || stateData.transaction_ref ? (
-                <div>Reference: <strong>{stateData.referenceCode || stateData.transaction_ref}</strong></div>
-              ) : null}
-              {stateData.selectedItemTitle && <div>Selected: <strong>{stateData.selectedItemTitle}</strong></div>}
-              {(stateData.whatsapp_confirmation_sent || channelOwner === 'WHATSAPP') && (
-                <div style={{ fontWeight: 600 }}>Confirmation details have been shared on WhatsApp.</div>
-              )}
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {onReset && (
-              <button type="button" onClick={onReset} style={btnSecondaryStyle()}>
-                Start Another Request
-              </button>
-            )}
-            {onSwitchChannel && (
-              <button type="button" onClick={() => onSwitchChannel('WHATSAPP')} style={btnPrimaryStyle('#25D366')}>
-                Return to WhatsApp
-              </button>
-            )}
-          </div>
-        </div>
+        <SuccessReceipt
+          screen={screen}
+          sessionData={stateData}
+          selectedItem={stateData?.selectedItem}
+          submissionResult={submissionResult}
+          channelOwner={channelOwner}
+          onReset={onReset}
+          onSwitchChannel={onSwitchChannel}
+        />
       );
 
     case 'error_recovery':
@@ -573,14 +556,38 @@ function AddressCollectionWidget({ initialAddress, initialCity, initialPincode, 
   );
 }
 
-function SummaryCardWidget({ componentType, screen, stateData, primaryColor, submitting, onConfirm }) {
+function SummaryCardWidget({ componentType, screen, stateData, primaryColor, submitting, submitError: externalError, onConfirm }) {
+  const [localSubmitting, setLocalSubmitting] = useState(false);
+  const [localError, setLocalError] = useState(null);
+
   const titleMap = {
     price_breakdown: 'Price Breakdown',
     cart_summary: 'Order Summary',
     booking_summary: 'Booking Summary',
     quotation_preview: 'Quotation Summary'
   };
-  const price = Number(stateData.grand_total || stateData.selectedItemPrice || 0);
+
+  const booking = normalizeBookingState(stateData, stateData?.selectedItem);
+  const isBusy = Boolean(submitting || localSubmitting);
+  const displayError = localError || externalError;
+
+  async function handleProceed() {
+    if (!onConfirm) return;
+    setLocalSubmitting(true);
+    setLocalError(null);
+    try {
+      const res = await onConfirm();
+      if (res && res.ok === false && res.error) {
+        setLocalError(res.error);
+      }
+    } catch (err) {
+      console.error('[Booking Submit Failed]', err);
+      setLocalError(err?.response?.data?.message || err?.message || 'Could not submit booking. Please try again.');
+    } finally {
+      setLocalSubmitting(false);
+    }
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '13.5px', color: '#0f172a' }}>
@@ -588,13 +595,28 @@ function SummaryCardWidget({ componentType, screen, stateData, primaryColor, sub
         <span>{screen.title || titleMap[componentType] || 'Summary'}</span>
       </div>
       <div style={{ background: '#F8FAFC', borderRadius: '8px', padding: '10px 12px', fontSize: '12.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        {stateData.selectedItemTitle && <div>Item: <strong>{stateData.selectedItemTitle}</strong></div>}
-        {stateData.quantity && <div>Quantity: <strong>{stateData.quantity}</strong></div>}
-        {stateData.check_in && <div>Dates: <strong>{stateData.check_in} → {stateData.check_out || ''}</strong></div>}
-        {price > 0 && <div>Estimated Total: <strong>₹{price.toLocaleString('en-IN')}</strong></div>}
+        <div>Item: <strong>{booking.itemName}</strong></div>
+        {booking.checkIn && booking.checkOut && (
+          <div>
+            Dates: <strong>{booking.checkIn} → {booking.checkOut}</strong> ({booking.nights} {booking.nights === 1 ? 'night' : 'nights'})
+          </div>
+        )}
+        <div>Guests: <strong>{booking.guests}</strong></div>
+        {booking.guestName && booking.guestName !== 'Guest' && (
+          <div>Guest: <strong>{booking.guestName}</strong>{booking.guestPhone ? ` (${booking.guestPhone})` : ''}</div>
+        )}
+        {booking.subtotal > 0 && booking.taxAmount > 0 && (
+          <div>Subtotal: <strong>₹{booking.subtotal.toLocaleString('en-IN')}</strong> + GST ({booking.taxRate}%): <strong>₹{booking.taxAmount.toLocaleString('en-IN')}</strong></div>
+        )}
+        {booking.grandTotal > 0 && <div>Estimated Total: <strong>₹{booking.grandTotal.toLocaleString('en-IN')}</strong></div>}
       </div>
-      <button type="button" disabled={submitting} onClick={onConfirm} style={btnPrimaryStyle(primaryColor)}>
-        <Sparkles size={14} /> Proceed
+      {displayError && (
+        <div style={{ color: '#dc2626', fontSize: '12px', fontWeight: 500 }}>
+          {displayError}
+        </div>
+      )}
+      <button type="button" disabled={isBusy} onClick={handleProceed} style={btnPrimaryStyle(primaryColor)}>
+        <Sparkles size={14} /> {isBusy ? 'Processing...' : 'Proceed'}
       </button>
     </div>
   );

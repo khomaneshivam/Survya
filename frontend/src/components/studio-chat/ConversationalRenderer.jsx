@@ -26,6 +26,8 @@ export default function ConversationalRenderer({
   sessionToken = null,
   slug = '',
   submitting = false,
+  submitError = null,
+  submissionResult = null,
   serverFieldErrors = {},
   onSelectItem,
   onAction,
@@ -312,12 +314,20 @@ export default function ConversationalRenderer({
                   sessionToken,
                   slug,
                   submitting,
+                  submitError,
+                  submissionResult,
+                  channelOwner,
                   serverFieldErrors,
                   onSelectItem,
                   onAction,
                   onSwitchChannel,
                   onReset
                 })}
+                {submitError && (
+                  <div style={{ marginTop: '10px', padding: '8px 12px', borderRadius: '8px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#DC2626', fontSize: '12.5px', fontWeight: 500 }}>
+                    {submitError}
+                  </div>
+                )}
               </div>
             </div>
           ) : (

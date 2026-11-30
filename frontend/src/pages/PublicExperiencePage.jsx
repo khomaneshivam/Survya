@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import usePageMeta from '../utils/usePageMeta';
 import ConversationalRenderer from '../components/studio-chat/ConversationalRenderer';
+import ExperienceErrorBoundary from '../components/studio-chat/ExperienceErrorBoundary';
 import { AlertCircle, Clock, MessageCircle, RotateCcw } from 'lucide-react';
 
 export default function PublicExperiencePage({
@@ -34,6 +35,8 @@ export default function PublicExperiencePage({
   // Form Submitting & Field Errors
   const [submittingForm, setSubmittingForm] = useState(false);
   const [serverFieldErrors, setServerFieldErrors] = useState({});
+  const [submitError, setSubmitError] = useState(null);
+  const [submissionResult, setSubmissionResult] = useState(null);
 
   usePageMeta({
     title: experience?.name || experience?.title || 'Survya Chat Experience',
@@ -202,6 +205,7 @@ export default function PublicExperiencePage({
     try {
       setSubmittingForm(true);
       setServerFieldErrors({});
+      setSubmitError(null);
 
       const res = await fetch(`/api/v1/public/x/${slug}/navigate`, {
         method: 'POST',
@@ -216,30 +220,46 @@ export default function PublicExperiencePage({
           expectedLockVersion: optimisticLockVersion
         })
       });
-      const data = await res.json();
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = {};
+      }
 
       if (!res.ok || !data.success) {
         if (res.status === 422 && data.fieldErrors) {
           setServerFieldErrors(data.fieldErrors);
-          return;
+          return { ok: false, fieldErrors: data.fieldErrors };
         }
         if (res.status === 409) {
           await loadExperienceData();
-          return;
+          return { ok: false, conflict: true };
         }
-        alert(data.message || 'Unable to process step');
-        return;
+        const msg = data.message || 'Could not submit booking. Please try again.';
+        setSubmitError(msg);
+        return { ok: false, error: msg };
       }
 
-      const d = data.data;
+      const d = data.data || {};
       setCurrentScreenKey(d.currentScreenKey);
       setNavigationStack(d.navigationStack || []);
       setStateData(d.stateData || {});
+      if (d.goalOutcome || d.stateData?.referenceCode) {
+        setSubmissionResult({
+          ...(d.goalOutcome || {}),
+          referenceCode: d.goalOutcome?.referenceCode || d.stateData?.referenceCode || null
+        });
+      }
       if (Array.isArray(d.transcript)) setTranscript(d.transcript);
       if (d.channelOwner) setChannelOwner(d.channelOwner);
       if (d.optimisticLockVersion) setOptimisticLockVersion(d.optimisticLockVersion);
+      return { ok: true, data: d };
     } catch (err) {
-      alert(err.message || 'Network error');
+      console.error('[Booking Submit Failed]', err);
+      const msg = err?.response?.data?.message || err?.message || 'Could not submit booking. Please try again.';
+      setSubmitError(msg);
+      return { ok: false, error: msg };
     } finally {
       setSubmittingForm(false);
     }
@@ -284,6 +304,8 @@ export default function PublicExperiencePage({
   };
 
   const handleResetSession = () => {
+    setSubmitError(null);
+    setSubmissionResult(null);
     try {
       sessionStorage.removeItem(`sarvya_inapp_session_${slug}`);
     } catch (_) {}
@@ -334,27 +356,31 @@ export default function PublicExperiencePage({
   const activeScreen = screens.find((s) => s.screenKey === currentScreenKey) || screens[0] || null;
 
   return (
-    <ConversationalRenderer
-      experience={experience}
-      screens={screens}
-      formFieldsByScreen={formFieldsByScreen}
-      catalogItems={catalogItems}
-      catalogMeta={catalogMeta}
-      activeScreen={activeScreen}
-      navigationStack={navigationStack}
-      stateData={stateData}
-      transcript={transcript}
-      channelOwner={channelOwner}
-      demoMode={demoMode}
-      isPreview={isPreview}
-      sessionToken={sessionToken}
-      slug={slug}
-      submitting={submittingForm}
-      serverFieldErrors={serverFieldErrors}
-      onSelectItem={handleSelectItem}
-      onAction={handleAction}
-      onSwitchChannel={handleSwitchChannel}
-      onReset={handleResetSession}
-    />
+    <ExperienceErrorBoundary>
+      <ConversationalRenderer
+        experience={experience}
+        screens={screens}
+        formFieldsByScreen={formFieldsByScreen}
+        catalogItems={catalogItems}
+        catalogMeta={catalogMeta}
+        activeScreen={activeScreen}
+        navigationStack={navigationStack}
+        stateData={stateData}
+        transcript={transcript}
+        channelOwner={channelOwner}
+        demoMode={demoMode}
+        isPreview={isPreview}
+        sessionToken={sessionToken}
+        slug={slug}
+        submitting={submittingForm}
+        submitError={submitError}
+        submissionResult={submissionResult}
+        serverFieldErrors={serverFieldErrors}
+        onSelectItem={handleSelectItem}
+        onAction={handleAction}
+        onSwitchChannel={handleSwitchChannel}
+        onReset={handleResetSession}
+      />
+    </ExperienceErrorBoundary>
   );
 }

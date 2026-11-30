@@ -1,0 +1,42 @@
+export function normalizeBookingState(sessionData = {}, selectedItem = null) {
+  const safeData = sessionData && typeof sessionData === 'object' ? sessionData : {};
+  const form = safeData.formValues && typeof safeData.formValues === 'object'
+    ? { ...safeData, ...safeData.formValues }
+    : safeData;
+  const item = selectedItem || safeData.selectedItem || null;
+
+  // Support both date_range_picker (check_in/check_out/date_range) and DYNAMIC_FORM date fields (check_in_date/check_out_date)
+  const checkIn = form.check_in_date || form.check_in || form.date_range?.start || form.date_range?.checkIn || null;
+  const checkOut = form.check_out_date || form.check_out || form.date_range?.end || form.date_range?.checkOut || null;
+
+  let nights = 1;
+  if (checkIn && checkOut) {
+    const diffMs = new Date(checkOut) - new Date(checkIn);
+    const parsedNights = Math.round(diffMs / (1000 * 60 * 60 * 24));
+    if (Number.isFinite(parsedNights) && parsedNights > 0) nights = parsedNights;
+  }
+
+  const baseRate = Number(item?.price ?? item?.basePrice ?? form.selectedItemPrice ?? 0);
+  const taxRate = Number(item?.taxPercent ?? item?.taxRate ?? 18); // default 18% GST if configured
+  const rawSubtotal = baseRate * nights;
+  const fallbackTotal = Number(form.grand_total ?? form.quote_total ?? 0);
+  const subtotal = rawSubtotal > 0 ? rawSubtotal : fallbackTotal;
+  const taxAmount = rawSubtotal > 0 ? Math.round((subtotal * taxRate) / 100) : 0;
+  const grandTotal = rawSubtotal > 0 ? subtotal + taxAmount : fallbackTotal;
+
+  return {
+    itemName: item?.name || item?.title || form.selectedItemTitle || form.selectedItemName || 'Selected Room',
+    checkIn,
+    checkOut,
+    nights,
+    guests: Number(form.number_of_guests ?? form.guests ?? form.guest_count ?? form.adults ?? form.quantity ?? 1),
+    guestName: form.full_name || form.guest_name || form.name || form.contact_name || 'Guest',
+    guestPhone: form.whatsapp_phone || form.phone || form.contact_phone || form.mobile || '',
+    guestEmail: form.email || form.contact_email || '',
+    baseRate,
+    taxRate,
+    subtotal,
+    taxAmount,
+    grandTotal,
+  };
+}
