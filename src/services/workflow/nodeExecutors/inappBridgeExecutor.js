@@ -61,7 +61,7 @@ module.exports = {
       }
     }
 
-    if (context.dryRun || context.isSimulation || context.transportSimulation) {
+    if (context.dryRun || context.isSimulation) {
       const slug = cfg.experienceSlug || cfg.slug || 'interactive-experience';
       const simUrl = `https://survya.example/x/${slug}?sim=1`;
       return {

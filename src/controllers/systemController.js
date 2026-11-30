@@ -64,6 +64,8 @@ async function updateTimezone(req, res) {
 async function getSystemHealth(req, res) {
   try {
     const { db, getSetting } = require("../config/database");
+    const { getBuildInfo } = require("../utils/buildInfo");
+    const buildInfo = getBuildInfo();
     const mem = process.memoryUsage();
     let tenantCount = 1;
     try {
@@ -74,6 +76,10 @@ async function getSystemHealth(req, res) {
       success: true,
       data: {
         status: "healthy",
+        version: buildInfo.version,
+        commitSha: buildInfo.commitSha,
+        fullCommitSha: buildInfo.fullCommitSha,
+        builtAt: buildInfo.builtAt,
         nodeVersion: process.version,
         platform: process.platform,
         arch: process.arch,

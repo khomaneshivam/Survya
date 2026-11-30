@@ -26,11 +26,17 @@ describe("SARVYA Hospitality Inventory, Room & Rate Configuration Module Test Su
   const testDailyRateIds = [];
   const testBlockIds = [];
   const testRatePlanIds = [];
+  let origProp1 = null;
 
   before(() => {
     server = app.listen(0);
     const port = server.address().port;
     baseUrl = `http://127.0.0.1:${port}`;
+
+    origProp1 = db.prepare("SELECT name, publication_status FROM properties WHERE id = 1").get() || null;
+    if (origProp1 && (!String(origProp1.name || "").includes("KonkanTrip") || origProp1.publication_status !== "PUBLISHED")) {
+      db.prepare("UPDATE properties SET name = 'KonkanTrip Beach Resort & Spa', publication_status = 'PUBLISHED' WHERE id = 1").run();
+    }
 
     const hash = bcrypt.hashSync("TestPass123!", 8);
 
@@ -79,6 +85,12 @@ describe("SARVYA Hospitality Inventory, Room & Rate Configuration Module Test Su
 
   after(() => {
     if (server) server.close();
+
+    if (origProp1) {
+      try {
+        db.prepare("UPDATE properties SET name = ?, publication_status = ? WHERE id = 1").run(origProp1.name, origProp1.publication_status);
+      } catch (_) {}
+    }
 
     // Clean up test data
     for (const id of testRoomCategoryIds) {

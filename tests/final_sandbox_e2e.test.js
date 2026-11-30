@@ -2,17 +2,20 @@ const { test, describe, before, after } = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
 const https = require('node:https');
+const nodemailer = require('nodemailer');
 const { db } = require('../src/config/database');
 const enquiryService = require('../src/services/enquiryService');
 const quotationService = require('../src/services/quotationService');
+const hospitalityConfigService = require('../src/services/hospitalityConfigService');
+const inventoryService = require('../src/services/inventoryService');
 const hospitalityAvailabilityService = require('../src/services/hospitalityAvailabilityService');
 const universalAvailabilityService = require('../src/services/universal/universalAvailabilityService');
-const universalPricingService = require('../src/services/universal/universalPricingService');
-const unifiedOrderService = require('../src/services/unifiedOrderService');
+const universalCatalogService = require('../src/services/universal/universalCatalogService');
 
-describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)', () => {
-  const TEST_TENANT_ID = 99;
-  const PROPERTY_ID = 991;
+describe('Task 3: Canonical Sandbox Fixtures & Hermetic E2E Suite', () => {
+  const TEST_TENANT_ID = 9910 + Math.floor(Math.random() * 80);
+  let PROPERTY_ID = null;
+  let cedarCatalogItemId = null;
   const GUEST_PHONE = '919876543210';
   const GUEST_NAME = 'Arjun Verma';
   const CHECK_IN = '2027-04-10';
@@ -24,9 +27,11 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
   // Zero-Leak Network Interceptor Guard
   const originalHttpRequest = http.request;
   const originalHttpsRequest = https.request;
+  const originalFetch = global.fetch;
+  const originalCreateTransport = nodemailer.createTransport;
 
   before(() => {
-    // Intercept all outgoing HTTP/HTTPS calls to assert zero leak to external endpoints
+    // Intercept all outgoing HTTP/HTTPS/fetch/email calls to assert zero leak to external endpoints
     http.request = function (options, ...args) {
       const host = typeof options === 'string' ? new URL(options).hostname : (options.hostname || options.host || 'localhost');
       outboundNetworkCalls.push(host);
@@ -45,32 +50,61 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
       return originalHttpsRequest.call(https, options, ...args);
     };
 
-    // 1. Cleanup fictional tenant 99 artifacts
+    if (typeof originalFetch === 'function') {
+      global.fetch = async function (url, ...args) {
+        const urlObj = typeof url === 'string' ? new URL(url) : url;
+        const host = urlObj.hostname || 'localhost';
+        outboundNetworkCalls.push(host);
+        if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
+          throw new Error(`[ZERO-LEAK VIOLATION] Outbound fetch call attempted to external host: ${host}`);
+        }
+        return originalFetch.call(this, url, ...args);
+      };
+    }
+
+    nodemailer.createTransport = function () {
+      return {
+        sendMail: async (mailOpts) => {
+          const dest = mailOpts?.to || 'unknown';
+          outboundNetworkCalls.push(`smtp:${dest}`);
+          throw new Error(`[ZERO-LEAK VIOLATION] Outbound email transport attempted to: ${dest}`);
+        }
+      };
+    };
+
+    // 1. Cleanup fictional tenant artifacts
+    try { db.prepare("DELETE FROM catalog_inventory_holds WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
+    try { db.prepare("DELETE FROM catalog_items WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
+    try { db.prepare("DELETE FROM business_entities WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
     db.prepare("DELETE FROM room_inventory_daily WHERE room_type_id IN (SELECT id FROM room_types WHERE tenant_id = ?)").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM room_types WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM properties WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM quotes WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(TEST_TENANT_ID);
+    try { db.prepare("DELETE FROM contact_consents WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
     db.prepare("DELETE FROM contacts WHERE tenant_id = ?").run(TEST_TENANT_ID);
+    try { db.prepare("DELETE FROM audit_logs WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
     db.prepare("DELETE FROM tenants WHERE id = ?").run(TEST_TENANT_ID);
 
-    // 2. Setup Fictional Tenant 99 "Whispering Pines Retreat"
+    // 2. Setup Fictional Tenant "Whispering Pines Retreat"
     db.prepare(`
       INSERT INTO tenants (id, name, slug, plan_code, subscription_status, is_sandbox, quota_waba_lines)
-      VALUES (?, 'Whispering Pines Retreat', 'whispering-pines', 'ENTERPRISE', 'ACTIVE', 1, 5)
-    `).run(TEST_TENANT_ID);
+      VALUES (?, 'Whispering Pines Retreat', ?, 'ENTERPRISE', 'ACTIVE', 1, 5)
+    `).run(TEST_TENANT_ID, `whispering-pines-${TEST_TENANT_ID}`);
 
-    db.prepare(`
-      INSERT INTO properties (id, tenant_id, name, slug, address, phone)
-      VALUES (?, ?, 'Whispering Pines Main Resort', 'whispering-pines-main', 'Shimla Hills, HP', '919876543200')
-    `).run(PROPERTY_ID, TEST_TENANT_ID);
+    // 3. Create Property using Canonical Service
+    const createdProp = hospitalityConfigService.createProperty({
+      name: 'Whispering Pines Main Resort',
+      city: 'Shimla',
+      address: 'Shimla Hills, HP',
+      phone: '919876543200',
+      currency: 'INR',
+      publication_status: 'PUBLISHED'
+    }, TEST_TENANT_ID, 'system_sandbox');
+    PROPERTY_ID = createdProp.id;
 
-    // 3. Setup 4 Room Types with total 25 units
-    // - Deluxe Pine Room (10 units, ₹4,000/night)
-    // - Cedar Suite (7 units, ₹7,500/night)
-    // - Valley View Villa (6 units, ₹12,000/night)
-    // - Presidential Penthouse (2 units, ₹25,000/night)
+    // 4. Setup 4 Room Types with total 25 units via Canonical Service
     const rooms = [
       { name: 'Deluxe Pine Room', code: 'DPR', qty: 10, rate: 4000 },
       { name: 'Cedar Suite', code: 'CS', qty: 7, rate: 7500 },
@@ -79,37 +113,66 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
     ];
 
     for (const r of rooms) {
-      const res = db.prepare(`
-        INSERT INTO room_types (tenant_id, property_id, name, code, total_inventory, base_rate, max_occupancy, active)
-        VALUES (?, ?, ?, ?, ?, ?, 4, 1)
-      `).run(TEST_TENANT_ID, PROPERTY_ID, r.name, r.code, r.qty, r.rate);
-      const rId = res.lastInsertRowid;
+      const createdRoom = inventoryService.createRoomType(TEST_TENANT_ID, {
+        property_id: PROPERTY_ID,
+        name: r.name,
+        base_rate: r.rate,
+        max_adults: 2,
+        max_children: 2
+      }, 'system_sandbox');
+      const rId = createdRoom.id;
       roomTypeIds.push({ id: rId, ...r });
 
-      // Seed daily inventory for the dates
-      const dates = ['2027-04-10', '2027-04-11', '2027-04-12', '2027-04-13'];
-      for (const d of dates) {
-        db.prepare(`
-          INSERT INTO room_inventory_daily (room_type_id, inventory_date, available_qty, rate, is_closed)
-          VALUES (?, ?, ?, ?, 0)
-        `).run(rId, d, r.qty, r.rate);
-      }
+      // Seed daily inventory for the stay dates using canonical bulkUpdateInventory
+      hospitalityAvailabilityService.bulkUpdateInventory(
+        PROPERTY_ID,
+        rId,
+        CHECK_IN,
+        CHECK_OUT,
+        {
+          total_rooms: r.qty,
+          base_rate: r.rate,
+          is_closed: false
+        },
+        TEST_TENANT_ID,
+        'system_sandbox'
+      );
     }
+
+    // 5. Create matching universal catalog item for Cedar Suite to support universal inventory hold
+    const cedarItem = universalCatalogService.createItem(TEST_TENANT_ID, {
+      title: 'Cedar Suite',
+      item_type: 'ROOM',
+      inventory_mode: 'DATE_RANGE',
+      base_price: 7500,
+      stock_qty: 7,
+      track_inventory: 1
+    }, 'system_sandbox');
+    cedarCatalogItemId = cedarItem.id;
   });
 
   after(() => {
-    // Restore HTTP guards
+    // Restore network & transport interceptors
     http.request = originalHttpRequest;
     https.request = originalHttpsRequest;
+    if (typeof originalFetch === 'function') {
+      global.fetch = originalFetch;
+    }
+    nodemailer.createTransport = originalCreateTransport;
 
-    // Teardown Fictional Tenant 99 records
+    // Teardown Fictional Tenant records
+    try { db.prepare("DELETE FROM catalog_inventory_holds WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
+    try { db.prepare("DELETE FROM catalog_items WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
+    try { db.prepare("DELETE FROM business_entities WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
     db.prepare("DELETE FROM room_inventory_daily WHERE room_type_id IN (SELECT id FROM room_types WHERE tenant_id = ?)").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM room_types WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM properties WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM quotes WHERE tenant_id = ?").run(TEST_TENANT_ID);
     db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(TEST_TENANT_ID);
+    try { db.prepare("DELETE FROM contact_consents WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
     db.prepare("DELETE FROM contacts WHERE tenant_id = ?").run(TEST_TENANT_ID);
+    try { db.prepare("DELETE FROM audit_logs WHERE tenant_id = ?").run(TEST_TENANT_ID); } catch (_) {}
     db.prepare("DELETE FROM tenants WHERE id = ?").run(TEST_TENANT_ID);
   });
 
@@ -142,7 +205,7 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
       TEST_TENANT_ID
     );
     assert.strictEqual(avail.available, true, 'Cedar Suite must be available');
-    assert.strictEqual(avail.availableQty, 7);
+    assert.strictEqual(avail.available_rooms_count, 7);
 
     // 3. Itemized Quotation: 3 nights * ₹7,500 = ₹22,500 + 12% GST (₹2,700) = ₹25,200
     const quote = quotationService.createQuote(TEST_TENANT_ID, enquiry.id, {
@@ -180,10 +243,13 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
 
     // 5. Atomic Inventory Hold
     const holdRes = universalAvailabilityService.createInventoryHold(TEST_TENANT_ID, {
-      roomTypeId: cedarRoom.id,
+      itemId: cedarCatalogItemId,
+      checkIn: CHECK_IN,
+      checkOut: CHECK_OUT,
       quantity: 1,
       holdMinutes: 15,
-      customerPhone: GUEST_PHONE
+      customerPhone: GUEST_PHONE,
+      customerName: GUEST_NAME
     });
     assert.strictEqual(holdRes.success, true);
     assert.ok(holdRes.holdToken);
@@ -212,12 +278,16 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
   test('Stage 8: Overbooking Concurrency Guard & Cancellation Inventory Restoration', async () => {
     const penthouseRoom = roomTypeIds.find(r => r.code === 'PP'); // 2 units available
 
-    // Close all inventory for penthouse except 0
-    db.prepare(`
-      UPDATE room_inventory_daily
-      SET available_qty = 0
-      WHERE room_type_id = ? AND inventory_date >= ? AND inventory_date < ?
-    `).run(penthouseRoom.id, CHECK_IN, CHECK_OUT);
+    // Exhaust sellable inventory for penthouse via canonical bulkUpdateInventory
+    hospitalityAvailabilityService.bulkUpdateInventory(
+      PROPERTY_ID,
+      penthouseRoom.id,
+      CHECK_IN,
+      CHECK_OUT,
+      { total_rooms: 2, blocked_qty: 2 },
+      TEST_TENANT_ID,
+      'system_sandbox'
+    );
 
     // Create enquiry for Penthouse
     const overbookEnquiry = enquiryService.createEnquiry(TEST_TENANT_ID, {
@@ -230,7 +300,7 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
       room_type_id: penthouseRoom.id
     });
 
-    // Attempting to confirm won status when available_qty is 0 must throw 409
+    // Attempting to confirm won status when sellable is 0 must throw 409
     let overbookError = null;
     try {
       enquiryService.updateEnquiry(TEST_TENANT_ID, overbookEnquiry.id, {
@@ -246,11 +316,15 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
     assert.strictEqual(overbookError.code, 'OVERBOOKING_PREVENTED');
 
     // Restore inventory
-    db.prepare(`
-      UPDATE room_inventory_daily
-      SET available_qty = 2
-      WHERE room_type_id = ? AND inventory_date >= ? AND inventory_date < ?
-    `).run(penthouseRoom.id, CHECK_IN, CHECK_OUT);
+    hospitalityAvailabilityService.bulkUpdateInventory(
+      PROPERTY_ID,
+      penthouseRoom.id,
+      CHECK_IN,
+      CHECK_OUT,
+      { total_rooms: 2, blocked_qty: 0 },
+      TEST_TENANT_ID,
+      'system_sandbox'
+    );
 
     const restoredAvail = hospitalityAvailabilityService.checkRoomAvailability(
       PROPERTY_ID,
@@ -261,7 +335,7 @@ describe('Task 8: Hermetic Sandbox E2E Suite & Zero-Leak Guarantees (Tenant 99)'
       TEST_TENANT_ID
     );
     assert.strictEqual(restoredAvail.available, true);
-    assert.strictEqual(restoredAvail.availableQty, 2);
+    assert.strictEqual(restoredAvail.available_rooms_count, 2);
   });
 
   test('Zero-Leak Assertions: No External Outbound Calls', () => {

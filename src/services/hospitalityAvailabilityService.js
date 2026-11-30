@@ -418,85 +418,99 @@ function reserveConfirmedBookingAtomically({
   const cleanPhone = String(phoneE164).replace(/\D/g, "");
   const contact = require("./enquiryService").upsertContact(numericTenantId, cleanPhone, guestName);
 
-  db.prepare("START TRANSACTION").run();
-  try {
-    const lockedRoom = db.prepare(`
-      SELECT id, name FROM room_types WHERE id = ? AND property_id = ? AND tenant_id = ? FOR UPDATE
-    `).get(numericRoomId, numericPropId, numericTenantId);
-    if (!lockedRoom) {
-      const err = new Error("Room category not found for this property.");
-      err.statusCode = 404;
-      throw err;
-    }
-
-    const avail = checkRoomAvailability(numericPropId, numericRoomId, checkInDate, checkOutDate, roomsReq, numericTenantId);
-    if (!avail.available) {
-      const err = new Error(`Overbooking prevented: ${lockedRoom.name} has insufficient availability for ${checkInDate} to ${checkOutDate} (available: ${avail.available_rooms_count}).`);
-      err.statusCode = 409;
-      err.code = "OVERBOOKING_PREVENTED";
-      throw err;
-    }
-
-    const insertRes = db.prepare(`
-      INSERT INTO booking_enquiries (
-        tenant_id, property_id, contact_id, guest_name, phone_e164, check_in, check_out,
-        rooms_requested, room_type_id, room_preference, status, flow_session_id,
-        notes, assigned_to, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
-    `).run(
-      numericTenantId, numericPropId, contact.id, guestName, cleanPhone,
-      checkInDate, checkOutDate, roomsReq, numericRoomId, lockedRoom.name,
-      flowSessionId, notes, createdBy
-    );
-
-    // Synchronize room_inventory_daily inside the same locked transaction
-    const physRow = db.prepare(`
-      SELECT COUNT(*) as total_phys FROM hospitality_physical_rooms
-      WHERE property_id = ? AND room_type_id = ? AND tenant_id = ?
-    `).get(numericPropId, numericRoomId, numericTenantId);
-    const defaultTotal = Number(physRow?.total_phys || 0) > 0 ? Number(physRow.total_phys) : 5;
-    const stayNights = getDatesInRange(checkInDate, checkOutDate, false);
-    for (const dateStr of stayNights) {
-      const existingDaily = db.prepare(`
-        SELECT id, total_rooms, blocked_qty, out_of_service_qty, allocated_qty, available_qty
-        FROM room_inventory_daily
-        WHERE room_type_id = ? AND inventory_date = ? AND tenant_id = ?
-        LIMIT 1 FOR UPDATE
-      `).get(numericRoomId, dateStr, numericTenantId);
-
-      if (existingDaily) {
-        const totalR = existingDaily.total_rooms != null ? Number(existingDaily.total_rooms) : defaultTotal;
-        const blockedQ = Number(existingDaily.blocked_qty || 0);
-        const oosQ = Number(existingDaily.out_of_service_qty || 0);
-        const newAlloc = Number(existingDaily.allocated_qty || 0) + roomsReq;
-        const nextAvail = existingDaily.available_qty != null
-          ? Math.max(0, Number(existingDaily.available_qty) - roomsReq)
-          : Math.max(0, totalR - blockedQ - oosQ - newAlloc);
-        db.prepare(`
-          UPDATE room_inventory_daily
-          SET allocated_qty = ?, available_qty = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
-          WHERE id = ?
-        `).run(newAlloc, nextAvail, createdBy ? String(createdBy) : "system", existingDaily.id);
-      } else {
-        const nextAvail = Math.max(0, defaultTotal - roomsReq);
-        db.prepare(`
-          INSERT INTO room_inventory_daily
-            (tenant_id, room_type_id, inventory_date, total_rooms, blocked_qty, out_of_service_qty, allocated_qty, available_qty, is_closed, updated_by, updated_at)
-          VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, ?, CURRENT_TIMESTAMP)
-        `).run(numericTenantId, numericRoomId, dateStr, defaultTotal, roomsReq, nextAvail, createdBy ? String(createdBy) : "system");
+  let attempts = 0;
+  const maxAttempts = 4;
+  while (attempts < maxAttempts) {
+    attempts++;
+    db.prepare("START TRANSACTION").run();
+    try {
+      const lockedRoom = db.prepare(`
+        SELECT id, name FROM room_types WHERE id = ? AND property_id = ? AND tenant_id = ? FOR UPDATE
+      `).get(numericRoomId, numericPropId, numericTenantId);
+      if (!lockedRoom) {
+        const err = new Error("Room category not found for this property.");
+        err.statusCode = 404;
+        throw err;
       }
-    }
 
-    db.prepare("COMMIT").run();
-    return {
-      success: true,
-      enquiryId: insertRes.lastInsertRowid,
-      roomTypeId: numericRoomId,
-      remainingAfterBooking: Math.max(0, avail.available_rooms_count - roomsReq)
-    };
-  } catch (err) {
-    try { db.prepare("ROLLBACK").run(); } catch (_) {}
-    throw err;
+      const avail = checkRoomAvailability(numericPropId, numericRoomId, checkInDate, checkOutDate, roomsReq, numericTenantId);
+      if (!avail.available) {
+        const err = new Error(`Overbooking prevented: ${lockedRoom.name} has insufficient availability for ${checkInDate} to ${checkOutDate} (available: ${avail.available_rooms_count}).`);
+        err.statusCode = 409;
+        err.code = "OVERBOOKING_PREVENTED";
+        throw err;
+      }
+
+      const insertRes = db.prepare(`
+        INSERT INTO booking_enquiries (
+          tenant_id, property_id, contact_id, guest_name, phone_e164, check_in, check_out,
+          rooms_requested, room_type_id, room_preference, status, flow_session_id,
+          notes, assigned_to, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'CONFIRMED', ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+      `).run(
+        numericTenantId, numericPropId, contact.id, guestName, cleanPhone,
+        checkInDate, checkOutDate, roomsReq, numericRoomId, lockedRoom.name,
+        flowSessionId, notes, createdBy
+      );
+
+      // Synchronize room_inventory_daily inside the same locked transaction
+      const physRow = db.prepare(`
+        SELECT COUNT(*) as total_phys FROM hospitality_physical_rooms
+        WHERE property_id = ? AND room_type_id = ? AND tenant_id = ?
+      `).get(numericPropId, numericRoomId, numericTenantId);
+      const defaultTotal = Number(physRow?.total_phys || 0) > 0 ? Number(physRow.total_phys) : 5;
+      const stayNights = getDatesInRange(checkInDate, checkOutDate, false);
+      for (const dateStr of stayNights) {
+        const existingDaily = db.prepare(`
+          SELECT id, total_rooms, blocked_qty, out_of_service_qty, allocated_qty, available_qty
+          FROM room_inventory_daily
+          WHERE room_type_id = ? AND inventory_date = ? AND tenant_id = ?
+          LIMIT 1 FOR UPDATE
+        `).get(numericRoomId, dateStr, numericTenantId);
+
+        if (existingDaily) {
+          const totalR = existingDaily.total_rooms != null ? Number(existingDaily.total_rooms) : defaultTotal;
+          const blockedQ = Number(existingDaily.blocked_qty || 0);
+          const oosQ = Number(existingDaily.out_of_service_qty || 0);
+          const newAlloc = Number(existingDaily.allocated_qty || 0) + roomsReq;
+          const nextAvail = existingDaily.available_qty != null
+            ? Math.max(0, Number(existingDaily.available_qty) - roomsReq)
+            : Math.max(0, totalR - blockedQ - oosQ - newAlloc);
+          db.prepare(`
+            UPDATE room_inventory_daily
+            SET allocated_qty = ?, available_qty = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).run(newAlloc, nextAvail, createdBy ? String(createdBy) : "system", existingDaily.id);
+        } else {
+          const nextAvail = Math.max(0, defaultTotal - roomsReq);
+          db.prepare(`
+            INSERT INTO room_inventory_daily
+              (tenant_id, room_type_id, inventory_date, total_rooms, blocked_qty, out_of_service_qty, allocated_qty, available_qty, is_closed, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, 0, 0, ?, ?, 0, ?, CURRENT_TIMESTAMP)
+          `).run(numericTenantId, numericRoomId, dateStr, defaultTotal, roomsReq, nextAvail, createdBy ? String(createdBy) : "system");
+        }
+      }
+
+      db.prepare("COMMIT").run();
+      return {
+        success: true,
+        enquiryId: insertRes.lastInsertRowid,
+        roomTypeId: numericRoomId,
+        remainingAfterBooking: Math.max(0, avail.available_rooms_count - roomsReq)
+      };
+    } catch (err) {
+      try { db.prepare("ROLLBACK").run(); } catch (_) {}
+      const isDeadlock = err.code === 'ER_LOCK_DEADLOCK' || err.errno === 1213 || err.code === 'ER_LOCK_WAIT_TIMEOUT' || err.errno === 1205 || (err.message && err.message.includes('Deadlock'));
+      if (isDeadlock && attempts < maxAttempts) {
+        const jitter = Math.floor(15 + Math.random() * 25);
+        try {
+          const sab = new SharedArrayBuffer(4);
+          Atomics.wait(new Int32Array(sab), 0, 0, jitter);
+        } catch (_) {}
+        continue;
+      }
+      throw err;
+    }
   }
 }
 
