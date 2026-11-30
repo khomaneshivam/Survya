@@ -5,7 +5,8 @@ const {
   testConnection,
   registerPhoneNumberWithMeta,
   deregisterPhoneNumberWithMeta,
-  getTemplateDetails
+  getTemplateDetails,
+  resolveMetaAppSecret
 } = require("../services/metaWhatsAppService");
 const billingService = require("../services/billingService");
 const { isPlatformAdmin } = require("../middleware/authMiddleware");
@@ -54,10 +55,22 @@ async function getSettings(req, res) {
       delete safeSettings.WHATSAPP_WABA_ID;
     }
 
+    const secretMeta = resolveMetaAppSecret();
+    if (!safeSettings.META_APP_SECRET && secretMeta.envSecret && platformAdmin) {
+      safeSettings.META_APP_SECRET = maskSecret(secretMeta.envSecret);
+    }
+
     return res.status(200).json({
       success: true,
       data: safeSettings,
-      settings: safeSettings
+      settings: safeSettings,
+      metaAppSecretStatus: {
+        configured: Boolean(secretMeta.appSecret),
+        source: secretMeta.source,
+        conflict: Boolean(secretMeta.conflict),
+        hasDbOverride: Boolean(secretMeta.dbSecret),
+        hasEnvFallback: Boolean(secretMeta.envSecret)
+      }
     });
   } catch (error) {
     console.error("Get settings error:", error);
@@ -112,10 +125,18 @@ async function updateSettings(req, res) {
     if (WHATSAPP_API_TOKEN !== undefined && WHATSAPP_API_TOKEN.trim() && !WHATSAPP_API_TOKEN.includes("••••") && !WHATSAPP_API_TOKEN.startsWith("EAAX_")) {
       setSetting("WHATSAPP_API_TOKEN", WHATSAPP_API_TOKEN.trim());
     }
-    if (META_APP_SECRET !== undefined && !META_APP_SECRET.includes("••••")) {
-      const cleanAppSecret = META_APP_SECRET.trim();
-      setSetting("META_APP_SECRET", cleanAppSecret);
-      config.META_APP_SECRET = cleanAppSecret;
+    if (req.body?.resetMetaAppSecretToEnv === true) {
+      setSetting("META_APP_SECRET", null);
+      config.META_APP_SECRET = process.env.META_APP_SECRET || "";
+    } else if (META_APP_SECRET !== undefined && !String(META_APP_SECRET).includes("••••")) {
+      const cleanAppSecret = String(META_APP_SECRET).trim();
+      if (!cleanAppSecret) {
+        setSetting("META_APP_SECRET", null);
+        config.META_APP_SECRET = process.env.META_APP_SECRET || "";
+      } else {
+        setSetting("META_APP_SECRET", cleanAppSecret);
+        config.META_APP_SECRET = cleanAppSecret;
+      }
     }
     if (WHATSAPP_PHONE_NUMBER_ID !== undefined) {
       setSetting("WHATSAPP_PHONE_NUMBER_ID", WHATSAPP_PHONE_NUMBER_ID.trim());

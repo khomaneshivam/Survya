@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Layers
 } from 'lucide-react';
+import formatWhatsAppText from '../../utils/formatWhatsAppText';
 
 export default function FlowSimulatorPanel({
   flow,
@@ -33,6 +34,7 @@ export default function FlowSimulatorPanel({
   const onActiveNodeChangeRef = useRef(onActiveNodeChange);
   onActiveNodeChangeRef.current = onActiveNodeChange;
   const simulationStartedRef = useRef(false);
+  const inFlightRef = useRef(false);
 
   // Auto-scroll chat to bottom
   useEffect(() => {
@@ -48,6 +50,8 @@ export default function FlowSimulatorPanel({
 
   // Initial trigger
   const startSimulation = async () => {
+    if (inFlightRef.current || !Array.isArray(currentNodes) || currentNodes.length === 0) return;
+    inFlightRef.current = true;
     setSimulating(true);
     setMessages([]);
     setExecutionTrace([]);
@@ -81,13 +85,15 @@ export default function FlowSimulatorPanel({
         setPendingDelay(data.result.pendingDelay || null);
 
         setMessages([
-          { sender: 'user', text: 'Hi', timestamp: 'Just now' },
-          {
-            sender: 'bot',
-            text: botReply,
-            interactive,
-            timestamp: 'Just now'
-          }
+          { sender: 'system', text: "Auto-triggered initial greeting ('Hi')", timestamp: 'Just now' },
+          ...(botReply || interactive
+            ? [{
+                sender: 'bot',
+                text: botReply,
+                interactive,
+                timestamp: 'Just now'
+              }]
+            : [])
         ]);
 
         setSimulationState({
@@ -106,16 +112,21 @@ export default function FlowSimulatorPanel({
     } catch (err) {
       console.error('Simulation error:', err);
     } finally {
+      inFlightRef.current = false;
       setSimulating(false);
     }
   };
+
+  useEffect(() => {
+    simulationStartedRef.current = false;
+  }, [flow?.id]);
 
   useEffect(() => {
     if (currentNodes.length > 0 && messages.length === 0 && !simulationStartedRef.current) {
       simulationStartedRef.current = true;
       startSimulation();
     }
-  }, [currentNodes]);
+  }, [currentNodes, flow?.id]);
 
   const sendSimulatedReply = async (text, payload = null) => {
     if (!text && !payload) return;
@@ -377,6 +388,23 @@ export default function FlowSimulatorPanel({
 
             {/* Chat Bubbles */}
             {messages.map((m, idx) => (
+              m.sender === 'system' ? (
+                <div
+                  key={idx}
+                  style={{
+                    alignSelf: 'center',
+                    background: 'rgba(255,255,255,0.8)',
+                    border: '1px solid rgba(148,163,184,0.35)',
+                    borderRadius: '999px',
+                    padding: '3px 10px',
+                    fontSize: '0.68rem',
+                    color: '#475569',
+                    fontWeight: 600
+                  }}
+                >
+                  {m.text}
+                </div>
+              ) : (
               <div
                 key={idx}
                 style={{
@@ -407,7 +435,7 @@ export default function FlowSimulatorPanel({
                     </div>
                   )}
 
-                  {m.text}
+                  {formatWhatsAppText(m.text)}
 
                   {/* Interactive Buttons */}
                   {m.interactive?.options && (
@@ -452,6 +480,7 @@ export default function FlowSimulatorPanel({
                   </div>
                 </div>
               </div>
+              )
             ))}
             {/* Pending Delay Fast-Forward Pill */}
             {pendingDelay && (

@@ -574,26 +574,34 @@ function FlowCanvasInner({
     [reactFlow, sarvyaNodes, sarvyaTransitions, onUpdateNodes, onUpdateTransitions, onSelectNode, recordHistory]
   );
 
-  // Auto-Layout with Dagre
+  // Auto-Layout with Dagre (preserving live measured DOM dimensions so multi-handle nodes don't overlap)
   const handleAutoLayout = useCallback(
     (direction = 'TB') => {
       recordHistory(sarvyaNodes, sarvyaTransitions);
 
+      const liveNodes = reactFlow?.getNodes ? reactFlow.getNodes() : rfNodes;
+      const measuredMap = new Map((liveNodes || []).map((n) => [String(n.id), n.measured]));
       const { nodes: convertedNodes, edges: convertedEdges } = toReactFlowGraph(
         sarvyaNodes,
         sarvyaTransitions
       );
+      const nodesWithMeasured = convertedNodes.map((n) => ({
+        ...n,
+        measured: measuredMap.get(String(n.id)) || n.measured
+      }));
 
-      const layouted = applyDagreLayout(convertedNodes, convertedEdges, direction);
+      const layouted = applyDagreLayout(nodesWithMeasured, convertedEdges, direction);
       const { nodes: updatedSarvyaNodes } = toSarvyaGraph(layouted.nodes, layouted.edges);
 
       onUpdateNodes(updatedSarvyaNodes);
 
-      setTimeout(() => {
-        reactFlow.fitView({ padding: 0.2, duration: 400 });
-      }, 50);
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          reactFlow?.fitView?.({ padding: 0.22, duration: 350 });
+        }, 80);
+      });
     },
-    [sarvyaNodes, sarvyaTransitions, onUpdateNodes, reactFlow, recordHistory]
+    [sarvyaNodes, sarvyaTransitions, rfNodes, onUpdateNodes, reactFlow, recordHistory]
   );
 
   // Focus node from validation popover
@@ -620,7 +628,7 @@ function FlowCanvasInner({
         flex: 1,
         width: '100%',
         height: '100%',
-        minHeight: '560px',
+        minHeight: '420px',
         position: 'relative',
         overflow: 'hidden'
       }}
@@ -634,7 +642,7 @@ function FlowCanvasInner({
         style={{
           flex: 1,
           minWidth: 0,
-          minHeight: '560px',
+          minHeight: '420px',
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
@@ -661,10 +669,10 @@ function FlowCanvasInner({
           edgeTypes={edgeTypes}
           snapToGrid={snapToGrid}
           snapGrid={[16, 16]}
-          minZoom={0.3}
+          minZoom={0.15}
           maxZoom={1.8}
           defaultViewport={{ x: 50, y: 50, zoom: 0.9 }}
-          style={{ width: '100%', flex: 1, minHeight: '560px' }}
+          style={{ width: '100%', flex: 1, minHeight: '400px' }}
           proOptions={{ hideAttribution: true }}
         >
           <Background variant="dots" gap={16} size={1.5} color="#CBD5E1" />
@@ -691,11 +699,13 @@ function FlowCanvasInner({
           )}
 
           {/* Top Canvas Toolbar */}
-          <Panel position="top-right">
+          <Panel position="top-right" style={{ maxWidth: 'calc(100% - 24px)' }}>
             <div
               style={{
                 display: 'flex',
                 alignItems: 'center',
+                flexWrap: 'wrap',
+                justifyContent: 'flex-end',
                 gap: '6px',
                 background: '#FFFFFF',
                 padding: '6px 8px',
@@ -712,6 +722,8 @@ function FlowCanvasInner({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
                   gap: '6px',
                   padding: '5px 10px',
                   borderRadius: '6px',
@@ -723,11 +735,11 @@ function FlowCanvasInner({
                   cursor: 'pointer'
                 }}
               >
-                <Sparkles size={13} color="#2F5219" />
+                <Sparkles size={13} color="#2F5219" style={{ flexShrink: 0 }} />
                 <span>Auto-Layout</span>
               </button>
 
-              <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px' }} />
+              <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px', flexShrink: 0 }} />
 
               {/* Undo / Redo */}
               <button
@@ -737,16 +749,20 @@ function FlowCanvasInner({
                 title="Undo (Ctrl+Z)"
                 style={{
                   padding: '5px 7px',
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  flexShrink: 0,
                   borderRadius: '6px',
                   border: '1px solid #E2E8F0',
                   background: '#FFFFFF',
                   cursor: canUndo ? 'pointer' : 'not-allowed',
                   opacity: canUndo ? 1 : 0.45,
                   display: 'flex',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <Undo2 size={13} />
+                <Undo2 size={13} style={{ flexShrink: 0 }} />
               </button>
 
               <button
@@ -756,19 +772,23 @@ function FlowCanvasInner({
                 title="Redo (Ctrl+Shift+Z)"
                 style={{
                   padding: '5px 7px',
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  flexShrink: 0,
                   borderRadius: '6px',
                   border: '1px solid #E2E8F0',
                   background: '#FFFFFF',
                   cursor: canRedo ? 'pointer' : 'not-allowed',
                   opacity: canRedo ? 1 : 0.45,
                   display: 'flex',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <Redo2 size={13} />
+                <Redo2 size={13} style={{ flexShrink: 0 }} />
               </button>
 
-              <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px' }} />
+              <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px', flexShrink: 0 }} />
 
               {/* Analytics Overlay Toggle */}
               <button
@@ -778,6 +798,8 @@ function FlowCanvasInner({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
+                  flexShrink: 0,
+                  whiteSpace: 'nowrap',
                   gap: '5px',
                   padding: '5px 9px',
                   borderRadius: '6px',
@@ -789,11 +811,11 @@ function FlowCanvasInner({
                   cursor: 'pointer'
                 }}
               >
-                <BarChart3 size={13} color={showAnalyticsOverlay ? '#166534' : '#64748B'} />
+                <BarChart3 size={13} color={showAnalyticsOverlay ? '#166534' : '#64748B'} style={{ flexShrink: 0 }} />
                 <span>Analytics</span>
               </button>
 
-              <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px' }} />
+              <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px', flexShrink: 0 }} />
 
               {/* Snap to Grid */}
               <button
@@ -802,34 +824,42 @@ function FlowCanvasInner({
                 title="Snap to 16x16 Grid"
                 style={{
                   padding: '5px 7px',
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  flexShrink: 0,
                   borderRadius: '6px',
                   border: '1px solid #E2E8F0',
                   background: snapToGrid ? '#E8F5E9' : '#FFFFFF',
                   color: snapToGrid ? '#2F5219' : '#64748B',
                   cursor: 'pointer',
                   display: 'flex',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <Grid size={13} />
+                <Grid size={13} style={{ flexShrink: 0 }} />
               </button>
 
               {/* Fit View */}
               <button
                 type="button"
-                onClick={() => reactFlow.fitView({ padding: 0.2, duration: 300 })}
+                onClick={() => reactFlow.fitView({ padding: 0.22, duration: 300 })}
                 title="Fit View"
                 style={{
                   padding: '5px 7px',
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  flexShrink: 0,
                   borderRadius: '6px',
                   border: '1px solid #E2E8F0',
                   background: '#FFFFFF',
                   cursor: 'pointer',
                   display: 'flex',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <Maximize2 size={13} />
+                <Maximize2 size={13} style={{ flexShrink: 0 }} />
               </button>
 
               {/* Zoom Controls */}
@@ -839,15 +869,19 @@ function FlowCanvasInner({
                 title="Zoom In"
                 style={{
                   padding: '5px 7px',
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  flexShrink: 0,
                   borderRadius: '6px',
                   border: '1px solid #E2E8F0',
                   background: '#FFFFFF',
                   cursor: 'pointer',
                   display: 'flex',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <ZoomIn size={13} />
+                <ZoomIn size={13} style={{ flexShrink: 0 }} />
               </button>
 
               <button
@@ -856,15 +890,19 @@ function FlowCanvasInner({
                 title="Zoom Out"
                 style={{
                   padding: '5px 7px',
+                  minWidth: '28px',
+                  minHeight: '28px',
+                  flexShrink: 0,
                   borderRadius: '6px',
                   border: '1px solid #E2E8F0',
                   background: '#FFFFFF',
                   cursor: 'pointer',
                   display: 'flex',
-                  alignItems: 'center'
+                  alignItems: 'center',
+                  justifyContent: 'center'
                 }}
               >
-                <ZoomOut size={13} />
+                <ZoomOut size={13} style={{ flexShrink: 0 }} />
               </button>
             </div>
           </Panel>

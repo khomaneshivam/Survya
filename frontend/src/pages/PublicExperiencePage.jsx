@@ -37,6 +37,7 @@ export default function PublicExperiencePage({
   const [serverFieldErrors, setServerFieldErrors] = useState({});
   const [submitError, setSubmitError] = useState(null);
   const [submissionResult, setSubmissionResult] = useState(null);
+  const [lastNetworkOkAt, setLastNetworkOkAt] = useState(0);
 
   usePageMeta({
     title: experience?.name || experience?.title || 'Survya Chat Experience',
@@ -146,6 +147,7 @@ export default function PublicExperiencePage({
       const sessData = await sessRes.json();
 
       if (sessData.success && sessData.data) {
+        setLastNetworkOkAt(Date.now());
         const s = sessData.data;
         setSessionToken(s.sessionToken);
         setCurrentScreenKey(s.currentScreenKey);
@@ -242,6 +244,7 @@ export default function PublicExperiencePage({
       }
 
       const d = data.data || {};
+      setLastNetworkOkAt(Date.now());
       setCurrentScreenKey(d.currentScreenKey);
       setNavigationStack(d.navigationStack || []);
       setStateData(d.stateData || {});
@@ -376,6 +379,7 @@ export default function PublicExperiencePage({
         submitError={submitError}
         submissionResult={submissionResult}
         serverFieldErrors={serverFieldErrors}
+        lastNetworkOkAt={lastNetworkOkAt}
         onSelectItem={handleSelectItem}
         onAction={handleAction}
         onSwitchChannel={handleSwitchChannel}

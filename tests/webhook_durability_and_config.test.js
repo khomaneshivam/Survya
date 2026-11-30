@@ -200,4 +200,54 @@ describe("Phase 3 Regression: Webhook Durability, Duplicate WABA Mapping & Crede
     assert.equal(json.success, true);
     assert.ok(json.data.byQueue);
   });
+
+  test("6. Settings API surfaces META_APP_SECRET conflict vs .env and clears DB override on reset", async () => {
+    const prevEnvSecret = process.env.META_APP_SECRET;
+    const prevConfigSecret = config.META_APP_SECRET;
+    const prevDbSecret = getSetting("META_APP_SECRET");
+
+    try {
+      process.env.META_APP_SECRET = "env_secret_fixture_1234";
+      setSetting("META_APP_SECRET", "stale_db_secret_9999");
+
+      const conflictRes = await fetch(`${baseUrl}/api/settings`, {
+        headers: { Authorization: `Bearer ${superAdminToken}` }
+      });
+      assert.equal(conflictRes.status, 200);
+      const conflictJson = await conflictRes.json();
+      assert.equal(conflictJson.success, true);
+      assert.equal(conflictJson.metaAppSecretStatus?.source, "DB");
+      assert.equal(conflictJson.metaAppSecretStatus?.conflict, true);
+      assert.equal(conflictJson.metaAppSecretStatus?.hasDbOverride, true);
+      assert.equal(conflictJson.metaAppSecretStatus?.hasEnvFallback, true);
+
+      const resetRes = await fetch(`${baseUrl}/api/settings`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${superAdminToken}`
+        },
+        body: JSON.stringify({ resetMetaAppSecretToEnv: true })
+      });
+      assert.equal(resetRes.status, 200);
+      const resetJson = await resetRes.json();
+      assert.equal(resetJson.success, true);
+      assert.equal(getSetting("META_APP_SECRET"), null);
+      assert.equal(config.META_APP_SECRET, "env_secret_fixture_1234");
+
+      const resolvedRes = await fetch(`${baseUrl}/api/settings`, {
+        headers: { Authorization: `Bearer ${superAdminToken}` }
+      });
+      assert.equal(resolvedRes.status, 200);
+      const resolvedJson = await resolvedRes.json();
+      assert.equal(resolvedJson.metaAppSecretStatus?.source, "ENV");
+      assert.equal(resolvedJson.metaAppSecretStatus?.conflict, false);
+      assert.equal(resolvedJson.metaAppSecretStatus?.hasDbOverride, false);
+    } finally {
+      if (prevEnvSecret === undefined) delete process.env.META_APP_SECRET;
+      else process.env.META_APP_SECRET = prevEnvSecret;
+      config.META_APP_SECRET = prevConfigSecret;
+      setSetting("META_APP_SECRET", prevDbSecret ?? null);
+    }
+  });
 });

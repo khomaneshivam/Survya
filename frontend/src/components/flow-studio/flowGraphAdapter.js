@@ -2,7 +2,25 @@ import dagre from 'dagre';
 import { getNodeDefinition } from './nodeDefinitions.js';
 
 const NODE_WIDTH = 280;
-const NODE_HEIGHT = 160;
+const NODE_HEIGHT = 185;
+
+function estimateNodeDimensions(node) {
+  const measuredW = node.measured?.width;
+  const measuredH = node.measured?.height;
+  if (measuredW && measuredH) {
+    return { width: measuredW, height: measuredH };
+  }
+  const type = node.data?.type || node.type;
+  const def = getNodeDefinition(type);
+  const handles = def.getOutputHandles ? def.getOutputHandles(node.data || node) : [];
+  const multiHandleExtra = handles.length > 1 ? (handles.length - 1) * 32 : 0;
+  const isRichNode = ['CATALOG_BROWSER', 'ADDON_UPSELL_AND_QUOTE', 'SEND_MESSAGE', 'BUTTON_MENU', 'OPEN_INAPP_EXPERIENCE', 'COLLECT_INPUT', 'CONDITION'].includes(type);
+  const baseH = isRichNode ? 205 : NODE_HEIGHT;
+  return {
+    width: measuredW || NODE_WIDTH,
+    height: measuredH || (baseH + multiHandleExtra)
+  };
+}
 
 /**
  * Applies Dagre hierarchical layout to React Flow nodes and edges.
@@ -17,17 +35,17 @@ export function applyDagreLayout(nodes = [], edges = [], direction = 'TB') {
   dagreGraph.setDefaultEdgeLabel(() => ({}));
   dagreGraph.setGraph({
     rankdir: direction,
-    nodesep: 60,
-    ranksep: 90,
+    nodesep: 75,
+    ranksep: 115,
     marginx: 40,
     marginy: 40
   });
 
+  const dimsById = new Map();
   nodes.forEach((node) => {
-    dagreGraph.setNode(node.id, {
-      width: node.measured?.width || NODE_WIDTH,
-      height: node.measured?.height || NODE_HEIGHT
-    });
+    const dims = estimateNodeDimensions(node);
+    dimsById.set(node.id, dims);
+    dagreGraph.setNode(node.id, dims);
   });
 
   (edges || []).forEach((edge) => {
@@ -41,9 +59,10 @@ export function applyDagreLayout(nodes = [], edges = [], direction = 'TB') {
   const layoutedNodes = nodes.map((node) => {
     const nodeWithPos = dagreGraph.node(node.id);
     if (!nodeWithPos) return node;
+    const dims = dimsById.get(node.id) || { width: NODE_WIDTH, height: NODE_HEIGHT };
 
-    const x = Math.round(nodeWithPos.x - (node.measured?.width || NODE_WIDTH) / 2);
-    const y = Math.round(nodeWithPos.y - (node.measured?.height || NODE_HEIGHT) / 2);
+    const x = Math.round(nodeWithPos.x - dims.width / 2);
+    const y = Math.round(nodeWithPos.y - dims.height / 2);
 
     return {
       ...node,

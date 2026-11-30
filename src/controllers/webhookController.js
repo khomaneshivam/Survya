@@ -25,15 +25,6 @@ function requireLegacyWorkspace(req, res) {
 
 const { resolveMetaAppSecret } = require("../services/metaWhatsAppService");
 
-function normalizeSecretCandidate(val) {
-  if (!val || typeof val !== "string") return "";
-  const cleaned = val.trim().replace(/^["']|["']$/g, "");
-  if (!cleaned) return "";
-  if (cleaned.startsWith("enc:aes-256-gcm:")) return "";
-  if (/placeholder|your_meta_app_secret|your_app_secret|dummy|optional/i.test(cleaned)) return "";
-  return cleaned;
-}
-
 /**
  * Validates incoming Meta X-Hub-Signature-256 against raw request payload
  */

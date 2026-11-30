@@ -90,6 +90,9 @@ export default function MultiScreenFlowTab({
           componentType: 'dynamic_form'
         };
         delete parsedConfig.component_type;
+      } else if (editingScreen && editingScreen.screen_type !== formData.screen_type) {
+        delete parsedConfig.componentType;
+        delete parsedConfig.component_type;
       }
 
       const payload = {
@@ -354,6 +357,13 @@ export default function MultiScreenFlowTab({
                     try {
                       const cfg = JSON.parse(formData.config_json || '{}');
                       cfg.componentType = 'dynamic_form';
+                      delete cfg.component_type;
+                      nextConfigJson = JSON.stringify(cfg, null, 2);
+                    } catch (_) {}
+                  } else if (nextType !== formData.screen_type) {
+                    try {
+                      const cfg = JSON.parse(formData.config_json || '{}');
+                      delete cfg.componentType;
                       delete cfg.component_type;
                       nextConfigJson = JSON.stringify(cfg, null, 2);
                     } catch (_) {}

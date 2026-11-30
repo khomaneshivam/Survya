@@ -10,7 +10,8 @@ import {
   Modal,
   Drawer,
   EmptyState,
-  KpiCard
+  KpiCard,
+  Tabs
 } from '../components/ui';
 import {
   Building2,
@@ -1169,43 +1170,14 @@ export default function InventoryCalendarPage() {
         </div>
       </div>
 
-      {/* Navigation Pills Bar */}
-      <div style={{
-        display: 'flex',
-        gap: '0.5rem',
-        overflowX: 'auto',
-        paddingBottom: '0.5rem',
-        marginBottom: '1.5rem',
-        borderBottom: '1px solid var(--border-color)'
-      }}>
-        {TABS.map(tab => {
-          const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSubTab(tab.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.5rem 0.875rem',
-                borderRadius: '0.5rem',
-                fontSize: '0.85rem',
-                fontWeight: isActive ? 600 : 500,
-                border: 'none',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                backgroundColor: isActive ? 'var(--brand-primary, var(--sarvya-blue))' : 'transparent',
-                color: isActive ? '#ffffff' : 'var(--text-secondary)',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <Icon size={16} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* Navigation Tabs */}
+      <div style={{ marginBottom: '1.5rem' }}>
+        <Tabs
+          tabs={TABS}
+          activeTab={activeSubTab}
+          onChange={setActiveSubTab}
+          ariaLabel="Hospitality inventory sections"
+        />
       </div>
 
       {/* ----------------------------------------------------------------- */}

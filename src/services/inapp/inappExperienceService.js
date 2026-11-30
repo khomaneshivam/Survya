@@ -447,6 +447,9 @@ class InappExperienceService {
     if (screenType === "DYNAMIC_FORM") {
       rawConfigObj.componentType = "dynamic_form";
       delete rawConfigObj.component_type;
+    } else if (data.screen_type !== undefined && screenType !== String(existing.screen_type || "").toUpperCase()) {
+      delete rawConfigObj.componentType;
+      delete rawConfigObj.component_type;
     }
     const configJson = JSON.stringify(rawConfigObj);
     const navRulesJson = data.navigation_rules_json !== undefined ? (typeof data.navigation_rules_json === "object" ? JSON.stringify(data.navigation_rules_json) : data.navigation_rules_json) : existing.navigation_rules_json;

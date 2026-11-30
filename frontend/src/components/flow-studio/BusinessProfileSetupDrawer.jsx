@@ -27,7 +27,7 @@ const SECTORS = [
   { value: 'GENERAL', label: 'General Business' }
 ];
 
-export default function BusinessProfileSetupDrawer({ isOpen, onClose, onProfileUpdated, flows = [] }) {
+export default function BusinessProfileSetupDrawer({ isOpen, onClose, onProfileUpdated, onOpenGlobalSettings }) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -41,10 +41,7 @@ export default function BusinessProfileSetupDrawer({ isOpen, onClose, onProfileU
     currency: 'INR',
     city: '',
     state: '',
-    operatingHours: '09:00 - 21:00',
-    fallbackMessage: 'Sorry, I did not understand that. Type *menu* to see available options.',
-    rootFlowId: '',
-    menuKeywords: 'menu, restart, home'
+    operatingHours: '09:00 - 21:00'
   });
 
   useEffect(() => {
@@ -69,10 +66,7 @@ export default function BusinessProfileSetupDrawer({ isOpen, onClose, onProfileU
             currency: p.currency || 'INR',
             city: p.city || '',
             state: p.state || '',
-            operatingHours: typeof p.operatingHours === 'object' ? JSON.stringify(p.operatingHours) : (p.operatingHours || '09:00 - 21:00'),
-            fallbackMessage: p.fallbackMessage || 'Sorry, I did not understand that. Type *menu* to see available options.',
-            rootFlowId: p.rootFlowId || '',
-            menuKeywords: Array.isArray(p.menuKeywords) ? p.menuKeywords.join(', ') : (p.menuKeywords || 'menu, restart, home')
+            operatingHours: typeof p.operatingHours === 'object' ? JSON.stringify(p.operatingHours) : (p.operatingHours || '09:00 - 21:00')
           });
         }
       } catch (err) {
@@ -102,10 +96,7 @@ export default function BusinessProfileSetupDrawer({ isOpen, onClose, onProfileU
         currency: form.currency.trim(),
         city: form.city.trim(),
         state: form.state.trim(),
-        operatingHours: form.operatingHours,
-        fallbackMessage: form.fallbackMessage.trim(),
-        rootFlowId: form.rootFlowId ? Number(form.rootFlowId) : null,
-        menuKeywords: form.menuKeywords.split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+        operatingHours: form.operatingHours
       };
 
       const res = await automationApi.updateBusinessProfile(payload);
@@ -335,59 +326,26 @@ export default function BusinessProfileSetupDrawer({ isOpen, onClose, onProfileU
             </div>
           </div>
 
-          {/* Section 4: WhatsApp Routing & Fallback */}
-          <div style={{ border: '1px solid #E2E8F0', borderRadius: '8px', padding: '14px', background: '#FFFFFF' }}>
-            <div style={{ fontSize: '0.80rem', fontWeight: 700, color: '#0F172A', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <MessageSquare size={14} color="#7C3AED" />
-              Bot Response Defaults &amp; Root Menu
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div>
-                <label style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '3px' }}>
-                  Default Root Flow
-                </label>
-                <select
-                  value={form.rootFlowId}
-                  onChange={(e) => setForm(prev => ({ ...prev, rootFlowId: e.target.value }))}
-                  style={{ width: '100%', padding: '6px 8px', fontSize: '0.78rem', border: '1px solid #CBD5E1', borderRadius: '5px', boxSizing: 'border-box' }}
-                >
-                  <option value="">None (Stay on current active flow)</option>
-                  {flows.map(f => (
-                    <option key={f.id} value={f.id}>{f.name} ({f.status})</option>
-                  ))}
-                </select>
-                <span style={{ fontSize: '0.68rem', color: '#64748B' }}>
-                  Triggered when user types any main menu keyword.
-                </span>
+          {/* Section 4: Global Escapes & Bot Routing (managed in dedicated drawer) */}
+          <div style={{ border: '1px solid #E2E8F0', borderRadius: '8px', padding: '14px', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+            <div>
+              <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <MessageSquare size={14} color="#7C3AED" />
+                <span>Bot Routing, Escapes &amp; Fallback</span>
               </div>
-
-              <div>
-                <label style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '3px' }}>
-                  Menu Keywords (comma-separated)
-                </label>
-                <input
-                  type="text"
-                  value={form.menuKeywords}
-                  onChange={(e) => setForm(prev => ({ ...prev, menuKeywords: e.target.value }))}
-                  placeholder="menu, restart, home"
-                  style={{ width: '100%', padding: '6px 8px', fontSize: '0.78rem', border: '1px solid #CBD5E1', borderRadius: '5px', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ fontSize: '0.74rem', fontWeight: 600, color: '#334155', display: 'block', marginBottom: '3px' }}>
-                  Fallback Message (when input matches no step)
-                </label>
-                <textarea
-                  rows={2}
-                  value={form.fallbackMessage}
-                  onChange={(e) => setForm(prev => ({ ...prev, fallbackMessage: e.target.value }))}
-                  placeholder="Sorry, I did not understand that. Type *menu* to see available options."
-                  style={{ width: '100%', padding: '6px 8px', fontSize: '0.78rem', border: '1px solid #CBD5E1', borderRadius: '5px', boxSizing: 'border-box', resize: 'vertical' }}
-                />
+              <div style={{ fontSize: '0.70rem', color: '#64748B', marginTop: '2px' }}>
+                Root menu flow, escape keywords, TTL, and fallback message are managed centrally in Global Escapes &amp; Routing.
               </div>
             </div>
+            {onOpenGlobalSettings && (
+              <button
+                type="button"
+                onClick={onOpenGlobalSettings}
+                style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: '0.73rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+              >
+                Open Global Escapes &amp; Routing
+              </button>
+            )}
           </div>
 
           {/* Action Buttons */}

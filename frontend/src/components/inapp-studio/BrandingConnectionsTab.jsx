@@ -210,7 +210,7 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
           subtitle="Customize palette, rounded geometry, and cover artwork."
         />
         <CardBody>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px', alignItems: 'end' }}>
             <div>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px' }}>
                 Primary Brand Color
@@ -218,16 +218,17 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <input
                   type="color"
+                  aria-label="Primary Brand Color picker"
                   value={formData.theme.primaryColor}
                   onChange={e => handleThemeChange('primaryColor', e.target.value)}
-                  style={{ width: '40px', height: '36px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+                  style={{ width: '42px', minWidth: '42px', height: '38px', flexShrink: 0, padding: '2px', border: '1px solid var(--border-color)', borderRadius: '6px', background: '#FFFFFF', cursor: 'pointer' }}
                 />
                 <input
                   type="text"
                   className="input-field"
                   value={formData.theme.primaryColor}
                   onChange={e => handleThemeChange('primaryColor', e.target.value)}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                 />
               </div>
             </div>
@@ -239,16 +240,17 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <input
                   type="color"
+                  aria-label="Secondary Brand Color picker"
                   value={formData.theme.secondaryColor}
                   onChange={e => handleThemeChange('secondaryColor', e.target.value)}
-                  style={{ width: '40px', height: '36px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+                  style={{ width: '42px', minWidth: '42px', height: '38px', flexShrink: 0, padding: '2px', border: '1px solid var(--border-color)', borderRadius: '6px', background: '#FFFFFF', cursor: 'pointer' }}
                 />
                 <input
                   type="text"
                   className="input-field"
                   value={formData.theme.secondaryColor}
                   onChange={e => handleThemeChange('secondaryColor', e.target.value)}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                 />
               </div>
             </div>
@@ -260,16 +262,17 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <input
                   type="color"
+                  aria-label="Accent Color picker"
                   value={formData.theme.accentColor}
                   onChange={e => handleThemeChange('accentColor', e.target.value)}
-                  style={{ width: '40px', height: '36px', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+                  style={{ width: '42px', minWidth: '42px', height: '38px', flexShrink: 0, padding: '2px', border: '1px solid var(--border-color)', borderRadius: '6px', background: '#FFFFFF', cursor: 'pointer' }}
                 />
                 <input
                   type="text"
                   className="input-field"
                   value={formData.theme.accentColor}
                   onChange={e => handleThemeChange('accentColor', e.target.value)}
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0 }}
                 />
               </div>
             </div>
@@ -284,7 +287,7 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
                 value={formData.theme.borderRadius}
                 onChange={e => handleThemeChange('borderRadius', e.target.value)}
                 placeholder="14px"
-                style={{ width: '100%' }}
+                style={{ width: '100%', minWidth: 0 }}
               />
             </div>
           </div>

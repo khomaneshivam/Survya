@@ -11,6 +11,12 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
   const [validation, setValidation] = useState(null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!selectedExpId && experiences.length > 0 && experiences[0]?.id) {
+      setSelectedExpId(String(experiences[0].id));
+    }
+  }, [experiences, selectedExpId]);
+
   const loadAnalyticsAndAudit = useCallback(async () => {
     try {
       const [anRes, auRes] = await Promise.all([

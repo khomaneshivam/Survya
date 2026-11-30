@@ -402,6 +402,104 @@ function recordGoalCompletion({
         console.warn("[businessGoalService] Downstream enquiry/booking sync warning:", enqErr.message);
       }
     }
+
+    // Also persist an idempotent record in universal_transactions so Orders & Bookings (#transactions) always reflects In-App completions
+    try {
+      const inappSessionId = session?.id ? String(session.id) : null;
+      const existingTxn = db.prepare(`
+        SELECT id FROM universal_transactions
+        WHERE tenant_id = ? AND delete_status = 0
+          AND (reference_code = ? OR (inapp_session_id IS NOT NULL AND inapp_session_id = ?))
+        LIMIT 1
+      `).get(numericTenantId, finalRef, inappSessionId);
+
+      if (!existingTxn) {
+        const cleanDigits = String(customerPhone).replace(/\D/g, "") || String(customerPhone);
+        const txnType = isHospitalityOrBooking
+          ? (goalType === "QUOTATION_REQUESTED" ? "QUOTE" : "BOOKING")
+          : (goalType === "APPOINTMENT_CONFIRMED" ? "APPOINTMENT" : (goalType === "ORDER_PLACED" ? "ORDER" : "QUOTE"));
+        const subAmt = Number(pricing.breakdown?.subtotal ?? pricing.grandTotal ?? 0);
+        const taxAmt = Number(pricing.breakdown?.taxAmount ?? 0);
+        const grandAmt = Number(pricing.grandTotal ?? (subAmt + taxAmt));
+        const fulfillmentStatus = ["BOOKING_CONFIRMED", "APPOINTMENT_CONFIRMED", "ORDER_PLACED", "DEAL_CLOSED"].includes(goalType)
+          ? "CONFIRMED"
+          : "NEW";
+
+        const txnRes = db.prepare(`
+          INSERT INTO universal_transactions (
+            tenant_id, reference_code, transaction_type, source_channel,
+            master_status_tag_code,
+            customer_phone, customer_name, customer_email,
+            crm_record_id, flow_session_id, inapp_session_id,
+            service_date, service_end_date, service_slot_time,
+            subtotal_amount, addons_amount, discount_amount, tax_amount, grand_total,
+            deposit_due, amount_paid, balance_due, currency,
+            payment_status, fulfillment_status, notes, metadata_json,
+            active_status, delete_status, created_by, updated_by,
+            created_at, updated_at
+          ) VALUES (
+            ?, ?, ?, 'IN_APP',
+            ?,
+            ?, ?, ?,
+            ?, ?, ?,
+            ?, ?, ?,
+            ?, 0, 0, ?, ?,
+            ?, 0, ?, ?,
+            'UNPAID', ?, ?, ?,
+            1, 0, 'inapp_studio', 'inapp_studio',
+            UTC_TIMESTAMP(), UTC_TIMESTAMP()
+          )
+        `).run(
+          numericTenantId,
+          finalRef,
+          txnType,
+          fulfillmentStatus,
+          cleanDigits,
+          customerName,
+          customerEmail,
+          session?.crm_record_id || stateData.crmRecordId || stateData.crm_record_id || null,
+          session?.flow_session_id || null,
+          inappSessionId,
+          checkIn || stateData.selected_date || null,
+          checkOut || null,
+          stateData.selected_slot || null,
+          subAmt,
+          taxAmt,
+          grandAmt,
+          grandAmt,
+          grandAmt,
+          pricing.currency || "INR",
+          fulfillmentStatus,
+          `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`,
+          JSON.stringify({ experienceId: experience.id, slug: experience.slug, goalType, nights })
+        );
+
+        const itemTitle = stateData.selectedItemTitle || (isHospitalityOrBooking ? `${experience.name} Stay` : experience.name);
+        if (txnRes?.lastInsertRowid && itemTitle) {
+          db.prepare(`
+            INSERT INTO universal_transaction_items (
+              tenant_id, transaction_id, catalog_item_id, item_title,
+              inventory_mode, quantity, duration_units, unit_label,
+              unit_price, tax_percent, tax_amount, line_total, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, UTC_TIMESTAMP())
+          `).run(
+            numericTenantId,
+            txnRes.lastInsertRowid,
+            Number(stateData.selectedItemId || 0) || null,
+            itemTitle,
+            isHospitalityOrBooking ? "DATE_RANGE" : "UNIT_STOCK",
+            Math.max(1, Number(stateData.quantity || 1)),
+            nights,
+            isHospitalityOrBooking ? "night" : "unit",
+            Number((subAmt / Math.max(1, nights)).toFixed(2)),
+            taxAmt,
+            grandAmt
+          );
+        }
+      }
+    } catch (txnErr) {
+      console.warn("[businessGoalService] universal_transactions sync warning:", txnErr.message);
+    }
   }
 
   return {
