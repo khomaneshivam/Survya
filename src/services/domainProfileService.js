@@ -288,7 +288,8 @@ function provisionTenantDomainProfile(tenantId, {
     businessName: resolvedBizName,
     phone: phone || bp?.entity?.phone_e164 || "+919999900000",
     city: city || bp?.entity?.city || "Mumbai",
-    experienceSlug: studioExp?.slug || ""
+    experienceSlug: studioExp?.slug || "",
+    autoPublish: true
   }, userId);
 
   const updatedAccess = getTenantDomainAccess(numericTenantId, { isPlatformAdmin });

@@ -2339,7 +2339,19 @@ class WebhookService {
       const isStandaloneNfmReply = Boolean(
         isFlowReply && (!activeFlowSession || !String(activeFlowSession.current_node_id || "").toLowerCase().includes("flow"))
       );
-      const shouldRunFlowEngine = !isStandaloneNfmReply && autoReplySettings.engineMode !== "SIMPLE_GREETING" && Boolean(activeFlowSession || matchedTrigger || defaultPublishedFlow);
+      const lowerInputForBypass = String(effectiveText || "").toLowerCase();
+      const isExplicitHandoffRequest = Boolean(
+        !isFlowReply &&
+        tenantId === 1 &&
+        !activeFlowSession &&
+        (
+          interactiveActionId === "btn_staff" ||
+          /\b(speak|talk|connect)\s+(with|to)\s+(a\s+)?(human|agent|staff|manager|representative|person)\b/i.test(lowerInputForBypass) ||
+          /\b(human\s+agent|talk\s+to\s+staff|speak\s+to\s+staff|please\s+call\s+me)\b/i.test(lowerInputForBypass)
+        )
+      );
+
+      const shouldRunFlowEngine = !isStandaloneNfmReply && !isExplicitHandoffRequest && autoReplySettings.engineMode !== "SIMPLE_GREETING" && Boolean(activeFlowSession || matchedTrigger || defaultPublishedFlow);
 
       if (shouldRunFlowEngine) {
         // Universal Deduplication check for initial or repeated generic greeting:
@@ -3062,7 +3074,14 @@ class WebhookService {
       if (/\b(dining|food|restaurant|breakfast|dinner|lunch|menu|meals|cuisine|eat)\b/i.test(lower)) {
         let foodItems = [];
         try {
-          foodItems = db.prepare("SELECT * FROM catalog_items WHERE item_type = 'FOOD' AND is_active = 1 LIMIT 8").all();
+          foodItems = db.prepare(`
+            SELECT * FROM catalog_items
+            WHERE tenant_id = ?
+              AND item_type IN ('FOOD', 'MENU_ITEM', 'BEVERAGE')
+              AND COALESCE(delete_status, 0) = 0
+              AND (is_active = 1 OR active_status = 1)
+            LIMIT 8
+          `).all(tenantId);
         } catch (e) {}
 
         if (foodItems && foodItems.length > 0) {

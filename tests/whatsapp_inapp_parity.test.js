@@ -57,11 +57,18 @@ describe("SARVYA Real WhatsApp & In-App Messaging Complete Parity Test Suite", (
     });
     testLinkId = createdLink.id;
 
-    // Enable auto-reply in settings for testing
+    // Enable auto-reply in settings for testing and ensure Flow 1 is published default
     setSetting("AUTO_REPLY_ENABLED", "true");
     setSetting("AUTO_REPLY_ENGINE_MODE", "HOSPITALITY_FLOW");
+    try {
+      db.prepare("UPDATE conversation_flows SET is_default = 0 WHERE tenant_id = 1 AND id != 1 AND is_default = 1").run();
+      db.prepare("UPDATE conversation_flows SET status = 'PUBLISHED', is_default = 1 WHERE id = 1").run();
+      require("../src/services/workflow/runtimeCache").invalidateTriggers(1);
+    } catch (_) {}
 
     try {
+      webhookService.resumeBotForPhone(guestPhone);
+      db.prepare("DELETE FROM customer_replies WHERE from_phone = ? OR from_phone = ?").run(guestPhone, `+${guestPhone}`);
       db.prepare("DELETE FROM conversation_flow_sessions WHERE sender_phone = ?").run(guestPhone);
       db.prepare("DELETE FROM hospitality_chat_sessions WHERE phone = ?").run(guestPhone);
     } catch (e) {}
@@ -251,6 +258,7 @@ describe("SARVYA Real WhatsApp & In-App Messaging Complete Parity Test Suite", (
   test("7. Dining Parity: Guest asking for food menu receives restaurant catalog items", async () => {
     const runtimeCache = require("../src/services/workflow/runtimeCache");
     const publishedFlows = db.prepare("SELECT id FROM conversation_flows WHERE tenant_id = 1 AND status = 'PUBLISHED'").all();
+    webhookService.resumeBotForPhone(guestPhone);
     db.prepare("DELETE FROM conversation_flow_sessions WHERE sender_phone = ?").run(guestPhone);
     db.prepare("DELETE FROM customer_replies WHERE from_phone = ?").run(guestPhone);
     try {
@@ -288,6 +296,7 @@ describe("SARVYA Real WhatsApp & In-App Messaging Complete Parity Test Suite", (
   });
 
   test("8. Human Handoff: Customer requesting staff pauses the bot for 60 minutes", async () => {
+    webhookService.resumeBotForPhone(guestPhone);
     db.prepare("DELETE FROM customer_replies WHERE from_phone = ?").run(guestPhone);
     const fakeWaId = `wamid.PARITY_HANDOFF_${Date.now()}`;
     const rawMsg = {

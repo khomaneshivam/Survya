@@ -9,7 +9,7 @@ const http = require("node:http");
 const jwt = require("jsonwebtoken");
 
 const config = require("../src/config/env");
-const { db, initializeDatabase } = require("../src/config/database");
+const { db, initializeDatabase, getSetting, setSetting } = require("../src/config/database");
 const { app } = require("../server");
 const billingService = require("../src/services/billingService");
 const templateCatalogService = require("../src/modules/templateLibrary/templateCatalogService");
@@ -38,6 +38,7 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
   let mockMetaServer = null;
   let origMetaUrl = config.META_API_URL;
   let origMetaSecret = config.META_APP_SECRET;
+  let origDbMetaSecret = null;
   const mockMetaSent = [];
 
   let tenantClinicId = null;
@@ -146,7 +147,9 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
     });
     await new Promise(resolve => mockMetaServer.listen(0, "127.0.0.1", resolve));
     config.META_API_URL = `http://127.0.0.1:${mockMetaServer.address().port}`;
+    origDbMetaSecret = getSetting("META_APP_SECRET");
     config.META_APP_SECRET = "j10_webhook_secret_key_for_hmac_verification";
+    setSetting("META_APP_SECRET", config.META_APP_SECRET);
 
     server = http.createServer(app);
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -156,6 +159,13 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
   after(async () => {
     config.META_API_URL = origMetaUrl;
     config.META_APP_SECRET = origMetaSecret;
+    try {
+      if (origDbMetaSecret !== null && origDbMetaSecret !== undefined) {
+        setSetting("META_APP_SECRET", origDbMetaSecret);
+      } else {
+        db.prepare("DELETE FROM settings WHERE `key` = 'META_APP_SECRET'").run();
+      }
+    } catch (_) {}
     if (mockMetaServer) {
       try { mockMetaServer.closeAllConnections?.(); await new Promise(r => mockMetaServer.close(r)); } catch (_) {}
     }

@@ -2282,8 +2282,9 @@ function updateBusinessProfile(tenantId = 1, payload = {}, userId = "system") {
     flowGlobalSettingsService.updateSettings(numericTenantId, finalLine, updates);
   }
 
-  // Sync legacy Tenant-1 global settings ONLY when updating Tenant 1 (prevent cross-tenant pollution)
-  if (finalName && numericTenantId === 1) {
+  // Sync legacy Tenant-1 global settings ONLY when updating Tenant 1 primary hospitality profile
+  const isHospitalityUpdate = !finalSector || String(finalSector).toUpperCase() === "HOSPITALITY";
+  if (finalName && numericTenantId === 1 && isHospitalityUpdate) {
     try {
       const { setSetting } = require("../../config/database");
       setSetting("BOT_BUSINESS_NAME", finalName);
