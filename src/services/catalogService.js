@@ -20,20 +20,28 @@ function listEntities(tenantId = 1, domain = null, userId = null, isAdmin = true
   if (!domain || String(domain).toUpperCase() === "HOSPITALITY") {
     try {
       syncPropertiesToEntities(numericTenantId, userId);
-    } catch (_) {}
+    } catch (syncErr) {
+      console.warn("[catalogService] syncPropertiesToEntities notice:", syncErr.message);
+    }
   }
 
-  let query = "SELECT * FROM business_entities WHERE tenant_id = ? AND COALESCE(active, 1) = 1";
+  let query = `
+    SELECT * FROM business_entities
+    WHERE tenant_id = ?
+      AND COALESCE(active_status, 1) = 1
+      AND COALESCE(delete_status, 0) = 0
+      AND UPPER(COALESCE(status, 'ACTIVE')) NOT IN ('DELETED', 'ARCHIVED')
+  `;
   const params = [numericTenantId];
   if (!isAdmin && userId) {
-    query += " AND (user_id = ? OR user_id IS NULL)";
+    query += " AND (user_id = ? OR user_id IS NULL OR JSON_EXTRACT(settings_json, '$.property_id') IS NOT NULL)";
     params.push(userId);
   }
   if (domain) {
-    query += " AND domain = ?";
-    params.push(domain.toUpperCase());
+    query += " AND UPPER(domain) = ?";
+    params.push(String(domain).toUpperCase());
   }
-  query += " ORDER BY id ASC";
+  query += " ORDER BY CASE WHEN JSON_EXTRACT(settings_json, '$.property_id') IS NOT NULL THEN 0 ELSE 1 END, id ASC";
   const rows = db.prepare(query).all(...params);
   return rows.map((row) => {
     let parsedSettings = {};
@@ -114,10 +122,11 @@ function syncPropertyToBusinessEntity(prop, tenantId = 1, userId = null) {
       existing.id,
       numericTenantId
     );
-    return getEntityById(existing.id);
+    const ent = getEntityById(existing.id);
+    return ent ? { ...ent, property_id: propId } : null;
   }
 
-  return createEntity({
+  const created = createEntity({
     name: cleanName,
     domain: "HOSPITALITY",
     description: prop.description || null,
@@ -133,14 +142,18 @@ function syncPropertyToBusinessEntity(prop, tenantId = 1, userId = null) {
     status: "ACTIVE",
     settings_json: compactSettings
   }, numericTenantId, userId || prop.user_id || null);
+  return created ? { ...created, property_id: propId } : null;
 }
 
 function syncPropertiesToEntities(tenantId = 1, userId = null) {
   const numericTenantId = Number(tenantId) || 1;
   const props = db.prepare(`
     SELECT * FROM properties
-    WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
-    ORDER BY id ASC
+    WHERE tenant_id = ?
+      AND COALESCE(delete_status, 0) = 0
+      AND COALESCE(active_status, 1) = 1
+      AND UPPER(COALESCE(status, 'ACTIVE')) NOT IN ('DELETED', 'ARCHIVED')
+    ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id ASC
   `).all(numericTenantId);
 
   const synced = [];
@@ -148,7 +161,9 @@ function syncPropertiesToEntities(tenantId = 1, userId = null) {
     try {
       const ent = syncPropertyToBusinessEntity(prop, numericTenantId, userId);
       if (ent) synced.push(ent);
-    } catch (_) {}
+    } catch (err) {
+      console.warn("[catalogService] syncPropertyToBusinessEntity warning:", err.message);
+    }
   }
   return synced;
 }

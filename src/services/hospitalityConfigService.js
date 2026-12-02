@@ -465,6 +465,18 @@ function publishProperty(propertyId, tenantId = 1, userId = null, isAdmin = fals
     WHERE id = ? AND tenant_id = ?
   `).run(userId ? String(userId) : "staff", propertyId, tenantId);
 
+  try {
+    const publishedProp = getPropertyById(propertyId, tenantId, userId, true);
+    const catalogService = require("./catalogService");
+    if (publishedProp && typeof catalogService.syncPropertyToBusinessEntity === "function") {
+      catalogService.syncPropertyToBusinessEntity(publishedProp, tenantId, userId);
+    }
+    const activeRooms = db.prepare("SELECT * FROM room_types WHERE property_id = ? AND tenant_id = ? AND active = 1").all(propertyId, tenantId);
+    for (const r of activeRooms) {
+      syncRoomTypeToCatalog(tenantId, r);
+    }
+  } catch (_) {}
+
   logAudit(tenantId, userId, "PROPERTY_PUBLISHED", propertyId, { status: "PUBLISHED" });
   return { success: true, message: "Property published successfully and is now active for customer chat.", status: "PUBLISHED" };
 }
@@ -500,12 +512,31 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
   if (!room || !room.id) return null;
   try {
     const numTenantId = Number(tenantId) || 1;
-    const entity = db.prepare(`
+    let entity = db.prepare(`
       SELECT id FROM business_entities
-      WHERE tenant_id = ? AND COALESCE(active, 1) = 1
-      ORDER BY CASE WHEN UPPER(domain) IN ('HOSPITALITY', 'RESORT', 'HOTEL') THEN 0 ELSE 1 END, id ASC
+      WHERE tenant_id = ?
+        AND COALESCE(active_status, 1) = 1
+        AND COALESCE(delete_status, 0) = 0
+        AND UPPER(COALESCE(status, 'ACTIVE')) NOT IN ('DELETED', 'ARCHIVED')
+      ORDER BY CASE WHEN JSON_EXTRACT(settings_json, '$.property_id') = ? THEN 0 WHEN UPPER(domain) IN ('HOSPITALITY', 'RESORT', 'HOTEL') THEN 1 ELSE 2 END, id ASC
       LIMIT 1
-    `).get(numTenantId);
+    `).get(numTenantId, Number(room.property_id || 1));
+
+    if (!entity?.id) {
+      try {
+        const catalogService = require("./catalogService");
+        if (typeof catalogService.syncPropertiesToEntities === "function") {
+          catalogService.syncPropertiesToEntities(numTenantId);
+          entity = db.prepare(`
+            SELECT id FROM business_entities
+            WHERE tenant_id = ? AND COALESCE(active_status, 1) = 1 AND COALESCE(delete_status, 0) = 0
+            ORDER BY CASE WHEN JSON_EXTRACT(settings_json, '$.property_id') = ? THEN 0 WHEN UPPER(domain) = 'HOSPITALITY' THEN 1 ELSE 2 END, id ASC
+            LIMIT 1
+          `).get(numTenantId, Number(room.property_id || 1));
+        }
+      } catch (_) {}
+    }
+
     if (!entity?.id) return null;
 
     const existing = db.prepare(`

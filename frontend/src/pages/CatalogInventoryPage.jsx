@@ -175,14 +175,22 @@ export default function CatalogInventoryPage() {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch('/api/v1/entities', {
+      let res = await fetch('/api/v1/entities', {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal
       });
+      if (!res.ok) {
+        res = await fetch('/api/commerce/entities', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
+        });
+      }
       const data = await res.json();
-      if (data.success && Array.isArray(data.entities) && data.entities.length > 0) {
-        setEntities(data.entities);
-        setSelectedEntityId((prev) => prev || data.entities[0].id);
+      const list = Array.isArray(data?.entities) ? data.entities : (Array.isArray(data?.data) ? data.data : []);
+      if (data.success && list.length > 0) {
+        setEntities(list);
+        const preferred = list.find((e) => e.property_id || e.domain === 'HOSPITALITY') || list[0];
+        setSelectedEntityId((prev) => (prev && list.some((e) => Number(e.id) === Number(prev)) ? prev : preferred.id));
       } else {
         setEntities([]);
         setLoading(false);
