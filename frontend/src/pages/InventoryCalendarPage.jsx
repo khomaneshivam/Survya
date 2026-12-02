@@ -1115,7 +1115,6 @@ export default function InventoryCalendarPage() {
       setSaving(false);
     }
   };
-  };
 
   const handleSaveSeasonalRate = async (e) => {
     e.preventDefault();
