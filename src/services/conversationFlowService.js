@@ -155,7 +155,34 @@ function validateFlowGraph(nodes, transitions, variables = {}) {
     try { getNodeExecutor(n.type); }
     catch (_) { errors.push(`Node '${n.id || 'unknown'}' has unsupported type '${n.type || ''}'.`); }
 
-    if (n.type === "BUTTON_MENU" || n.type === "SELECTION" || n.type === "CONFIRMATION" || n.type === "SEND_MESSAGE") {
+    if (n.type === "CTA_URL" || n.type === "SEND_CTA_URL" || (n.type === "SEND_MESSAGE" && String(cfg.messageType || "").toUpperCase() === "CTA_URL")) {
+      const bodyStr = String(cfg.bodyText || cfg.text || cfg.messageText || cfg.prompt || "").trim();
+      const labelStr = String(cfg.buttonLabel || cfg.displayText || cfg.display_text || "").trim();
+      const footerStr = String(cfg.footerText || "").trim();
+      const urlStr = String(cfg.url || cfg.ctaUrl || "").trim();
+
+      if (!bodyStr) {
+        errors.push(`CTA URL step '${n.id}' is missing bodyText.`);
+      } else if (bodyStr.length > 1024) {
+        errors.push(`CTA URL step '${n.id}' bodyText exceeds WhatsApp 1024-character limit (${bodyStr.length} chars).`);
+      }
+
+      if (!labelStr) {
+        errors.push(`CTA URL step '${n.id}' is missing buttonLabel (display_text).`);
+      } else if (labelStr.length > 20) {
+        errors.push(`CTA URL step '${n.id}' buttonLabel "${labelStr}" exceeds WhatsApp 20-character limit (${labelStr.length} chars).`);
+      }
+
+      if (footerStr.length > 60) {
+        errors.push(`CTA URL step '${n.id}' footerText exceeds WhatsApp 60-character limit (${footerStr.length} chars).`);
+      }
+
+      if (!urlStr || !/^https:\/\//i.test(urlStr)) {
+        errors.push(`CTA URL step '${n.id}' must specify a valid https:// URL.`);
+      }
+    }
+
+    if ((n.type === "BUTTON_MENU" || n.type === "SELECTION" || n.type === "CONFIRMATION" || n.type === "SEND_MESSAGE") && String(cfg.messageType || "").toUpperCase() !== "CTA_URL") {
       const opts = cfg.options || [];
       const msgType = String(cfg.messageType || "").toUpperCase();
       const isButtonMode = msgType === "BUTTONS" || (opts.length > 0 && opts.length <= 3 && msgType !== "LIST");

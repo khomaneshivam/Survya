@@ -704,6 +704,27 @@ function executePureSimulationNode(node, context = {}) {
     };
   }
 
+  if (type === "CTA_URL" || type === "SEND_CTA_URL" || (["SEND_MESSAGE", "MESSAGE"].includes(type) && String(config.messageType || "").toUpperCase() === "CTA_URL")) {
+    const ctaHelper = require("./workflow/nodeExecutors/ctaUrlExecutor");
+    const cta = ctaHelper.buildCtaUrlPayload(config, variableContext);
+    return {
+      action: "CONTINUE",
+      nextHandle: "default",
+      replyMessages: [cta.bodyText],
+      replyInteractive: /^https:\/\//i.test(cta.url)
+        ? {
+            type: "CTA_URL",
+            displayText: cta.buttonLabel,
+            url: cta.url,
+            headerMediaUrl: cta.headerImageUrl,
+            footerText: cta.footerText,
+            bodyText: cta.bodyText
+          }
+        : null,
+      traceNote: `[Simulation] Rendered CTA URL card ("${cta.buttonLabel}" -> ${cta.url || "unset"}).`
+    };
+  }
+
   if (["SEND_MESSAGE", "MESSAGE", "BUTTON_MENU", "SELECTION", "CONFIRMATION", "PAYMENT"].includes(type)) {
     if (context.isWaitingForThisNode && options.length > 0) {
       const payloadValue = context.userPayload?.id || context.userPayload?.payload || context.userPayload?.value || context.userPayload?.title || "";

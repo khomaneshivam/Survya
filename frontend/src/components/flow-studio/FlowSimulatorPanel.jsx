@@ -424,10 +424,10 @@ export default function FlowSimulatorPanel({
                   wordBreak: 'break-word'
                 }}>
                   {/* Photo / Media Attachment preview in WhatsApp bubble */}
-                  {(m.interactive?.mediaUrl || m.mediaUrl) && (
+                  {(m.interactive?.headerMediaUrl || m.interactive?.mediaUrl || m.mediaUrl) && (
                     <div style={{ marginBottom: '8px', borderRadius: '6px', overflow: 'hidden' }}>
                       <img
-                        src={m.interactive?.mediaUrl || m.mediaUrl}
+                        src={m.interactive?.headerMediaUrl || m.interactive?.mediaUrl || m.mediaUrl}
                         alt="Message attachment"
                         style={{ width: '100%', maxHeight: '160px', objectFit: 'cover', display: 'block' }}
                         onError={(e) => { e.target.style.display = 'none'; }}
@@ -436,6 +436,39 @@ export default function FlowSimulatorPanel({
                   )}
 
                   {formatWhatsAppText(m.text)}
+
+                  {m.interactive?.footerText && (
+                    <div style={{ fontSize: '0.70rem', color: '#64748B', marginTop: '6px' }}>
+                      {m.interactive.footerText}
+                    </div>
+                  )}
+
+                  {/* Native Meta CTA URL Button */}
+                  {m.interactive?.type === 'CTA_URL' && m.interactive?.url && (
+                    <a
+                      href={m.interactive.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{
+                        marginTop: '8px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        background: '#FFFFFF',
+                        border: '1px solid #0D9488',
+                        color: '#0D9488',
+                        borderRadius: '6px',
+                        padding: '7px 10px',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        textDecoration: 'none'
+                      }}
+                    >
+                      <span>↗</span>
+                      <span>{m.interactive.displayText || 'Open Link'}</span>
+                    </a>
+                  )}
 
                   {/* Interactive Buttons */}
                   {m.interactive?.options && (

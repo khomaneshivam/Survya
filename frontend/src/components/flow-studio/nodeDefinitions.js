@@ -15,7 +15,8 @@ import {
   Hash,
   Database,
   Bot,
-  Sparkles
+  Sparkles,
+  ExternalLink
 } from 'lucide-react';
 
 export const NODE_CATEGORIES = {
@@ -107,6 +108,26 @@ export const NODE_DEFINITIONS = [
       }
       return [{ id: 'default', label: 'Next Step', type: 'source' }];
     }
+  },
+  {
+    type: 'CTA_URL',
+    label: 'CTA URL Button (CTA_URL)',
+    category: 'MESSAGING',
+    icon: ExternalLink,
+    color: '#0D9488',
+    bg: '#CCFBF1',
+    badge: 'CTA URL',
+    desc: 'Dispatches native Meta interactive CTA URL card opening inside WhatsApp WebView',
+    defaultConfig: {
+      headerImageUrl: '',
+      bodyText: 'Tap the button below to view inside WhatsApp:',
+      footerText: '',
+      buttonLabel: 'Open Link',
+      url: 'https://'
+    },
+    getOutputHandles: () => [
+      { id: 'default', label: 'Next Step', type: 'source' }
+    ]
   },
   {
     type: 'SEND_TEMPLATE',
@@ -578,7 +599,8 @@ export const LEGACY_NODE_TYPE_MAP = {
   HANDOFF: 'HUMAN_HANDOFF',
   END: 'END',
   INAPP_BRIDGE: 'OPEN_INAPP_EXPERIENCE',
-  INTERACTIVE_APP: 'OPEN_INAPP_EXPERIENCE'
+  INTERACTIVE_APP: 'OPEN_INAPP_EXPERIENCE',
+  SEND_CTA_URL: 'CTA_URL'
 };
 
 /**

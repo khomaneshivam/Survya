@@ -36,6 +36,9 @@ function CustomFlowNodeComponent({ id, data, selected }) {
     if (type === 'TRIGGER_EVENT') {
       return `Event: ${config.eventName || 'lifecycle_event'}`;
     }
+    if (type === 'CTA_URL' || type === 'SEND_CTA_URL' || ((type === 'SEND_MESSAGE' || type === 'MESSAGE') && String(config.messageType || '').toUpperCase() === 'CTA_URL')) {
+      return `WebView CTA: "${config.buttonLabel || 'Open Link'}" → ${config.url || 'https://'}`;
+    }
     if (type === 'SEND_MESSAGE' || type === 'MESSAGE') {
       if (config.text) {
         return config.text.length > 65 ? `${config.text.substring(0, 65)}...` : config.text;

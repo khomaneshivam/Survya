@@ -10,6 +10,8 @@ const metaWhatsAppService = require("../src/services/metaWhatsAppService");
 const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
 const studioAnalyticsService = require("../src/services/studio/studioAnalyticsService");
 const conversationFlowEngine = require("../src/services/conversationFlowEngine");
+const conversationFlowService = require("../src/services/conversationFlowService");
+const webhookService = require("../src/services/webhookService");
 const { closeTestResources } = require("./helpers/testFixtures");
 
 describe("Unified Catalog Single Source of Truth & WhatsApp CTA URL Studio Sync", () => {
@@ -441,5 +443,146 @@ describe("Unified Catalog Single Source of Truth & WhatsApp CTA URL Studio Sync"
         return true;
       }
     );
+  });
+
+  test("B3: Flow Builder CTA_URL validation, SEND_MESSAGE CTA_URL mode, Konkantrip Flow #28 migration & Inbox logging", async () => {
+    // 1. Validate CTA_URL node rules (reject invalid http:// URL or >20 char buttonLabel)
+    const invalidValidation = conversationFlowService.validateFlowGraph([
+      { id: "n1", type: "TRIGGER_WHATSAPP", config: { triggerType: "INBOUND_ANY" } },
+      { id: "n2", type: "CTA_URL", config: { bodyText: "Gallery", buttonLabel: "This label is over twenty characters", url: "http://insecure.example" } }
+    ], [{ source: "n1", target: "n2" }]);
+    assert.equal(invalidValidation.isValid, false);
+    assert.ok(invalidValidation.errors.some(e => /20-character/i.test(e)));
+    assert.ok(invalidValidation.errors.some(e => /https:\/\//i.test(e)));
+
+    const validValidation = conversationFlowService.validateFlowGraph([
+      { id: "n1", type: "TRIGGER_WHATSAPP", config: { triggerType: "INBOUND_ANY" } },
+      {
+        id: "n2",
+        type: "CTA_URL",
+        config: {
+          headerImageUrl: "https://cdn.example/gallery.jpg",
+          bodyText: "Explore our Sea-View & Luxury Rooms inside WhatsApp:",
+          footerText: "Konkantrip Beach Resort",
+          buttonLabel: "View Rooms",
+          url: "https://konkantripbeachresort.com/visitors-gallery/"
+        }
+      },
+      {
+        id: "n3",
+        type: "SEND_MESSAGE",
+        config: {
+          messageType: "CTA_URL",
+          bodyText: "Read verified guest reviews on MakeMyTrip:",
+          footerText: "Konkantrip Beach Resort",
+          buttonLabel: "Read Reviews",
+          url: "https://www.makemytrip.com/hotels/review-of-konkantrip_beach_resort-details-dapoli.html"
+        }
+      }
+    ], [
+      { source: "n1", target: "n2" },
+      { source: "n2", target: "n3" }
+    ]);
+    assert.equal(validValidation.isValid, true);
+
+    // 2. Seed a pre-upgrade Konkantrip Flow mimicking Flow #28 ("View Rooms Gallery" & "Guest Reviews Link")
+    const legacyNodes = [
+      {
+        id: "node_trigger",
+        type: "TRIGGER_WHATSAPP",
+        config: { triggerType: "KEYWORD_MATCH", keywords: ["konkan28"], matchType: "CONTAINS" }
+      },
+      {
+        id: "node_welcome",
+        type: "SEND_MESSAGE",
+        title: "Welcome & Options",
+        config: {
+          messageType: "BUTTONS",
+          text: "Welcome to Konkantrip Beach Resort!",
+          options: [
+            { id: "opt_survya", title: "Make Enquiry", value: "ENQUIRY" },
+            { id: "opt_gallery", title: "View Rooms", value: "GALLERY" },
+            { id: "opt_reviews", title: "Read Reviews", value: "REVIEWS" }
+          ]
+        }
+      },
+      {
+        id: "node_gallery",
+        type: "SEND_MESSAGE",
+        title: "View Rooms Gallery",
+        config: { messageType: "TEXT", text: "See our gallery: https://konkantripbeachresort.com/visitors-gallery/" }
+      },
+      {
+        id: "node_reviews",
+        type: "SEND_MESSAGE",
+        title: "Guest Reviews Link",
+        config: { messageType: "TEXT", text: "Guest reviews: https://www.makemytrip.com/hotels/review-of-konkantrip_beach_resort-details-dapoli.html" }
+      }
+    ];
+    const legacyTransitions = [
+      { id: "lt1", source: "node_trigger", target: "node_welcome", sourceHandle: "default" },
+      { id: "lt2", source: "node_welcome", target: "node_gallery", sourceHandle: "opt_gallery", optionId: "opt_gallery" },
+      { id: "lt3", source: "node_welcome", target: "node_reviews", sourceHandle: "opt_reviews", optionId: "opt_reviews" }
+    ];
+
+    const ktFlowRes = db.prepare(`
+      INSERT INTO conversation_flows (
+        uuid, tenant_id, phone_number_id, name, category, flow_role, trigger_type,
+        status, is_default, priority, created_at, updated_at
+      ) VALUES (?, ?, ?, 'Konkantrip Beach Resort - Hospitality & Resorts Flow', 'HOSPITALITY', 'MAIN', 'KEYWORD_MATCH', 'PUBLISHED', 0, 120, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+    `).run(crypto.randomUUID(), tenantId, phoneNumberId);
+    const ktFlowId = Number(ktFlowRes.lastInsertRowid);
+
+    const ktVerRes = db.prepare(`
+      INSERT INTO conversation_flow_versions (
+        flow_id, version_number, status, nodes_json, transitions_json, variables_json, published_at, created_at
+      ) VALUES (?, 1, 'PUBLISHED', ?, ?, '{}', UTC_TIMESTAMP(), UTC_TIMESTAMP())
+    `).run(ktFlowId, JSON.stringify(legacyNodes), JSON.stringify(legacyTransitions));
+    const ktVerId = Number(ktVerRes.lastInsertRowid);
+    db.prepare("UPDATE conversation_flows SET published_version_id = ?, current_draft_version_id = ? WHERE id = ?").run(ktVerId, ktVerId, ktFlowId);
+
+    // Run idempotent schema migration & verify both nodes converted to CTA_URL
+    initializeDatabase();
+
+    const upgradedVer = db.prepare("SELECT nodes_json FROM conversation_flow_versions WHERE id = ?").get(ktVerId);
+    const upgradedNodes = JSON.parse(upgradedVer.nodes_json);
+    const galleryNode = upgradedNodes.find(n => n.id === "node_gallery");
+    const reviewsNode = upgradedNodes.find(n => n.id === "node_reviews");
+
+    assert.equal(galleryNode.type, "CTA_URL");
+    assert.equal(galleryNode.config.buttonLabel, "View Rooms");
+    assert.equal(galleryNode.config.url, "https://konkantripbeachresort.com/visitors-gallery/");
+
+    assert.equal(reviewsNode.type, "CTA_URL");
+    assert.equal(reviewsNode.config.buttonLabel, "Read Reviews");
+    assert.equal(reviewsNode.config.url, "https://www.makemytrip.com/hotels/review-of-konkantrip_beach_resort-details-dapoli.html");
+
+    // 3. Dispatch View Rooms Gallery through webhookService & verify Meta cta_url + #inbox log
+    const guestPhone = "919999904321"; // Sandbox prefix -> no real Meta HTTP call
+    const rawVal = { metadata: { phone_number_id: phoneNumberId, display_phone_number: "+91 93073 82030" } };
+    const m1 = { id: `wamid_k1_${suffix}`, from: guestPhone, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "konkan28" } };
+    const s1 = webhookService.saveCustomerReply(m1, [{ wa_id: guestPhone, profile: { name: "Rohan" } }], rawVal);
+    await webhookService.processConversationalFlow(s1.reply, m1, rawVal);
+
+    const m2 = {
+      id: `wamid_k2_${suffix}`,
+      from: guestPhone,
+      timestamp: String(Math.floor(Date.now() / 1000)),
+      type: "interactive",
+      interactive: { type: "button_reply", button_reply: { id: "opt_gallery", title: "View Rooms" } }
+    };
+    const s2 = webhookService.saveCustomerReply(m2, [{ wa_id: guestPhone, profile: { name: "Rohan" } }], rawVal);
+    const flowExec = await webhookService.processConversationalFlow(s2.reply, m2, rawVal);
+    assert.equal(flowExec.success, true);
+
+    const inboxRow = db.prepare(`
+      SELECT message_body, reply_text, source
+      FROM customer_replies
+      WHERE tenant_id = ? AND from_phone = ? AND message_type = 'outbound'
+      ORDER BY id DESC LIMIT 1
+    `).get(tenantId, guestPhone);
+    assert.ok(inboxRow, "Outbound CTA_URL reply should be recorded in #inbox");
+    assert.ok(inboxRow.reply_text.includes("[View Rooms]"));
+    assert.ok(inboxRow.reply_text.includes("https://konkantripbeachresort.com/visitors-gallery/"));
   });
 });

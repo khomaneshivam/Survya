@@ -247,7 +247,9 @@ export default function NodeInspectorDrawer({
   };
 
   const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT'].includes(node.type);
+  const isCtaUrlNode = ['CTA_URL', 'SEND_CTA_URL'].includes(node.type);
   const isMessage = ['SEND_MESSAGE', 'MESSAGE', 'BUTTON_MENU', 'CONFIRMATION'].includes(node.type);
+  const isCtaMode = isCtaUrlNode || (isMessage && String(node.config?.messageType || '').toUpperCase() === 'CTA_URL');
   const isIntake = ['COLLECT_INPUT', 'INPUT_COLLECTION', 'QUESTION'].includes(node.type);
   const isCondition = node.type === 'CONDITION';
   const isSetVar = node.type === 'SET_VARIABLE';
@@ -581,9 +583,125 @@ export default function NodeInspectorDrawer({
               </>
             )}
 
-            {/* 2. MESSAGING NODES (SEND_MESSAGE, MESSAGE, BUTTON_MENU, CONFIRMATION) */}
-            {isMessage && (
+            {/* 2. MESSAGING NODES (SEND_MESSAGE, MESSAGE, BUTTON_MENU, CONFIRMATION, CTA_URL) */}
+            {(isMessage || isCtaUrlNode) && (
               <>
+                {node.type === 'SEND_MESSAGE' && (
+                  <div className="form-group">
+                    <label className="form-label" style={{ fontWeight: 600, fontSize: '0.80rem' }}>WhatsApp Message Mode</label>
+                    <select
+                      className="form-input"
+                      value={isCtaMode ? 'CTA_URL' : (node.config?.messageType || ((options.length > 3) ? 'LIST' : (options.length > 0 ? 'BUTTONS' : 'TEXT')))}
+                      onChange={(e) => {
+                        const mode = e.target.value;
+                        if (mode === 'CTA_URL') {
+                          handleConfigPatch({
+                            messageType: 'CTA_URL',
+                            bodyText: node.config?.bodyText || node.config?.text || '',
+                            buttonLabel: node.config?.buttonLabel || 'Open Link',
+                            url: node.config?.url || 'https://'
+                          });
+                        } else {
+                          handleConfigChange('messageType', mode);
+                        }
+                      }}
+                    >
+                      <option value="BUTTONS">Standard / Interactive Buttons (up to 3)</option>
+                      <option value="LIST">Interactive List Menu (up to 10)</option>
+                      <option value="TEXT">Plain Text / Media</option>
+                      <option value="CTA_URL">Native CTA URL Button (Opens in WhatsApp WebView)</option>
+                    </select>
+                  </div>
+                )}
+
+                {isCtaMode && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px', background: '#F0FDFA', border: '1px solid #99F6E4', borderRadius: '8px' }}>
+                    <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#0F766E' }}>
+                      Native Meta Interactive CTA URL Card (`cta_url`)
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ fontWeight: 600, fontSize: '0.78rem' }}>Header Image URL (Optional)</label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={node.config?.headerImageUrl || node.config?.headerMediaUrl || node.config?.mediaUrl || ''}
+                        onChange={(e) => handleConfigPatch({ headerImageUrl: e.target.value.trim(), mediaUrl: e.target.value.trim() })}
+                        placeholder="https://cdn.example/gallery-cover.jpg"
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="form-label" style={{ fontWeight: 600, fontSize: '0.78rem', margin: 0 }}>Body Message *</label>
+                        <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', color: (node.config?.bodyText || node.config?.text || '').length > 1024 ? '#EF4444' : '#64748B' }}>
+                          {(node.config?.bodyText || node.config?.text || '').length}/1024
+                        </span>
+                      </div>
+                      <textarea
+                        className="form-input"
+                        rows={3}
+                        maxLength={1024}
+                        value={node.config?.bodyText ?? node.config?.text ?? ''}
+                        onChange={(e) => handleConfigPatch({ bodyText: e.target.value, text: e.target.value })}
+                        placeholder="Tap below to open rooms & gallery directly inside WhatsApp:"
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="form-label" style={{ fontWeight: 600, fontSize: '0.78rem', margin: 0 }}>Footer Text (Optional)</label>
+                        <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', color: (node.config?.footerText || '').length > 60 ? '#EF4444' : '#64748B' }}>
+                          {(node.config?.footerText || '').length}/60
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        className="form-input"
+                        maxLength={60}
+                        value={node.config?.footerText || ''}
+                        onChange={(e) => handleConfigChange('footerText', e.target.value)}
+                        placeholder="KonkanTrip Beach Resort"
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label className="form-label" style={{ fontWeight: 600, fontSize: '0.78rem', margin: 0 }}>Button Label (`display_text`) *</label>
+                        <span style={{ fontSize: '0.68rem', fontFamily: 'monospace', color: (node.config?.buttonLabel || '').length > 20 ? '#EF4444' : '#64748B' }}>
+                          {(node.config?.buttonLabel || '').length}/20
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        className="form-input"
+                        maxLength={20}
+                        value={node.config?.buttonLabel || ''}
+                        onChange={(e) => handleConfigChange('buttonLabel', e.target.value)}
+                        placeholder="View Rooms"
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ fontWeight: 600, fontSize: '0.78rem' }}>Destination URL (`https://` required) *</label>
+                      <input
+                        type="url"
+                        className="form-input"
+                        value={node.config?.url || ''}
+                        onChange={(e) => handleConfigChange('url', e.target.value.trim())}
+                        placeholder="https://konkantripbeachresort.com/visitors-gallery/"
+                      />
+                      {node.config?.url && !/^https:\/\//i.test(String(node.config.url).trim()) && (
+                        <div style={{ fontSize: '0.70rem', color: '#DC2626', marginTop: '4px' }}>
+                          URL must begin with https:// to open in WhatsApp WebView.
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!isCtaMode && isMessage && (
+                <>
                 <div className="form-group">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <label className="form-label" style={{ fontWeight: 600, fontSize: '0.80rem' }}>Message Content</label>
@@ -852,6 +970,8 @@ export default function NodeInspectorDrawer({
                     )}
                   </div>
                 </div>
+                </>
+                )}
               </>
             )}
 

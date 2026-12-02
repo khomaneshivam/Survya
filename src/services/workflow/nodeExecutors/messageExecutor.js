@@ -1,4 +1,5 @@
 const { interpolateTemplate } = require('../expressionEvaluator');
+const ctaUrlExecutor = require('./ctaUrlExecutor');
 
 /**
  * 2. Send Message Node Executor (SEND_MESSAGE, MESSAGE, BUTTON_MENU, CONFIRMATION, PAYMENT)
@@ -6,6 +7,11 @@ const { interpolateTemplate } = require('../expressionEvaluator');
 async function execute(node, context) {
   const { session = {}, userInput = '', userPayload = null, isWaitingForThisNode = false } = context;
   const config = { ...(node.data || {}), ...(node.config || {}) };
+
+  if (String(config.messageType || '').trim().toUpperCase() === 'CTA_URL') {
+    return ctaUrlExecutor.execute(node, context);
+  }
+
   const options = Array.isArray(config.options) ? config.options : [];
 
   // Shared emoji/punctuation normalization for button title comparisons
