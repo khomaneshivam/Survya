@@ -403,7 +403,7 @@ async function syncFacilities(req, res) {
     const items = Array.isArray(req.body)
       ? req.body
       : (Array.isArray(req.body?.facilities) ? req.body.facilities : (Array.isArray(req.body?.amenities) ? req.body.amenities : []));
-    const facilities = configService.syncFacilities(req.params.id, items, tenantId, userId);
+    const facilities = await configService.syncFacilities(req.params.id, items, tenantId, userId);
     res.json({ success: true, facilities });
   } catch (err) {
     res.status(err.statusCode || 400).json({ success: false, message: err.message });

@@ -64,28 +64,40 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
   useEffect(() => {
     const headers = getAuthHeaders(token);
 
-    // Fetch business entities
+    // Fetch business entities (including synced hospitality properties)
     fetch('/api/commerce/entities', { headers })
       .then(res => res.json())
-      .then(d => { if (d.data) setEntities(d.data); })
+      .then(d => {
+        const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.entities) ? d.entities : []);
+        setEntities(list);
+      })
       .catch(() => {});
 
     // Fetch CRM pipelines
     fetch('/api/v1/crm/pipelines', { headers })
       .then(res => res.json())
-      .then(d => { if (d.data) setPipelines(d.data); })
+      .then(d => {
+        const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.pipelines) ? d.pipelines : []);
+        if (list.length > 0) setPipelines(list);
+      })
       .catch(() => {
         // Fallback to /api/enquiries/pipelines
         fetch('/api/enquiries/pipelines', { headers })
           .then(res => res.json())
-          .then(d => { if (d.data) setPipelines(d.data); })
+          .then(d => {
+            const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.pipelines) ? d.pipelines : []);
+            setPipelines(list);
+          })
           .catch(() => {});
       });
 
     // Fetch WhatsApp phone lines
     fetch('/api/phone-numbers', { headers })
       .then(res => res.json())
-      .then(d => { if (d.data) setPhoneNumbers(d.data); })
+      .then(d => {
+        const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.phoneNumbers) ? d.phoneNumbers : []);
+        setPhoneNumbers(list);
+      })
       .catch(() => {});
   }, [token]);
 

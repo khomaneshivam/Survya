@@ -45,7 +45,7 @@ async function listEntities(req, res) {
       }
     }
 
-    res.json({ success: true, entities });
+    res.json({ success: true, data: entities, entities });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

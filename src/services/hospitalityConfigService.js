@@ -1,4 +1,5 @@
 const { db } = require("../config/database");
+const { getAsyncPool } = require("../config/asyncDb");
 
 /**
  * Audit log helper
@@ -1263,9 +1264,9 @@ function addFacility(propertyId = 1, data = {}, tenantId = 1) {
 }
 
 /**
- * Atomically replace/sync a property's active facilities & amenities list
+ * Atomically replace/sync a property's active facilities & amenities list using MySQL pool transactions.
  */
-function syncFacilities(propertyId = 1, facilitiesInput = [], tenantId = 1, userId = "system") {
+async function syncFacilities(propertyId = 1, facilitiesInput = [], tenantId = 1, userId = "system") {
   assertPropertyOwnedByTenant(propertyId, tenantId);
   const rawList = Array.isArray(facilitiesInput) ? facilitiesInput : [];
   const standardLookup = new Map(STANDARD_HOSPITALITY_AMENITIES.map((a) => [a.name.toLowerCase(), a]));
@@ -1289,29 +1290,65 @@ function syncFacilities(propertyId = 1, facilitiesInput = [], tenantId = 1, user
     }
   }
 
-  const existingRows = db.prepare(`
-    SELECT * FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ?
-  `).all(propertyId, tenantId);
+  const pool = getAsyncPool();
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [existingRows] = await conn.query(
+      "SELECT * FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ?",
+      [propertyId, tenantId]
+    );
 
-  const tx = db.transaction(() => {
+    const existingByKey = new Map();
     for (const row of existingRows) {
       const key = String(row.name || "").trim().toLowerCase();
       if (!deduped.has(key)) {
-        db.prepare("DELETE FROM hospitality_facilities WHERE id = ? AND property_id = ? AND tenant_id = ?").run(row.id, propertyId, tenantId);
+        await conn.query(
+          "DELETE FROM hospitality_facilities WHERE id = ? AND property_id = ? AND tenant_id = ?",
+          [row.id, propertyId, tenantId]
+        );
+      } else if (!existingByKey.has(key)) {
+        existingByKey.set(key, row);
       }
     }
-    for (const item of deduped.values()) {
-      addFacility(propertyId, { ...item, is_active: 1 }, tenantId);
+
+    for (const [key, item] of deduped.entries()) {
+      const match = existingByKey.get(key);
+      if (match) {
+        await conn.query(
+          `UPDATE hospitality_facilities
+           SET name = ?, category = ?, description = ?, icon = ?, is_featured = ?, is_active = 1
+           WHERE id = ? AND property_id = ? AND tenant_id = ?`,
+          [item.name, item.category, item.description, item.icon, item.is_featured, match.id, propertyId, tenantId]
+        );
+      } else {
+        await conn.query(
+          `INSERT INTO hospitality_facilities (
+             tenant_id, property_id, category, name, description, icon, is_featured, is_active
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+          [tenantId, propertyId, item.category, item.name, item.description, item.icon, item.is_featured]
+        );
+      }
     }
-  });
-  tx();
+
+    await conn.commit();
+  } catch (err) {
+    try { await conn.rollback(); } catch (_) {}
+    throw err;
+  } finally {
+    conn.release();
+  }
 
   logAudit(tenantId, userId, "PROPERTY_FACILITIES_UPDATED", propertyId, {
     count: deduped.size,
     amenities: Array.from(deduped.values()).map((f) => f.name)
   });
 
-  return listFacilities(propertyId, tenantId);
+  const [freshRows] = await pool.query(
+    "SELECT * FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ? ORDER BY category ASC, name ASC",
+    [propertyId, tenantId]
+  );
+  return freshRows;
 }
 
 function updateFacility(facilityId, propertyId = 1, data = {}, tenantId = 1) {

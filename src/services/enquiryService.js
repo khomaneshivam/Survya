@@ -655,7 +655,29 @@ function getDashboardSummary(tenantId = 1, user = null) {
   const financial = db.prepare(`
     SELECT 
       COUNT(q.id) as total_quotes,
-      COALESCE(SUM(CASE WHEN q.status = 'SENT' AND q.id = (SELECT q2.id FROM quotes q2 WHERE q2.enquiry_id = q.enquiry_id ORDER BY q2.id DESC LIMIT 1) THEN q.total ELSE 0 END), 0) as quoted_pipeline_value,
+      COALESCE(SUM(
+        CASE WHEN e.status NOT IN ('CANCELLED', 'LOST')
+          AND q.id = (SELECT q2.id FROM quotes q2 WHERE q2.enquiry_id = q.enquiry_id ORDER BY q2.id DESC LIMIT 1)
+          AND NOT EXISTS (
+            SELECT 1 FROM universal_transactions ut
+            WHERE ut.tenant_id = e.tenant_id
+              AND COALESCE(ut.delete_status, 0) = 0
+              AND ut.payment_status IN ('PAID', 'PARTIALLY_PAID', 'SETTLED')
+              AND (
+                ut.reference_code = CONCAT('TXN-ENQ-', e.id)
+                OR JSON_EXTRACT(ut.metadata_json, '$.enquiry_id') = e.id
+                OR (e.flow_session_id IS NOT NULL AND e.flow_session_id = CONCAT('inapp_', ut.inapp_session_id))
+                OR (e.notes IS NOT NULL AND e.notes LIKE CONCAT('%[Ref: ', ut.reference_code, ']%'))
+                OR (
+                  ut.customer_phone IS NOT NULL AND e.phone_e164 IS NOT NULL
+                  AND RIGHT(ut.customer_phone, 10) = RIGHT(e.phone_e164, 10)
+                  AND SUBSTR(COALESCE(ut.service_date, ''), 1, 10) = SUBSTR(COALESCE(e.check_in, ''), 1, 10)
+                  AND ABS(COALESCE(ut.grand_total, 0) - COALESCE(q.total, 0)) < 0.01
+                )
+              )
+          )
+        THEN q.total ELSE 0 END
+      ), 0) as uninvoiced_pipeline_quotes_value,
       COALESCE(SUM(
         CASE WHEN e.status IN ('WON', 'CONFIRMED')
           AND q.id = (SELECT q2.id FROM quotes q2 WHERE q2.enquiry_id = q.enquiry_id ORDER BY q2.id DESC LIMIT 1)
@@ -733,6 +755,7 @@ function getDashboardSummary(tenantId = 1, user = null) {
   } catch (_) {}
 
   const wonRevenueReconciled = Number(((financial?.uninvoiced_quotes_won_revenue || 0) + universalPaidRevenue).toFixed(2));
+  const pipelineValueReconciled = Number(((financial?.uninvoiced_pipeline_quotes_value || 0) + universalPaidRevenue).toFixed(2));
 
   // Conversion rate: (WON + CONFIRMED) / (Total - Cancelled) or 0
   const activeEnquiryBase = (counts.TOTAL - (counts.CANCELLED || 0));
@@ -842,7 +865,7 @@ function getDashboardSummary(tenantId = 1, user = null) {
     counts,
     financial: {
       total_quotes: financial?.total_quotes || 0,
-      pipeline_value: financial?.quoted_pipeline_value || 0,
+      pipeline_value: pipelineValueReconciled,
       won_revenue: wonRevenueReconciled,
       won_count: wonCountCombined,
       quotes_won_revenue: financial?.uninvoiced_quotes_won_revenue || 0,
