@@ -717,6 +717,7 @@
     display: flex;
     align-items: center;
     min-width: 0;
+    padding-inline-end: 8px;
     border-bottom: 1px solid var(--border-color);
   }
 
@@ -726,32 +727,17 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    padding-inline: 2px 24px;
+    padding-inline: 4px 36px;
     overflow-x: auto;
-    scroll-padding-inline: 16px 28px;
+    scroll-padding-inline: 16px 40px;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
 
   .sarvya-tablist::after {
     content: "";
-    flex: 0 0 16px;
+    flex: 0 0 24px;
     height: 1px;
-  }
-
-  .sarvya-tablist.has-more-end:not(.has-more-start) {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
-    mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
-  }
-
-  .sarvya-tablist.has-more-start:not(.has-more-end) {
-    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px);
-    mask-image: linear-gradient(to right, transparent 0, #000 14px);
-  }
-
-  .sarvya-tablist.has-more-start.has-more-end {
-    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-    mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
   }
 
   .sarvya-tablist::-webkit-scrollbar {
@@ -792,12 +778,12 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 9px 12px;
+    gap: 5px;
+    padding: 8px 10px;
     border: none;
     background: transparent;
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
