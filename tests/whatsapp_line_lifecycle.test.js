@@ -481,4 +481,87 @@ describe("WhatsApp Business Line Lifecycle (Change, Disconnect, Reconnect, Remov
     assert.ok(actions.includes("LINE_REMOVED"));
     assert.ok(bAudit.some((r) => String(r.details).includes("Policy audit hold")));
   });
+
+  test("6. EXPIRED sender line status resets cleanly to ACTIVE on Test Connection, Update Token, and Change Line", async () => {
+    const expLineId = crypto.randomUUID();
+    const expPhoneId = `999004${suffix}`;
+    db.prepare(`
+      INSERT INTO waba_phone_numbers (
+        id, tenant_id, display_name, phone_number, phone_number_id, waba_id,
+        quality_rating, status, is_active, active_status, is_default, registered_by, access_token,
+        token_expired_at, last_error
+      ) VALUES (?, ?, 'Expired Resort Line', '+91 95555 00005', ?, ?, 'GREEN', 'EXPIRED', 1, 1, 1, ?, 'EAA_MOCK_TOKEN_FOR_EXPIRED_RECOVERY_TEST_000000000000005', UTC_TIMESTAMP(), 'OAuth token expired')
+    `).run(expLineId, tenantB, expPhoneId, `WABA_B_${suffix}`, ownerB.id);
+
+    // While EXPIRED, inbound webhook resolver must reject receiving account
+    assert.equal(resolveWhatsAppContext(expPhoneId), null);
+
+    // Mock Meta returning CONNECTED + stale code_verification_status='EXPIRED'
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          id: expPhoneId,
+          verified_name: "Expired Resort Line",
+          display_phone_number: "+91 95555 00005",
+          quality_rating: "GREEN",
+          code_verification_status: "EXPIRED",
+          status: "CONNECTED"
+        };
+      }
+    });
+
+    try {
+      // 1) Test Connection resets EXPIRED -> ACTIVE and enables webhook delivery
+      const testRes = mockRes();
+      await adminController.testPhoneNumber({
+        user: ownerB,
+        params: { id: expLineId },
+        body: {}
+      }, testRes);
+      assert.equal(testRes.statusCode, 200);
+      assert.equal(testRes.body.data.status, "ACTIVE");
+      assert.equal(testRes.body.line.status, "ACTIVE");
+
+      const rowAfterTest = db.prepare("SELECT status, is_active, token_expired_at, last_error FROM waba_phone_numbers WHERE id = ?").get(expLineId);
+      assert.equal(rowAfterTest.status, "ACTIVE");
+      assert.equal(Number(rowAfterTest.is_active), 1);
+      assert.equal(rowAfterTest.token_expired_at, null);
+      assert.equal(rowAfterTest.last_error, null);
+      assert.equal(resolveWhatsAppContext(expPhoneId)?.tenantId, tenantB);
+
+      // 2) Mark EXPIRED again and verify Update Token resets to ACTIVE
+      db.prepare("UPDATE waba_phone_numbers SET status = 'EXPIRED', token_expired_at = UTC_TIMESTAMP(), last_error = 'Token invalid' WHERE id = ?").run(expLineId);
+      const tokRes = mockRes();
+      await adminController.updatePhoneNumberToken({
+        user: ownerB,
+        params: { id: expLineId },
+        body: { token: "EAA_FRESH_TOKEN_LONG_ENOUGH_FOR_RECOVERY_TEST_000000000006" }
+      }, tokRes);
+      assert.equal(tokRes.statusCode, 200);
+      assert.equal(tokRes.body.data.status, "ACTIVE");
+      assert.equal(tokRes.body.line.status, "ACTIVE");
+
+      // 3) Mark EXPIRED again and verify Change Line resets to ACTIVE even without verify_with_meta
+      db.prepare("UPDATE waba_phone_numbers SET status = 'EXPIRED', token_expired_at = UTC_TIMESTAMP(), last_error = 'Token expired' WHERE id = ?").run(expLineId);
+      const chgRes = mockRes();
+      await whatsappLineController.changeWorkspaceLine({
+        user: ownerB,
+        params: { id: expLineId },
+        body: {
+          access_token: "EAA_CHANGED_TOKEN_LONG_ENOUGH_FOR_RECOVERY_TEST_0000000007",
+          verified_name: "Recovered Resort Line",
+          display_phone_number: "+91 95555 00005"
+        }
+      }, chgRes);
+      assert.equal(chgRes.statusCode, 200);
+      assert.equal(chgRes.body.line.status, "ACTIVE");
+      assert.equal(chgRes.body.line.is_active, 1);
+      assert.equal(resolveWhatsAppContext(expPhoneId)?.tenantId, tenantB);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

@@ -343,7 +343,7 @@ async function registerPhoneNumber(req, res) {
 
     // Verify against Meta Graph API or auto-detect missing details
     let qualityRating = "GREEN";
-    let metaStatus = "VERIFIED";
+    let metaStatus = "ACTIVE";
 
     if (activeToken && !activeToken.startsWith("EAAX_") && !activeToken.includes("placeholder")) {
       try {
@@ -354,7 +354,8 @@ async function registerPhoneNumber(req, res) {
         const metaData = await verifyRes.json();
         if (verifyRes.ok && metaData.id) {
           qualityRating = metaData.quality_rating || qualityRating;
-          metaStatus = metaData.code_verification_status || metaData.status || metaStatus;
+          const rawMetaState = String(metaData.status || "").toUpperCase();
+          metaStatus = ["RESTRICTED", "FLAGGED", "BANNED"].includes(rawMetaState) ? rawMetaState : "ACTIVE";
           if (!cleanDisplay && metaData.verified_name) {
             cleanDisplay = metaData.verified_name;
           }
@@ -627,7 +628,9 @@ async function testPhoneNumber(req, res) {
     }
 
     const qualityRating = data.quality_rating || phone.quality_rating || "GREEN";
-    const status = data.code_verification_status || data.status || phone.status || "VERIFIED";
+    const rawMetaStatus = String(data.status || "").toUpperCase();
+    // Ignore stale code_verification_status === 'EXPIRED' when Meta authenticates the line cleanly
+    const status = ["RESTRICTED", "FLAGGED", "BANNED"].includes(rawMetaStatus) ? rawMetaStatus : "ACTIVE";
     const verifiedName = data.verified_name || phone.display_name;
     const displayPhone = data.display_phone_number || phone.phone_number;
 
@@ -635,6 +638,12 @@ async function testPhoneNumber(req, res) {
       UPDATE waba_phone_numbers
       SET quality_rating = ?,
           status = ?,
+          is_active = 1,
+          active_status = 1,
+          disconnected_at = NULL,
+          disconnect_reason = NULL,
+          token_expired_at = NULL,
+          last_error = NULL,
           display_name = COALESCE(?, display_name),
           phone_number = COALESCE(?, phone_number),
           last_verified_at = CURRENT_TIMESTAMP,
@@ -642,18 +651,23 @@ async function testPhoneNumber(req, res) {
       WHERE id = ?
     `).run(qualityRating, status, verifiedName, displayPhone, phone.id);
 
+    try { metaWhatsAppService.invalidateLineCache(targetTenantId, phone.phone_number_id); } catch (_) {}
+
     const updated = db.prepare("SELECT * FROM waba_phone_numbers WHERE id = ?").get(phone.id);
+    const safeUpdated = {
+      ...updated,
+      is_active: 1,
+      access_token: undefined,
+      access_token_enc: undefined,
+      has_token: Boolean(metaWhatsAppService.resolveLineAccessToken(updated, { tenantId: targetTenantId })),
+      access_token_preview: activeToken ? activeToken.substring(0, 8) + "••••••••" + activeToken.slice(-6) : null
+    };
 
     return res.status(200).json({
       success: true,
       message: `Verified with Meta: ${verifiedName} (${displayPhone}) is ${status}.`,
-      data: {
-        ...updated,
-        access_token: undefined,
-        access_token_enc: undefined,
-        has_token: Boolean(metaWhatsAppService.resolveLineAccessToken(updated, { tenantId: targetTenantId })),
-        access_token_preview: activeToken ? activeToken.substring(0, 8) + "••••••••" + activeToken.slice(-6) : null
-      },
+      data: safeUpdated,
+      line: safeUpdated,
       meta: data
     });
   } catch (err) {
@@ -697,7 +711,9 @@ async function updatePhoneNumberToken(req, res) {
     }
 
     const qualityRating = data.quality_rating || phone.quality_rating || "GREEN";
-    const status = data.code_verification_status || data.status || "VERIFIED";
+    const rawMetaStatus = String(data.status || "").toUpperCase();
+    // Reset status to ACTIVE when new token verifies with Meta (never lock at stale code_verification_status = EXPIRED)
+    const status = ["RESTRICTED", "FLAGGED", "BANNED"].includes(rawMetaStatus) ? rawMetaStatus : "ACTIVE";
     const verifiedName = data.verified_name || phone.display_name;
     const displayPhone = data.display_phone_number || phone.phone_number;
 
@@ -709,12 +725,20 @@ async function updatePhoneNumberToken(req, res) {
           token_type = ?,
           quality_rating = ?,
           status = ?,
+          is_active = 1,
+          active_status = 1,
+          disconnected_at = NULL,
+          disconnect_reason = NULL,
+          token_expired_at = NULL,
+          last_error = NULL,
           display_name = COALESCE(?, display_name),
           phone_number = COALESCE(?, phone_number),
           last_verified_at = CURRENT_TIMESTAMP,
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(encrypt(cleanToken), tokenType, qualityRating, status, verifiedName, displayPhone, phone.id);
+
+    try { metaWhatsAppService.invalidateLineCache(targetTenantId, phone.phone_number_id); } catch (_) {}
 
     // If this Tenant 1 line is designated default, update global WHATSAPP_API_TOKEN as well
     if (phone.is_default === 1 && targetTenantId === 1) {
@@ -723,21 +747,22 @@ async function updatePhoneNumberToken(req, res) {
       } catch (e) {}
     }
 
+    const updated = db.prepare("SELECT * FROM waba_phone_numbers WHERE id = ?").get(phone.id);
+    const safeUpdated = {
+      ...updated,
+      is_active: 1,
+      access_token: undefined,
+      access_token_enc: undefined,
+      token_type: tokenType,
+      has_token: true,
+      access_token_preview: cleanToken.substring(0, 8) + "••••••••" + cleanToken.slice(-6)
+    };
+
     return res.status(200).json({
       success: true,
       message: `Permanent token verified and saved for '${verifiedName}' (${displayPhone})!`,
-      data: {
-        id: phone.id,
-        phone_number_id: phone.phone_number_id,
-        display_name: verifiedName,
-        phone_number: displayPhone,
-        status,
-        quality_rating: qualityRating,
-        token_type: tokenType,
-        has_token: true,
-        access_token_preview: cleanToken.substring(0, 8) + "••••••••" + cleanToken.slice(-6),
-        last_verified_at: new Date().toISOString()
-      }
+      data: safeUpdated,
+      line: safeUpdated
     });
   } catch (err) {
     console.error("updatePhoneNumberToken error:", err);

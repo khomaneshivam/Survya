@@ -251,10 +251,49 @@ async function handleTestConnection(req, res) {
     }
 
     const result = await testConnection(customCreds);
+
+    // Sync any verified non-removed line row (including stale EXPIRED rows) back to ACTIVE
+    let updatedLine = null;
+    if (result?.success && result?.phoneNumberId) {
+      try {
+        const lineRow = db.prepare(`
+          SELECT * FROM waba_phone_numbers
+          WHERE phone_number_id = ?
+            AND COALESCE(tenant_id, 1) = ?
+            AND COALESCE(delete_status, 0) = 0
+            AND deleted_at IS NULL
+            AND UPPER(COALESCE(status, '')) <> 'REMOVED'
+          LIMIT 1
+        `).get(String(result.phoneNumberId).trim(), tenantId);
+        if (lineRow && (String(lineRow.status || "").toUpperCase() !== "DISCONNECTED" || customCreds.token)) {
+          db.prepare(`
+            UPDATE waba_phone_numbers
+            SET status = 'ACTIVE',
+                is_active = 1,
+                active_status = 1,
+                disconnected_at = NULL,
+                disconnect_reason = NULL,
+                token_expired_at = NULL,
+                last_error = NULL,
+                quality_rating = COALESCE(?, quality_rating),
+                last_verified_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `).run(result.qualityRating || null, lineRow.id);
+          const refreshed = db.prepare("SELECT * FROM waba_phone_numbers WHERE id = ?").get(lineRow.id);
+          if (refreshed) {
+            const { access_token, access_token_enc, ...safeLine } = refreshed;
+            updatedLine = safeLine;
+          }
+        }
+      } catch (_) {}
+    }
+
     return res.status(200).json({
       success: true,
       message: "Successfully connected to WhatsApp Meta Cloud API!",
-      data: result
+      data: result,
+      line: updatedLine
     });
   } catch (error) {
     if (!error.message?.includes("EAAX_")) {

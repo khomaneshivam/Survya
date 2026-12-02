@@ -291,6 +291,12 @@ function runColumnMigrations(db) {
     if (!cols.includes("active_phone_number_id")) {
       db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN active_phone_number_id VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN COALESCE(delete_status, 0) = 0 AND deleted_at IS NULL THEN phone_number_id ELSE NULL END) STORED AFTER phone_number_id");
     }
+    if (!cols.includes("token_expired_at")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN token_expired_at DATETIME NULL AFTER disconnect_reason");
+    }
+    if (!cols.includes("last_error")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN last_error VARCHAR(512) NULL AFTER token_expired_at");
+    }
   } catch (e) {}
 
   // Ensure tenants has SaaS & agency white-label columns
