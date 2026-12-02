@@ -536,7 +536,7 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
       db.prepare(`
         UPDATE catalog_items
         SET title = ?, base_price = ?, description = COALESCE(NULLIF(?, ''), description),
-            image_url = COALESCE(NULLIF(?, ''), image_url),
+            image_url = ?,
             max_adults = ?, max_children = ?, bed_type = COALESCE(?, bed_type),
             inventory_mode = 'DATE_RANGE', is_active = ?, active_status = ?,
             attributes_json = ?, updated_at = CURRENT_TIMESTAMP
@@ -545,7 +545,7 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
         room.name,
         Number(room.base_rate || 0),
         room.description || "",
-        room.primary_image_url || "",
+        room.primary_image_url || null,
         Number(room.max_adults || 2),
         Number(room.max_children || 1),
         room.bed_type || null,
@@ -555,6 +555,9 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
         existing.id,
         numTenantId
       );
+      try {
+        require("./universal/unifiedCatalogService").archiveStaleHospitalityDemoItems(numTenantId);
+      } catch (_) {}
       return existing.id;
     }
 
@@ -853,6 +856,11 @@ function addRoomImage(arg1 = 1, arg2 = 1, arg3 = {}, arg4 = 1, arg5 = "system") 
     db.prepare("UPDATE room_types SET primary_image_url = ? WHERE id = ?").run(String(image_url).trim(), roomTypeId);
   }
 
+  const updatedRoomForSync = db.prepare("SELECT * FROM room_types WHERE id = ? AND tenant_id = ?").get(roomTypeId, tenantId);
+  if (updatedRoomForSync) {
+    syncRoomTypeToCatalog(tenantId, updatedRoomForSync);
+  }
+
   logAudit(tenantId, userId, "ROOM_IMAGE_ADDED", result.lastInsertRowid, { roomTypeId, image_url });
   return db.prepare("SELECT * FROM hospitality_room_images WHERE id = ?").get(result.lastInsertRowid);
 }
@@ -869,6 +877,11 @@ function setPrimaryImage(imageId, roomTypeId, tenantId = 1, userId = "system") {
   const img = db.prepare("SELECT image_url FROM hospitality_room_images WHERE id = ? AND tenant_id = ?").get(imageId, tenantId);
   if (img?.image_url) {
     db.prepare("UPDATE room_types SET primary_image_url = ? WHERE id = ? AND tenant_id = ?").run(img.image_url, roomTypeId, tenantId);
+  }
+
+  const updatedRoomForSync = db.prepare("SELECT * FROM room_types WHERE id = ? AND tenant_id = ?").get(roomTypeId, tenantId);
+  if (updatedRoomForSync) {
+    syncRoomTypeToCatalog(tenantId, updatedRoomForSync);
   }
 
   logAudit(tenantId, userId, "ROOM_PRIMARY_IMAGE_SET", imageId, { roomTypeId });
@@ -903,6 +916,11 @@ function deleteRoomImage(imageId, roomTypeId, tenantId = 1, userId = "system") {
     } else {
       db.prepare("UPDATE room_types SET primary_image_url = NULL WHERE id = ? AND tenant_id = ?").run(roomTypeId, tenantId);
     }
+  }
+
+  const updatedRoomForSync = db.prepare("SELECT * FROM room_types WHERE id = ? AND tenant_id = ?").get(roomTypeId, tenantId);
+  if (updatedRoomForSync) {
+    syncRoomTypeToCatalog(tenantId, updatedRoomForSync);
   }
 
   logAudit(tenantId, userId, "ROOM_IMAGE_DELETED", imageId, { roomTypeId });

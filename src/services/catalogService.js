@@ -319,7 +319,25 @@ function deleteCategory(id) {
  * ITEM MANAGEMENT
  */
 function getItems(entityId, options = {}) {
-  let query = "SELECT i.*, c.name as category_name FROM catalog_items i LEFT JOIN catalog_categories c ON i.category_id = c.id WHERE i.entity_id = ?";
+  const entity = db.prepare("SELECT id, tenant_id, domain FROM business_entities WHERE id = ? LIMIT 1").get(entityId);
+  if (entity && String(entity.domain || "").toUpperCase() === "HOSPITALITY") {
+    const unifiedCatalogService = require("./universal/unifiedCatalogService");
+    const hospScope = unifiedCatalogService.isHospitalityInventoryActive(entity.tenant_id || 1, { entityId: entity.id });
+    if (hospScope.active) {
+      const unified = unifiedCatalogService.getUnifiedOfferings(entity.tenant_id || 1, {
+        ...options,
+        entityId: entity.id
+      });
+      return unified.offerings.map((o) => ({
+        ...o,
+        id: o.catalog_item_id || o.id,
+        room_type_id: o.room_type_id || o.id,
+        catalog_item_id: o.catalog_item_id || null
+      }));
+    }
+  }
+
+  let query = "SELECT i.*, c.name as category_name FROM catalog_items i LEFT JOIN catalog_categories c ON i.category_id = c.id WHERE i.entity_id = ? AND COALESCE(i.delete_status, 0) = 0";
   const params = [entityId];
 
   if (options.categoryId) {

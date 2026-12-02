@@ -1959,6 +1959,120 @@ async function sendInteractiveList({
 }
 
 /**
+ * Sends a WhatsApp Interactive CTA URL Button Message (opens target URL in WhatsApp WebView)
+ * Meta Cloud API: POST https://graph.facebook.com/{version}/{phoneNumberId}/messages
+ */
+async function sendInteractiveCtaUrl({
+  to,
+  bodyText,
+  displayText = "Open Experience",
+  url,
+  headerText = "",
+  headerMediaUrl = "",
+  footerText = "",
+  customCredentials = null
+}) {
+  const creds = resolveCredentials(customCredentials);
+  const defaultCountry = getSetting("DEFAULT_COUNTRY_CODE") || "91";
+  const cleanTo = cleanPhone(to, defaultCountry);
+
+  if (!cleanTo || cleanTo.length < 10) {
+    throw new Error(`Invalid recipient phone number: '${to}'`);
+  }
+  if (!bodyText || !String(bodyText).trim()) {
+    throw new Error("Message bodyText is required for Interactive CTA URL.");
+  }
+  const targetUrl = String(url || "").trim();
+  if (!/^https?:\/\//i.test(targetUrl)) {
+    throw new Error("A valid http(s) URL is required for Interactive CTA URL.");
+  }
+
+  const interactive = {
+    type: "cta_url",
+    body: {
+      text: String(bodyText).trim().substring(0, 1024)
+    },
+    action: {
+      name: "cta_url",
+      parameters: {
+        display_text: String(displayText || "Open Experience").trim().substring(0, 20),
+        url: targetUrl
+      }
+    }
+  };
+
+  if (headerMediaUrl && String(headerMediaUrl).trim()) {
+    interactive.header = {
+      type: "image",
+      image: { link: String(headerMediaUrl).trim() }
+    };
+  } else if (headerText && String(headerText).trim()) {
+    interactive.header = {
+      type: "text",
+      text: String(headerText).trim().substring(0, 60)
+    };
+  }
+
+  if (footerText && String(footerText).trim()) {
+    interactive.footer = {
+      text: String(footerText).trim().substring(0, 60)
+    };
+  }
+
+  if (customCredentials?.isSimulation || creds?.isSimulation || creds?.isSandbox) {
+    return {
+      success: true,
+      messageId: `mock_cta_${Date.now()}`,
+      recipient: cleanTo,
+      interactive
+    };
+  }
+
+  const endpointUrl = `${getMetaBaseUrl()}/${creds.phoneNumberId}/messages`;
+  const payload = {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: cleanTo,
+    type: "interactive",
+    interactive
+  };
+
+  let res, data;
+  try {
+    res = await fetch(endpointUrl, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${creds.token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000)
+    });
+    data = await res.json();
+  } catch (netErr) {
+    if (netErr.name === "TimeoutError" || netErr.name === "AbortError" || netErr.code === "ECONNRESET" || netErr.code === "ETIMEDOUT" || netErr.message?.includes("fetch failed")) {
+      const ambErr = new Error(`Ambiguous outcome: Meta request timed out or network dropped (${netErr.message})`);
+      ambErr.isAmbiguous = true;
+      ambErr.code = "NETWORK_AMBIGUOUS";
+      throw ambErr;
+    }
+    throw netErr;
+  }
+
+  if (!res.ok) {
+    throw parseMetaError(data, res.status);
+  }
+
+  return {
+    success: true,
+    messageId: data.messages?.[0]?.id,
+    recipient: cleanTo,
+    interactive,
+    data
+  };
+}
+
+/**
  * Subscribes this Meta App to receive webhook notifications for the active WABA
  */
 async function ensureWabaSubscribedApp(customCredentials = null) {
@@ -2012,6 +2126,7 @@ module.exports = {
   sendMediaMessage,
   sendInteractiveButtons,
   sendInteractiveList,
+  sendInteractiveCtaUrl,
   sendFlowMessage,
   uploadMedia,
   getMediaDetails,

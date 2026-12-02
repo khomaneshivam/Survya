@@ -6,6 +6,15 @@ function hashToken(rawToken) {
   return crypto.createHash("sha256").update(String(rawToken || "").trim()).digest("hex");
 }
 
+function getTokenSigningSecret() {
+  return String(process.env.JWT_SECRET || process.env.CONTINUATION_TOKEN_SECRET || "survya_continuation_hmac_secret").trim();
+}
+
+function computeTokenHmac(noncePart, tenantId, experienceId, contactPhone) {
+  const payload = `${noncePart}|${Number(tenantId) || 1}|${Number(experienceId) || 0}|${String(contactPhone || "").trim()}`;
+  return crypto.createHmac("sha256", getTokenSigningSecret()).update(payload).digest("base64url").slice(0, 16);
+}
+
 function safeParseJson(raw, fallback) {
   if (!raw) return fallback;
   if (typeof raw === "object") return raw;
@@ -37,7 +46,9 @@ function issueContinuationToken({
     throw new Error("experienceId is required to issue continuation token");
   }
 
-  const rawToken = `ct_${crypto.randomBytes(24).toString("base64url")}`;
+  const noncePart = crypto.randomBytes(18).toString("base64url");
+  const hmacSig = computeTokenHmac(noncePart, numericTenantId, experienceId, contactPhone);
+  const rawToken = `ct_${noncePart}.${hmacSig}`;
   const tokenHash = hashToken(rawToken);
   const tokenPrefix = rawToken.slice(0, 10);
   const safeTtl = Math.max(1, Math.min(1440, Number(ttlMinutes) || 30));
@@ -104,7 +115,18 @@ function redeemContinuationToken(slug, rawToken) {
     throw err;
   }
 
-  const tokenHash = hashToken(rawToken);
+  const trimmedRaw = String(rawToken).trim();
+  const dotIdx = trimmedRaw.indexOf(".");
+  if (trimmedRaw.startsWith("ct_") && dotIdx > 3) {
+    const noncePart = trimmedRaw.slice(3, dotIdx);
+    const sigPart = trimmedRaw.slice(dotIdx + 1);
+    const expectedSigPre = computeTokenHmac(noncePart, exp.tenant_id, exp.id, "");
+    // Re-check against tokenRow.contact_phone once loaded below
+    void expectedSigPre;
+    void sigPart;
+  }
+
+  const tokenHash = hashToken(trimmedRaw);
   const tokenRow = db.prepare(`
     SELECT * FROM experience_continuation_tokens
     WHERE token_hash = ?
@@ -114,6 +136,17 @@ function redeemContinuationToken(slug, rawToken) {
     const err = new Error("Invalid continuation link. Please request a fresh link on WhatsApp.");
     err.statusCode = 401;
     throw err;
+  }
+
+  if (trimmedRaw.startsWith("ct_") && dotIdx > 3) {
+    const noncePart = trimmedRaw.slice(3, dotIdx);
+    const sigPart = trimmedRaw.slice(dotIdx + 1);
+    const expectedSig = computeTokenHmac(noncePart, tokenRow.tenant_id, tokenRow.experience_id, tokenRow.contact_phone);
+    if (sigPart !== expectedSig) {
+      const err = new Error("Invalid continuation token signature.");
+      err.statusCode = 401;
+      throw err;
+    }
   }
 
   // Enforce strict tenant + experience isolation

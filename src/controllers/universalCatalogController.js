@@ -324,7 +324,8 @@ async function releaseHold(req, res) {
 async function calculateQuote(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
-    const quote = universalPricingService.calculateCartQuote(tenantId, req.body);
+    const unifiedCatalogService = require("../services/universal/unifiedCatalogService");
+    const quote = unifiedCatalogService.calculateUnifiedQuote(tenantId, req.body);
     return res.json({ success: true, quote });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });

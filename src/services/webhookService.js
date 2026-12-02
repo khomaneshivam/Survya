@@ -101,6 +101,28 @@ const sendFlowMessage = async (params) => {
   }
   return metaWhatsAppService.sendFlowMessage(params);
 };
+const sendInteractiveCtaUrl = async (params) => {
+  if (params?.customCredentials?.isSimulation || isSandboxOrTestPhone(params?.to)) {
+    return {
+      success: true,
+      messageId: `mock_cta_${Date.now()}`,
+      interactive: {
+        type: "cta_url",
+        body: { text: params?.bodyText || "" },
+        ...(params?.headerMediaUrl ? { header: { type: "image", image: { link: params.headerMediaUrl } } } : {}),
+        ...(params?.footerText ? { footer: { text: params.footerText } } : {}),
+        action: {
+          name: "cta_url",
+          parameters: {
+            display_text: String(params?.displayText || "Book a Stay").substring(0, 20),
+            url: params?.url || ""
+          }
+        }
+      }
+    };
+  }
+  return metaWhatsAppService.sendInteractiveCtaUrl(params);
+};
 const sendMediaMessage = async (params) => {
   if (params?.customCredentials?.isSimulation || isSandboxOrTestPhone(params?.to)) {
     return { success: true, messageId: `mock_media_${Date.now()}` };
@@ -2467,6 +2489,31 @@ class WebhookService {
                   const txtRes = await sendTextMessage({ to: cleanPhone, body: flowResult.replyText, customCredentials });
                   sentMsgId = txtRes?.messageId || null;
                 } catch (_) {}
+              }
+            } else if (flowResult.replyInteractive?.type === "CTA_URL" && flowResult.replyInteractive?.url) {
+              try {
+                const ctaRes = await sendInteractiveCtaUrl({
+                  to: cleanPhone,
+                  bodyText: flowResult.replyInteractive.bodyText || flowResult.replyText || "Tap below to continue:",
+                  displayText: flowResult.replyInteractive.displayText || "Book a Stay",
+                  url: flowResult.replyInteractive.url,
+                  headerMediaUrl: flowResult.replyInteractive.headerMediaUrl || "",
+                  headerText: flowResult.replyInteractive.headerText || "",
+                  footerText: flowResult.replyInteractive.footerText || autoReplySettings.businessName || "KonkanTrip Concierge",
+                  customCredentials
+                });
+                sentMsgId = ctaRes?.messageId || null;
+              } catch (ctaErr) {
+                try {
+                  const txtRes = await sendTextMessage({
+                    to: cleanPhone,
+                    body: flowResult.replyText || `${flowResult.replyInteractive.bodyText || ""}\n\n👉 *${flowResult.replyInteractive.displayText || "Open Experience"}:*\n${flowResult.replyInteractive.url}`,
+                    customCredentials
+                  });
+                  sentMsgId = txtRes?.messageId || null;
+                } catch (txtErr) {
+                  console.warn("[Webhook Flow] Flow CTA_URL fallback text send note:", txtErr.message);
+                }
               }
             } else if (flowResult.replyInteractive && flowResult.replyInteractive.options?.length > 0) {
               // WhatsApp limits: Button title <= 20 chars, List row title <= 24 chars

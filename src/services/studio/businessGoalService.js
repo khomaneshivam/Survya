@@ -113,70 +113,46 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
   const { checkIn, checkOut, nights } = resolveStayDates(stateData);
 
   if (itemId > 0) {
-    if (experience?.domain_type === "HOSPITALITY") {
-      const room = db.prepare("SELECT id, property_id, base_rate FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
-      if (room) {
-        const { resolveLinkedPropertyForExperience } = require("../inapp/inappRuntimeService");
-        const resolvedProp = room.property_id
-          ? { id: room.property_id }
-          : resolveLinkedPropertyForExperience(tenantId, experience?.business_entity_id);
-        const effPropId = resolvedProp?.id || 1;
-        if (checkIn && checkOut && checkOut > checkIn) {
-          try {
-            const hQuote = hospitalityPricingService.calculateQuote({
-              propertyId: effPropId,
-              roomTypeId: room.id,
-              checkInDate: checkIn,
-              checkOutDate: checkOut,
-              adults: guests,
-              rooms: qty,
-              tenantId
-            });
-            const grand = Number(hQuote?.pricing_summary?.estimated_grand_total || 0);
-            if (grand > 0) {
-              return {
-                grandTotal: grand,
-                currency: "INR",
-                breakdown: {
-                  subtotal: Number(hQuote.pricing_summary.subtotal_before_tax || 0),
-                  taxAmount: Number(hQuote.pricing_summary.taxes?.total_tax || 0),
-                  grandTotal: grand,
-                  nights
-                }
-              };
-            }
-          } catch (_) {}
-        }
-        const sub = Number(room.base_rate || 0) * nights * qty;
-        const tax = Math.round(sub * 0.18);
-        return {
-          grandTotal: sub + tax,
-          currency: "INR",
-          breakdown: { subtotal: sub, taxAmount: tax, grandTotal: sub + tax, nights }
-        };
-      }
-    }
-
     try {
-      const quote = universalPricingService.calculateCartQuote(tenantId, {
-        items: [{
-          itemId,
-          quantity: qty
-        }],
+      const unifiedCatalogService = require("../universal/unifiedCatalogService");
+      let propertyId = null;
+      if (experience?.domain_type === "HOSPITALITY") {
+        const room = db.prepare("SELECT id, property_id FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
+        if (room?.property_id) {
+          propertyId = room.property_id;
+        } else {
+          const { resolveLinkedPropertyForExperience } = require("../inapp/inappRuntimeService");
+          propertyId = resolveLinkedPropertyForExperience(tenantId, experience?.business_entity_id)?.id || 1;
+        }
+      }
+      const unifiedQuote = unifiedCatalogService.calculateUnifiedQuote(tenantId, {
+        itemId,
+        roomTypeId: experience?.domain_type === "HOSPITALITY" ? itemId : null,
+        propertyId,
+        items: [{ itemId, quantity: qty }],
         addOns: Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : [],
         checkIn: checkIn || null,
         checkOut: checkOut || null,
+        nights,
+        adults: guests,
+        rooms: qty,
+        quantity: qty,
         promoCode: stateData.promo_code || null
       });
-      if (quote && Number(quote.grandTotal) > 0) {
+      if (unifiedQuote && Number(unifiedQuote.grandTotal) > 0) {
         return {
-          grandTotal: Number(quote.grandTotal) || 0,
-          currency: quote.currency || "INR",
-          breakdown: quote
+          grandTotal: Number(unifiedQuote.grandTotal) || 0,
+          currency: unifiedQuote.currency || "INR",
+          breakdown: {
+            ...unifiedQuote,
+            subtotal: Number(unifiedQuote.netSubtotal ?? unifiedQuote.itemsSubtotal ?? 0),
+            taxAmount: Number(unifiedQuote.totalGst ?? 0),
+            taxPercent: Number(unifiedQuote.taxPercent ?? unifiedQuote.gstPercent ?? 0)
+          }
         };
       }
     } catch (_) {
-      // Fallback to direct DB lookup below if universal catalog item isn't matched
+      // Fallback below if unified pricing lookup fails
     }
 
     const item = db.prepare("SELECT base_price, tax_rate FROM catalog_items WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);

@@ -1,0 +1,1096 @@
+const { db } = require("../../config/database");
+const { getAsyncPool } = require("../../config/asyncDb");
+const hospitalityAvailabilityService = require("../hospitalityAvailabilityService");
+const hospitalityPricingService = require("../hospitalityPricingService");
+const universalPricingService = require("./universalPricingService");
+
+const DEMO_HOSPITALITY_TITLES = [
+  "Oceanfront Private Pool Villa",
+  "Garden Jacuzzi Cottage",
+  "Deluxe Sea-Breeze Suite"
+];
+
+const DEMO_HOSPITALITY_SLUGS = [
+  "oceanfront-private-pool-villa",
+  "garden-jacuzzi-cottage",
+  "deluxe-sea-breeze-suite"
+];
+
+function safeJsonParse(raw, fallback) {
+  if (!raw) return fallback;
+  if (typeof raw === "object") return raw;
+  try {
+    return JSON.parse(raw);
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function normalizeDateYmd(input) {
+  if (!input) return null;
+  const str = String(input).trim();
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+function resolveDefaultStayDates(checkInInput, checkOutInput, nightsFallback = 1) {
+  let checkIn = normalizeDateYmd(checkInInput);
+  let checkOut = normalizeDateYmd(checkOutInput);
+
+  if (!checkIn) {
+    const tmrw = new Date();
+    tmrw.setUTCDate(tmrw.getUTCDate() + 1);
+    checkIn = tmrw.toISOString().split("T")[0];
+  }
+  if (!checkOut || checkOut <= checkIn) {
+    const d = new Date(`${checkIn}T00:00:00Z`);
+    const safeNights = Math.max(1, Number(nightsFallback) || 1);
+    d.setUTCDate(d.getUTCDate() + safeNights);
+    checkOut = d.toISOString().split("T")[0];
+  }
+  return { checkIn, checkOut };
+}
+
+/**
+ * Resolves the property associated with a tenant or business entity (for Hospitality tenants).
+ * Distinguishes Hospitality entities from Dining/Cafe entities so Cafe items remain untouched.
+ */
+function resolveHospitalityProperty(tenantId = 1, { propertyId = null, entityId = null } = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+
+  if (propertyId) {
+    const explicitProp = db.prepare(`
+      SELECT * FROM properties
+      WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(Number(propertyId), numericTenantId);
+    if (explicitProp) return explicitProp;
+  }
+
+  if (entityId) {
+    const entity = db.prepare(`
+      SELECT * FROM business_entities
+      WHERE id = ? AND tenant_id = ?
+      LIMIT 1
+    `).get(Number(entityId), numericTenantId);
+
+    if (entity) {
+      const entityDomain = String(entity.domain || "").toUpperCase();
+      if (entityDomain && entityDomain !== "HOSPITALITY") {
+        return null;
+      }
+      const settings = safeJsonParse(entity.settings_json, {});
+      if (settings?.property_id) {
+        const linked = db.prepare(`
+          SELECT * FROM properties
+          WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+          LIMIT 1
+        `).get(Number(settings.property_id), numericTenantId);
+        if (linked) return linked;
+      }
+      if (entity.name) {
+        const byName = db.prepare(`
+          SELECT * FROM properties
+          WHERE tenant_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND COALESCE(delete_status, 0) = 0
+          LIMIT 1
+        `).get(numericTenantId, entity.name);
+        if (byName) return byName;
+      }
+    }
+  }
+
+  return db.prepare(`
+    SELECT * FROM properties
+    WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+    ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id ASC
+    LIMIT 1
+  `).get(numericTenantId) || null;
+}
+
+/**
+ * Checks whether active hospitality room categories exist for this tenant/property.
+ */
+function isHospitalityInventoryActive(tenantId = 1, { propertyId = null, entityId = null } = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+  const prop = resolveHospitalityProperty(numericTenantId, { propertyId, entityId });
+  if (!prop) return { active: false, property: null, roomsCount: 0 };
+
+  const countRow = db.prepare(`
+    SELECT COUNT(*) as cnt
+    FROM room_types
+    WHERE tenant_id = ? AND property_id = ? AND active = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
+  `).get(numericTenantId, prop.id);
+
+  const roomsCount = Number(countRow?.cnt || 0);
+  return {
+    active: roomsCount > 0,
+    property: prop,
+    roomsCount
+  };
+}
+
+/**
+ * Archives/deactivates hardcoded HOSPITALITY blueprint demo villas if real room_types exist
+ * and the catalog_items row is NOT linked to any real room_type.
+ */
+function archiveStaleHospitalityDemoItems(tenantId = 1) {
+  const numericTenantId = Number(tenantId) || 1;
+  const realRoomCount = Number(db.prepare(`
+    SELECT COUNT(*) as cnt
+    FROM room_types
+    WHERE tenant_id = ? AND active = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
+  `).get(numericTenantId)?.cnt || 0);
+
+  if (realRoomCount === 0) {
+    return { archivedCount: 0, skipped: true };
+  }
+
+  const realRoomIds = new Set(
+    db.prepare(`
+      SELECT id FROM room_types
+      WHERE tenant_id = ? AND active = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
+    `).all(numericTenantId).map(r => Number(r.id))
+  );
+
+  const candidates = db.prepare(`
+    SELECT id, title, slug, attributes_json
+    FROM catalog_items
+    WHERE tenant_id = ? AND delete_status = 0 AND is_active = 1
+      AND (
+        title IN (${DEMO_HOSPITALITY_TITLES.map(() => "?").join(", ")})
+        OR slug IN (${DEMO_HOSPITALITY_SLUGS.map(() => "?").join(", ")})
+      )
+  `).all(numericTenantId, ...DEMO_HOSPITALITY_TITLES, ...DEMO_HOSPITALITY_SLUGS);
+
+  let archivedCount = 0;
+  for (const row of candidates) {
+    const attrs = safeJsonParse(row.attributes_json, {});
+    const linkedRoomId = Number(attrs?.room_type_id || 0);
+    if (linkedRoomId > 0 && realRoomIds.has(linkedRoomId)) {
+      continue;
+    }
+    db.prepare(`
+      UPDATE catalog_items
+      SET is_active = 0, active_status = 0, delete_status = 1, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND tenant_id = ?
+    `).run(row.id, numericTenantId);
+    archivedCount++;
+  }
+
+  return { archivedCount, skipped: false };
+}
+
+function resolveRoomTaxRate(tenantId, propertyId, baseRate, taxRulesCache = null) {
+  const numericRate = Number(baseRate || 0);
+  const rules = taxRulesCache || (propertyId
+    ? db.prepare(`
+        SELECT percentage, min_slab_rate, max_slab_rate
+        FROM hospitality_tax_rules
+        WHERE property_id = ? AND tenant_id = ? AND is_active = 1
+        ORDER BY min_slab_rate ASC
+      `).all(propertyId, tenantId)
+    : []);
+
+  const matched = rules.find(
+    (tr) => numericRate >= Number(tr.min_slab_rate || 0) && numericRate <= Number(tr.max_slab_rate ?? 99999999)
+  );
+  if (matched) return Number(matched.percentage || 0);
+  return numericRate > 7500 ? 18 : 12;
+}
+
+function getSyncedCatalogItemMap(tenantId, entityId = null) {
+  let sql = `
+    SELECT id, entity_id, category_id, title, is_sold_out, is_sold_out_today, sort_order, attributes_json
+    FROM catalog_items
+    WHERE tenant_id = ? AND delete_status = 0
+  `;
+  const params = [tenantId];
+  if (entityId) {
+    sql += " AND entity_id = ?";
+    params.push(Number(entityId));
+  }
+  const rows = db.prepare(sql).all(...params);
+  const byRoomId = new Map();
+  for (const r of rows) {
+    const attrs = safeJsonParse(r.attributes_json, {});
+    const rtId = Number(attrs?.room_type_id || 0);
+    if (rtId > 0) {
+      byRoomId.set(rtId, r);
+    }
+  }
+  return byRoomId;
+}
+
+/**
+ * Ensures every active hospitality room_type has a corresponding synced catalog_items row
+ * so #catalog 86-toggles, categories, and foreign keys stay in sync.
+ */
+function ensureRoomCatalogSync(tenantId, roomRow, entityId = null) {
+  try {
+    let targetEntityId = entityId;
+    if (!targetEntityId) {
+      const entity = db.prepare(`
+        SELECT id FROM business_entities
+        WHERE tenant_id = ? AND UPPER(COALESCE(domain, '')) = 'HOSPITALITY'
+        ORDER BY CASE WHEN JSON_EXTRACT(settings_json, '$.property_id') = ? THEN 0 ELSE 1 END, id ASC
+        LIMIT 1
+      `).get(tenantId, Number(roomRow.property_id || 1));
+      targetEntityId = entity?.id || null;
+    }
+    if (!targetEntityId) return null;
+
+    const existing = db.prepare(`
+      SELECT id FROM catalog_items
+      WHERE tenant_id = ? AND delete_status = 0
+        AND (JSON_EXTRACT(attributes_json, '$.room_type_id') = ? OR title = ?)
+      ORDER BY CASE WHEN JSON_EXTRACT(attributes_json, '$.room_type_id') = ? THEN 0 ELSE 1 END, id ASC
+      LIMIT 1
+    `).get(tenantId, Number(roomRow.id), roomRow.name, Number(roomRow.id));
+
+    const gstPct = resolveRoomTaxRate(tenantId, roomRow.property_id, roomRow.base_rate);
+    const mergedAttrs = JSON.stringify({
+      room_type_id: Number(roomRow.id),
+      property_id: Number(roomRow.property_id || 1)
+    });
+
+    if (existing) {
+      db.prepare(`
+        UPDATE catalog_items
+        SET title = ?, base_price = ?, description = COALESCE(NULLIF(?, ''), description),
+            image_url = ?, gst_percent = ?, tax_rate = ?,
+            max_adults = ?, max_children = ?, bed_type = COALESCE(?, bed_type),
+            inventory_mode = 'DATE_RANGE', is_active = 1, active_status = 1, delete_status = 0,
+            attributes_json = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND tenant_id = ?
+      `).run(
+        roomRow.name,
+        Number(roomRow.base_rate || 0),
+        roomRow.description || "",
+        roomRow.primary_image_url || null,
+        gstPct,
+        gstPct,
+        Number(roomRow.max_adults || 2),
+        Number(roomRow.max_children || 1),
+        roomRow.bed_type || null,
+        mergedAttrs,
+        existing.id,
+        tenantId
+      );
+      return existing.id;
+    }
+
+    const baseSlug = String(roomRow.name || `room-${roomRow.id}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "") || `room-${roomRow.id}`;
+
+    const res = db.prepare(`
+      INSERT INTO catalog_items (
+        tenant_id, entity_id, item_type, category_name, title, slug, sku,
+        description, image_url, base_price, gst_percent, tax_rate,
+        inventory_mode, max_adults, max_children, bed_type,
+        is_active, active_status, delete_status, attributes_json,
+        created_at, updated_at
+      ) VALUES (
+        ?, ?, 'ROOM', 'Rooms & Villas', ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        'DATE_RANGE', ?, ?, ?,
+        1, 1, 0, ?,
+        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      )
+    `).run(
+      tenantId,
+      targetEntityId,
+      roomRow.name,
+      `${baseSlug}-${roomRow.id}`,
+      roomRow.room_code || `RM-${roomRow.id}`,
+      roomRow.description || "",
+      roomRow.primary_image_url || null,
+      Number(roomRow.base_rate || 0),
+      gstPct,
+      gstPct,
+      Number(roomRow.max_adults || 2),
+      Number(roomRow.max_children || 1),
+      roomRow.bed_type || "Queen Bed",
+      mergedAttrs
+    );
+    return Number(res.lastInsertRowid);
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Canonical single source of truth for offerings across #inventory, #catalog, Survya Studio, and WhatsApp Flows.
+ * - For Hospitality tenants with active room_types, reads directly from Hospitality Inventory tables.
+ * - For all other tenants/entities, reads from catalog_items in the exact same normalized schema.
+ */
+function getUnifiedOfferings(tenantId = 1, options = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+  const propertyIdOpt = options.propertyId ? Number(options.propertyId) : null;
+  const entityIdOpt = options.entityId ? Number(options.entityId) : null;
+
+  const hospScope = isHospitalityInventoryActive(numericTenantId, {
+    propertyId: propertyIdOpt,
+    entityId: entityIdOpt
+  });
+
+  if (hospScope.active && hospScope.property) {
+    const prop = hospScope.property;
+    archiveStaleHospitalityDemoItems(numericTenantId);
+
+    const taxRules = db.prepare(`
+      SELECT percentage, min_slab_rate, max_slab_rate
+      FROM hospitality_tax_rules
+      WHERE property_id = ? AND tenant_id = ? AND is_active = 1
+      ORDER BY min_slab_rate ASC
+    `).all(prop.id, numericTenantId);
+
+    const ratePlans = db.prepare(`
+      SELECT id, name, code, meal_plan, description, is_refundable
+      FROM hospitality_rate_plans
+      WHERE property_id = ? AND tenant_id = ? AND is_active = 1
+      ORDER BY id ASC
+    `).all(prop.id, numericTenantId);
+
+    let sql = `
+      SELECT r.*, p.name as property_name, p.currency as property_currency
+      FROM room_types r
+      LEFT JOIN properties p ON p.id = r.property_id
+      WHERE r.tenant_id = ? AND r.property_id = ? AND r.active = 1 AND COALESCE(r.status, 'ACTIVE') != 'ARCHIVED'
+    `;
+    const params = [numericTenantId, prop.id];
+
+    const search = options.search || options.query;
+    if (search && String(search).trim()) {
+      const term = `%${String(search).trim()}%`;
+      sql += " AND (r.name LIKE ? OR r.description LIKE ? OR r.room_code LIKE ?)";
+      params.push(term, term, term);
+    }
+    if (options.minPrice !== undefined && options.minPrice !== null && options.minPrice !== "" && !isNaN(Number(options.minPrice))) {
+      sql += " AND r.base_rate >= ?";
+      params.push(Number(options.minPrice));
+    }
+    if (options.maxPrice !== undefined && options.maxPrice !== null && options.maxPrice !== "" && !isNaN(Number(options.maxPrice)) && Number(options.maxPrice) > 0) {
+      sql += " AND r.base_rate <= ?";
+      params.push(Number(options.maxPrice));
+    }
+    if (options.guests !== undefined && options.guests !== null && Number(options.guests) > 0) {
+      sql += " AND COALESCE(r.max_occupancy, r.max_adults, 2) >= ?";
+      params.push(Number(options.guests));
+    }
+
+    if (options.sort === "price_asc") {
+      sql += " ORDER BY r.base_rate ASC, r.id ASC";
+    } else if (options.sort === "price_desc") {
+      sql += " ORDER BY r.base_rate DESC, r.id ASC";
+    } else {
+      sql += " ORDER BY r.id ASC";
+    }
+
+    const rows = db.prepare(sql).all(...params);
+    const getImagesStmt = db.prepare(`
+      SELECT id, image_url, caption, alt_text, is_primary, display_order
+      FROM hospitality_room_images
+      WHERE room_type_id = ? AND tenant_id = ?
+      ORDER BY is_primary DESC, display_order ASC, id ASC
+    `);
+
+    const syncedMap = getSyncedCatalogItemMap(numericTenantId, entityIdOpt);
+    const checkIn = normalizeDateYmd(options.checkIn);
+    const checkOut = normalizeDateYmd(options.checkOut);
+    const hasDates = Boolean(checkIn && checkOut && checkOut > checkIn);
+    const todayStr = new Date().toISOString().split("T")[0];
+
+    let mapped = rows.map((r) => {
+      const rawImages = getImagesStmt.all(r.id, numericTenantId);
+      const images = [];
+
+      const primaryFromGallery = rawImages.find(img => Number(img.is_primary) === 1)?.image_url || rawImages[0]?.image_url || null;
+      const resolvedPrimaryImage = r.primary_image_url || primaryFromGallery || null;
+
+      if (resolvedPrimaryImage) {
+        images.push({
+          url: resolvedPrimaryImage,
+          caption: r.name,
+          alt: r.name,
+          isPrimary: true
+        });
+      }
+      for (const img of rawImages) {
+        if (img.image_url && !images.some(ex => ex.url === img.image_url)) {
+          images.push({
+            id: img.id,
+            url: img.image_url,
+            caption: img.caption || r.name,
+            alt: img.alt_text || r.name,
+            isPrimary: Number(img.is_primary) === 1
+          });
+        }
+      }
+
+      let syncedItem = syncedMap.get(Number(r.id));
+      if (!syncedItem && !options.readOnlySync) {
+        const syncedId = ensureRoomCatalogSync(numericTenantId, { ...r, primary_image_url: resolvedPrimaryImage }, entityIdOpt);
+        if (syncedId) {
+          syncedItem = { id: syncedId, entity_id: entityIdOpt, is_sold_out: 0, is_sold_out_today: 0 };
+        }
+      }
+
+      let availableUnits = 5;
+      let availabilityStatus = "AVAILABLE";
+      try {
+        if (hasDates) {
+          const availRes = hospitalityAvailabilityService.checkRoomAvailability(prop.id, r.id, checkIn, checkOut, 1, numericTenantId);
+          availableUnits = Number(availRes.available_rooms_count || 0);
+          availabilityStatus = availRes.status || (availableUnits > 0 ? "AVAILABLE" : "UNAVAILABLE");
+        } else {
+          const daily = hospitalityAvailabilityService.getDailyRoomAvailability(prop.id, r.id, todayStr, numericTenantId);
+          availableUnits = Number(daily.sellable ?? 5);
+          availabilityStatus = daily.status || "AVAILABLE";
+        }
+      } catch (_) {}
+
+      const isSoldOut = Boolean(syncedItem?.is_sold_out || syncedItem?.is_sold_out_today || availableUnits <= 0);
+      const gstPercent = resolveRoomTaxRate(numericTenantId, prop.id, r.base_rate, taxRules);
+      const basePrice = Number(r.base_rate || 0);
+      const amenities = safeJsonParse(r.amenities_json, []);
+
+      return {
+        id: Number(r.id),
+        room_type_id: Number(r.id),
+        catalog_item_id: syncedItem?.id ? Number(syncedItem.id) : null,
+        entity_id: entityIdOpt || syncedItem?.entity_id || null,
+        property_id: Number(prop.id),
+        property_name: prop.name,
+        title: r.name,
+        name: r.name,
+        slug: `${String(r.name || `room-${r.id}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}-${r.id}`,
+        sku: r.room_code || `RM-${r.id}`,
+        description: r.description || "",
+        short_description: r.description || `${r.bed_type || "Luxury Stay"} • ${r.view_type || "Resort View"}`,
+        item_type: "ROOM",
+        category_id: syncedItem?.category_id || "rooms",
+        categoryId: "rooms",
+        category_name: "Rooms & Villas",
+        categoryName: "Rooms & Villas",
+        image_url: resolvedPrimaryImage,
+        primary_image_url: resolvedPrimaryImage,
+        primaryImageUrl: resolvedPrimaryImage,
+        images,
+        base_price: basePrice,
+        basePrice,
+        price: basePrice,
+        gst_percent: gstPercent,
+        tax_rate: gstPercent,
+        taxRate: gstPercent,
+        currency: r.property_currency || prop.currency || "INR",
+        inventory_mode: "DATE_RANGE",
+        max_adults: Number(r.max_adults || 2),
+        maxAdults: Number(r.max_adults || 2),
+        max_children: Number(r.max_children || 1),
+        maxChildren: Number(r.max_children || 1),
+        max_occupancy: Number(r.max_occupancy || r.max_adults || 3),
+        bed_type: r.bed_type || "Queen Bed",
+        bedType: r.bed_type || "Queen Bed",
+        room_size: r.room_size || null,
+        roomSize: r.room_size || null,
+        size_unit: r.size_unit || "sq_ft",
+        sizeUnit: r.size_unit || "sq_ft",
+        view_type: r.view_type || null,
+        amenities,
+        rate_plans: ratePlans,
+        available_units: availableUnits,
+        availability_status: availabilityStatus,
+        is_sold_out_today: isSoldOut ? 1 : 0,
+        is_sold_out: isSoldOut ? 1 : 0,
+        isSoldOutToday: isSoldOut ? 1 : 0,
+        is_active: 1,
+        variants: [],
+        source: "HOSPITALITY_INVENTORY"
+      };
+    });
+
+    if (options.inStockOnly) {
+      mapped = mapped.filter(item => item.available_units > 0 && !item.is_sold_out);
+    }
+
+    const limit = options.limit ? Math.max(1, Math.min(200, Number(options.limit))) : mapped.length;
+    const offset = options.offset ? Math.max(0, Number(options.offset)) : 0;
+    const sliced = mapped.slice(offset, offset + (limit || mapped.length));
+
+    return {
+      source: "HOSPITALITY_INVENTORY",
+      propertyId: prop.id,
+      propertyName: prop.name,
+      offerings: sliced,
+      items: sliced,
+      count: sliced.length,
+      totalCount: mapped.length
+    };
+  }
+
+  // Non-hospitality (or Hospitality tenant before any room_types configured) -> catalog_items
+  let sql = `
+    SELECT i.*, c.name as cat_rel_name,
+           mc.name as master_category_name, mu.unit_symbol as master_unit_symbol,
+           mt.tax_rate as master_tax_rate, ml.name as master_location_name
+    FROM catalog_items i
+    LEFT JOIN catalog_categories c ON c.id = i.category_id
+    LEFT JOIN master_categories mc ON mc.id = i.master_category_id AND mc.delete_status = 0
+    LEFT JOIN master_units mu ON mu.id = i.master_unit_id AND mu.delete_status = 0
+    LEFT JOIN master_tax_slabs mt ON mt.id = i.master_tax_slab_id AND mt.delete_status = 0
+    LEFT JOIN master_locations ml ON ml.id = i.master_location_id AND ml.delete_status = 0
+    WHERE i.tenant_id = ? AND COALESCE(i.delete_status, 0) = 0 AND i.is_active = 1 AND COALESCE(i.active_status, 1) = 1
+  `;
+  const sqlParams = [numericTenantId];
+
+  if (entityIdOpt) {
+    sql += " AND i.entity_id = ?";
+    sqlParams.push(entityIdOpt);
+  }
+  if (options.categoryId) {
+    sql += " AND (i.category_id = ? OR i.master_category_id = ?)";
+    sqlParams.push(Number(options.categoryId), Number(options.categoryId));
+  }
+  if (options.category && String(options.category).trim()) {
+    const cat = String(options.category).trim();
+    sql += " AND (i.category_name = ? OR c.name = ? OR mc.name = ?)";
+    sqlParams.push(cat, cat, cat);
+  }
+  if (options.itemType) {
+    sql += " AND UPPER(i.item_type) = ?";
+    sqlParams.push(String(options.itemType).trim().toUpperCase());
+  }
+  if (options.inventoryMode) {
+    sql += " AND i.inventory_mode = ?";
+    sqlParams.push(options.inventoryMode);
+  }
+  const search = options.search || options.query;
+  if (search && String(search).trim()) {
+    const term = `%${String(search).trim()}%`;
+    sql += " AND (i.title LIKE ? OR i.sku LIKE ? OR i.description LIKE ? OR i.short_description LIKE ?)";
+    sqlParams.push(term, term, term, term);
+  }
+  if (options.minPrice !== undefined && options.minPrice !== null && options.minPrice !== "" && !isNaN(Number(options.minPrice))) {
+    sql += " AND i.base_price >= ?";
+    sqlParams.push(Number(options.minPrice));
+  }
+  if (options.maxPrice !== undefined && options.maxPrice !== null && options.maxPrice !== "" && !isNaN(Number(options.maxPrice)) && Number(options.maxPrice) > 0) {
+    sql += " AND i.base_price <= ?";
+    sqlParams.push(Number(options.maxPrice));
+  }
+  if (options.inStockOnly) {
+    sql += " AND (i.track_inventory = 0 OR (i.stock_qty - i.reserved_qty) > 0) AND COALESCE(i.is_sold_out, 0) = 0 AND COALESCE(i.is_sold_out_today, 0) = 0";
+  }
+
+  if (options.sort === "price_asc") {
+    sql += " ORDER BY i.base_price ASC, i.id ASC";
+  } else if (options.sort === "price_desc") {
+    sql += " ORDER BY i.base_price DESC, i.id ASC";
+  } else {
+    sql += " ORDER BY i.sort_order ASC, i.id ASC";
+  }
+
+  const limit = Math.max(1, Math.min(200, Number(options.limit) || 100));
+  const offset = Math.max(0, Number(options.offset) || 0);
+  sql += " LIMIT ? OFFSET ?";
+  sqlParams.push(limit, offset);
+
+  const rows = db.prepare(sql).all(...sqlParams);
+  const getMediaStmt = db.prepare(`
+    SELECT media_url, caption, alt_text, is_primary, sort_order
+    FROM catalog_item_media
+    WHERE tenant_id = ? AND catalog_item_id = ? AND delete_status = 0
+    ORDER BY is_primary DESC, sort_order ASC, id ASC
+  `);
+  const getVarStmt = db.prepare("SELECT * FROM catalog_item_variants WHERE item_id = ? AND is_active = 1");
+
+  const mapped = rows.map((item) => {
+    const rawMedia = getMediaStmt.all(numericTenantId, item.id);
+    const images = [];
+    if (item.image_url) {
+      images.push({ url: item.image_url, caption: item.title, alt: item.title, isPrimary: true });
+    }
+    for (const m of rawMedia) {
+      if (m.media_url && !images.some(ex => ex.url === m.media_url)) {
+        images.push({ url: m.media_url, caption: m.caption || item.title, alt: m.alt_text || item.title, isPrimary: m.is_primary === 1 });
+      }
+    }
+    const taxRate = item.master_tax_rate !== null && item.master_tax_rate !== undefined
+      ? Number(item.master_tax_rate)
+      : Number(item.gst_percent || item.tax_rate || 0);
+    const availableUnits = item.track_inventory
+      ? Math.max(0, Number(item.stock_qty || 0) - Number(item.reserved_qty || 0))
+      : Number(item.stock_quantity || 20);
+
+    return {
+      ...item,
+      id: Number(item.id),
+      catalog_item_id: Number(item.id),
+      name: item.title,
+      price: Number(item.base_price || 0),
+      basePrice: Number(item.base_price || 0),
+      gst_percent: taxRate,
+      tax_rate: taxRate,
+      taxRate,
+      category_name: item.cat_rel_name || item.master_category_name || item.category_name || "General",
+      categoryName: item.cat_rel_name || item.master_category_name || item.category_name || "General",
+      categoryId: item.category_id || item.master_category_id || "all",
+      image_url: images[0]?.url || item.image_url || null,
+      primary_image_url: images[0]?.url || item.image_url || null,
+      primaryImageUrl: images[0]?.url || item.image_url || null,
+      images,
+      available_units: availableUnits,
+      isSoldOutToday: Number(item.is_sold_out_today || item.is_sold_out || 0),
+      variants: getVarStmt.all(item.id).length ? getVarStmt.all(item.id) : safeJsonParse(item.variants_json, []),
+      source: "CATALOG_ITEMS"
+    };
+  });
+
+  return {
+    source: "CATALOG_ITEMS",
+    propertyId: null,
+    offerings: mapped,
+    items: mapped,
+    count: mapped.length,
+    totalCount: mapped.length
+  };
+}
+
+/**
+ * Resolves a single unified offering by ID (matching room_types.id, catalog_items.id, or linked attributes_json.room_type_id).
+ */
+function getUnifiedOfferingById(tenantId = 1, idOrRef, options = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+  const numId = Number(idOrRef);
+  if (!numId) return null;
+
+  const res = getUnifiedOfferings(numericTenantId, options);
+  const exact = res.offerings.find(o => Number(o.id) === numId || Number(o.catalog_item_id) === numId || Number(o.room_type_id) === numId);
+  if (exact) return exact;
+
+  // Fallback direct lookup in catalog_items (e.g., if entityId wasn't scoped to Hospitality)
+  const item = db.prepare(`
+    SELECT i.*, c.name as category_name
+    FROM catalog_items i
+    LEFT JOIN catalog_categories c ON c.id = i.category_id
+    WHERE i.id = ? AND i.tenant_id = ? AND COALESCE(i.delete_status, 0) = 0
+    LIMIT 1
+  `).get(numId, numericTenantId);
+
+  return item || null;
+}
+
+/**
+ * Canonical quotation calculator across Hospitality Inventory and Universal Catalog Items.
+ */
+function calculateUnifiedQuote(tenantId = 1, payload = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+  const firstRawItem = Array.isArray(payload.items) && payload.items.length > 0 ? payload.items[0] : null;
+  const targetId = Number(
+    payload.roomTypeId ||
+    payload.room_type_id ||
+    payload.offeringId ||
+    payload.itemId ||
+    firstRawItem?.roomTypeId ||
+    firstRawItem?.itemId ||
+    0
+  );
+  const qty = Math.max(1, Number(payload.rooms || payload.quantity || firstRawItem?.quantity || 1));
+
+  // Check if target resolves to a Hospitality room_type
+  let room = null;
+  if (targetId > 0) {
+    room = db.prepare(`
+      SELECT * FROM room_types
+      WHERE id = ? AND tenant_id = ? AND active = 1
+      LIMIT 1
+    `).get(targetId, numericTenantId);
+
+    if (!room) {
+      const catRow = db.prepare(`
+        SELECT attributes_json FROM catalog_items
+        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(targetId, numericTenantId);
+      const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
+      if (linkedRtId > 0) {
+        room = db.prepare(`
+          SELECT * FROM room_types
+          WHERE id = ? AND tenant_id = ? AND active = 1
+          LIMIT 1
+        `).get(linkedRtId, numericTenantId);
+      }
+    }
+  }
+
+  if (room) {
+    const propertyId = Number(payload.propertyId || room.property_id || 1);
+    const { checkIn, checkOut } = resolveDefaultStayDates(
+      payload.checkIn || payload.check_in || payload.checkInDate,
+      payload.checkOut || payload.check_out || payload.checkOutDate,
+      payload.nights || 1
+    );
+    const adults = Math.max(1, Number(payload.adults || payload.guests || 2));
+    const children = Math.max(0, Number(payload.children || 0));
+
+    let ratePlanId = payload.ratePlanId || payload.rate_plan_id || null;
+    if (!ratePlanId && payload.mealPlan) {
+      const rp = db.prepare(`
+        SELECT id FROM hospitality_rate_plans
+        WHERE property_id = ? AND tenant_id = ? AND UPPER(meal_plan) = ? AND is_active = 1
+        LIMIT 1
+      `).get(propertyId, numericTenantId, String(payload.mealPlan).trim().toUpperCase());
+      if (rp?.id) ratePlanId = rp.id;
+    }
+
+    const hQuote = hospitalityPricingService.calculateQuote({
+      propertyId,
+      roomTypeId: room.id,
+      ratePlanId,
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      adults,
+      children,
+      rooms: qty,
+      tenantId: numericTenantId
+    });
+
+    const summary = hQuote.pricing_summary || {};
+    const subtotalBeforeTax = Number(summary.subtotal_before_tax || 0);
+    const taxPercent = Number(summary.taxes?.tax_percent || resolveRoomTaxRate(numericTenantId, propertyId, room.base_rate));
+    const totalGst = Number(summary.taxes?.total_tax || 0);
+    const grandTotal = Number(summary.estimated_grand_total || (subtotalBeforeTax + totalGst));
+    const nights = Number(hQuote.stay?.nights || 1);
+
+    // Process optional catalog addOns if any were supplied
+    let addonsSubtotal = 0;
+    let addonsGstTotal = 0;
+    const processedAddons = [];
+    const rawAddons = Array.isArray(payload.addOns) ? payload.addOns : [];
+    if (rawAddons.length > 0) {
+      const addonCalc = universalPricingService.calculateCartQuote(numericTenantId, {
+        items: [],
+        addOns: rawAddons,
+        checkIn,
+        checkOut,
+        promoCode: null
+      });
+      addonsSubtotal = Number(addonCalc.addonsSubtotal || 0);
+      addonsGstTotal = Number(addonCalc.addonsGstTotal || 0);
+      if (Array.isArray(addonCalc.addOns)) processedAddons.push(...addonCalc.addOns);
+    }
+
+    const combinedSubtotal = Math.round((subtotalBeforeTax + addonsSubtotal) * 100) / 100;
+    const combinedGst = Math.round((totalGst + addonsGstTotal) * 100) / 100;
+    const combinedGrand = Math.round((combinedSubtotal + combinedGst) * 100) / 100;
+    const lineItem = {
+      id: Number(room.id),
+      roomTypeId: Number(room.id),
+      title: room.name,
+      unitPrice: Number(room.base_rate || 0),
+      quantity: qty,
+      nights,
+      taxRate: taxPercent,
+      gstPercent: taxPercent,
+      taxAmount: totalGst,
+      gstAmount: totalGst,
+      lineSubtotal: subtotalBeforeTax,
+      lineTotal: Math.round((subtotalBeforeTax + totalGst) * 100) / 100
+    };
+
+    const receiptQuote = {
+      items: [lineItem],
+      addOns: processedAddons,
+      promoCode: null,
+      promoDiscount: 0,
+      netSubtotal: combinedSubtotal,
+      totalGst: combinedGst,
+      grandTotal: combinedGrand,
+      currency: summary.currency || "INR"
+    };
+
+    return {
+      source: "HOSPITALITY_PRICING",
+      propertyId,
+      roomTypeId: Number(room.id),
+      checkIn,
+      checkOut,
+      nights,
+      items: [lineItem],
+      addOns: processedAddons,
+      itemsSubtotal: subtotalBeforeTax,
+      addonsSubtotal,
+      netSubtotal: combinedSubtotal,
+      taxPercent,
+      gstPercent: taxPercent,
+      totalGst: combinedGst,
+      grandTotal: combinedGrand,
+      currency: receiptQuote.currency,
+      availability: hQuote.availability || null,
+      dailyBreakdown: hQuote.daily_breakdown || [],
+      receiptText: universalPricingService.formatWhatsAppReceipt(receiptQuote)
+    };
+  }
+
+  // Fallback to Universal Pricing Service for catalog_items
+  const cartQuote = universalPricingService.calculateCartQuote(numericTenantId, payload);
+  return {
+    source: "UNIVERSAL_PRICING",
+    ...cartQuote
+  };
+}
+
+/**
+ * Atomic inventory reservation across both WhatsApp and Survya Studio using getAsyncPool() + MySQL transaction.
+ * Locks row inventory with FOR UPDATE to prevent double-booking across concurrent requests.
+ */
+async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+  const targetRoomIdRaw = bookingPayload.roomTypeId || bookingPayload.room_type_id || null;
+  const targetItemIdRaw = bookingPayload.itemId || bookingPayload.catalogItemId || bookingPayload.offeringId || null;
+  const quantity = Math.max(1, Number(bookingPayload.quantity || bookingPayload.rooms || 1));
+
+  // Resolve whether this target belongs to a hospitality room_type
+  let resolvedRoom = null;
+  if (targetRoomIdRaw) {
+    resolvedRoom = db.prepare(`
+      SELECT * FROM room_types
+      WHERE id = ? AND tenant_id = ? AND active = 1
+      LIMIT 1
+    `).get(Number(targetRoomIdRaw), numericTenantId);
+  } else if (targetItemIdRaw) {
+    resolvedRoom = db.prepare(`
+      SELECT * FROM room_types
+      WHERE id = ? AND tenant_id = ? AND active = 1
+      LIMIT 1
+    `).get(Number(targetItemIdRaw), numericTenantId);
+
+    if (!resolvedRoom) {
+      const catRow = db.prepare(`
+        SELECT attributes_json FROM catalog_items
+        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(Number(targetItemIdRaw), numericTenantId);
+      const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
+      if (linkedRtId > 0) {
+        resolvedRoom = db.prepare(`
+          SELECT * FROM room_types
+          WHERE id = ? AND tenant_id = ? AND active = 1
+          LIMIT 1
+        `).get(linkedRtId, numericTenantId);
+      }
+    }
+  }
+
+  const pool = getAsyncPool();
+  const maxAttempts = 4;
+  let attempt = 0;
+
+  while (attempt < maxAttempts) {
+    attempt++;
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      if (resolvedRoom) {
+        const propId = Number(bookingPayload.propertyId || resolvedRoom.property_id || 1);
+        const { checkIn, checkOut } = resolveDefaultStayDates(
+          bookingPayload.checkIn || bookingPayload.checkInDate || bookingPayload.check_in,
+          bookingPayload.checkOut || bookingPayload.checkOutDate || bookingPayload.check_out,
+          bookingPayload.nights || 1
+        );
+        const nights = hospitalityAvailabilityService.getDatesInRange(checkIn, checkOut, false);
+
+        const [roomRows] = await conn.query(
+          `SELECT id, name, base_rate, status FROM room_types WHERE id = ? AND property_id = ? AND tenant_id = ? FOR UPDATE`,
+          [resolvedRoom.id, propId, numericTenantId]
+        );
+        const lockedRoom = roomRows?.[0];
+        if (!lockedRoom || lockedRoom.status === "ARCHIVED") {
+          const err = new Error("Selected room category is unavailable.");
+          err.statusCode = 404;
+          err.code = "ROOM_NOT_FOUND";
+          throw err;
+        }
+
+        const [physRows] = await conn.query(
+          `SELECT
+             COUNT(*) as total_phys,
+             SUM(CASE WHEN operational_status IN ('MAINTENANCE', 'OUT_OF_SERVICE') THEN 1 ELSE 0 END) as oos_phys
+           FROM hospitality_physical_rooms
+           WHERE property_id = ? AND room_type_id = ? AND tenant_id = ? FOR UPDATE`,
+          [propId, lockedRoom.id, numericTenantId]
+        );
+        const physicalTotal = Number(physRows?.[0]?.total_phys || 0);
+        const physicalOos = Number(physRows?.[0]?.oos_phys || 0);
+        const defaultTotal = physicalTotal > 0 ? physicalTotal : 5;
+
+        for (const dateStr of nights) {
+          const [dailyRows] = await conn.query(
+            `SELECT * FROM room_inventory_daily
+             WHERE room_type_id = ? AND inventory_date = ? AND tenant_id = ?
+             LIMIT 1 FOR UPDATE`,
+            [lockedRoom.id, dateStr, numericTenantId]
+          );
+          const daily = dailyRows?.[0] || null;
+
+          const [blockRows] = await conn.query(
+            `SELECT COALESCE(SUM(blocked_qty), 0) as total_blocked
+             FROM hospitality_inventory_blocks
+             WHERE property_id = ? AND room_type_id = ? AND tenant_id = ?
+               AND status = 'ACTIVE' AND start_date <= ? AND end_date >= ? FOR UPDATE`,
+            [propId, lockedRoom.id, numericTenantId, dateStr, dateStr]
+          );
+          const extraBlocked = Number(blockRows?.[0]?.total_blocked || 0);
+
+          const [bookedRows] = await conn.query(
+            `SELECT COALESCE(SUM(rooms_requested), 0) as booked_count
+             FROM booking_enquiries
+             WHERE tenant_id = ? AND property_id = ? AND room_type_id = ?
+               AND check_in <= ? AND check_out > ?
+               AND status IN ('CONFIRMED', 'WON')
+               AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
+            [numericTenantId, propId, lockedRoom.id, dateStr, dateStr]
+          );
+          const confirmedBookings = Number(bookedRows?.[0]?.booked_count || 0);
+
+          const totalRooms = daily && daily.total_rooms != null ? Number(daily.total_rooms) : defaultTotal;
+          const baseBlocked = daily ? Number(daily.blocked_qty || 0) : 0;
+          const oosQty = (daily ? Number(daily.out_of_service_qty || 0) : 0) + physicalOos;
+          const isClosed = daily && Number(daily.is_closed || 0) === 1;
+          const dailyAllocated = daily ? Number(daily.allocated_qty || 0) : 0;
+          const effectiveAllocated = Math.max(dailyAllocated, confirmedBookings);
+
+          const sellable = isClosed
+            ? 0
+            : Math.max(0, totalRooms - baseBlocked - extraBlocked - oosQty - effectiveAllocated);
+
+          if (sellable < quantity) {
+            const err = new Error(
+              `Overbooking prevented: ${lockedRoom.name} has ${sellable} unit(s) available on ${dateStr} (requested ${quantity}).`
+            );
+            err.statusCode = 409;
+            err.code = "OVERBOOKING_PREVENTED";
+            throw err;
+          }
+
+          const nextAllocated = effectiveAllocated + quantity;
+          const nextAvailable = Math.max(0, totalRooms - baseBlocked - extraBlocked - oosQty - nextAllocated);
+
+          if (daily) {
+            await conn.query(
+              `UPDATE room_inventory_daily
+               SET allocated_qty = ?, available_qty = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`,
+              [nextAllocated, nextAvailable, bookingPayload.userId || "unified_catalog", daily.id]
+            );
+          } else {
+            await conn.query(
+              `INSERT INTO room_inventory_daily (
+                 tenant_id, room_type_id, inventory_date, total_rooms, blocked_qty,
+                 out_of_service_qty, allocated_qty, available_qty, base_rate, is_closed, updated_by, updated_at
+               ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)`,
+              [
+                numericTenantId,
+                lockedRoom.id,
+                dateStr,
+                totalRooms,
+                physicalOos,
+                nextAllocated,
+                nextAvailable,
+                Number(lockedRoom.base_rate || 0),
+                bookingPayload.userId || "unified_catalog"
+              ]
+            );
+          }
+        }
+
+        await conn.commit();
+        return {
+          success: true,
+          source: "HOSPITALITY_INVENTORY",
+          propertyId: propId,
+          roomTypeId: Number(lockedRoom.id),
+          roomName: lockedRoom.name,
+          checkIn,
+          checkOut,
+          quantity,
+          nightsCount: nights.length
+        };
+      }
+
+      // Non-hospitality catalog_items reservation
+      if (targetItemIdRaw) {
+        const [itemRows] = await conn.query(
+          `SELECT id, title, track_inventory, stock_qty, reserved_qty, is_sold_out
+           FROM catalog_items
+           WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
+          [Number(targetItemIdRaw), numericTenantId]
+        );
+        const item = itemRows?.[0];
+        if (!item) {
+          const err = new Error("Catalog item not found.");
+          err.statusCode = 404;
+          throw err;
+        }
+        if (Number(item.is_sold_out) === 1) {
+          const err = new Error(`'${item.title}' is currently marked sold out.`);
+          err.statusCode = 409;
+          err.code = "OUT_OF_STOCK";
+          throw err;
+        }
+        if (Number(item.track_inventory) === 1) {
+          const avail = Math.max(0, Number(item.stock_qty || 0) - Number(item.reserved_qty || 0));
+          if (avail < quantity) {
+            const err = new Error(`Insufficient stock for '${item.title}' (available: ${avail}, requested: ${quantity}).`);
+            err.statusCode = 409;
+            err.code = "OUT_OF_STOCK";
+            throw err;
+          }
+          await conn.query(
+            `UPDATE catalog_items SET reserved_qty = reserved_qty + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+            [quantity, item.id]
+          );
+        }
+        await conn.commit();
+        return {
+          success: true,
+          source: "CATALOG_ITEMS",
+          itemId: Number(item.id),
+          title: item.title,
+          quantity
+        };
+      }
+
+      await conn.commit();
+      return { success: true, skipped: true, reason: "no_target_item_specified" };
+    } catch (err) {
+      try {
+        await conn.rollback();
+      } catch (_) {}
+      const msg = String(err?.message || "");
+      const isDeadlock = err?.code === "ER_LOCK_DEADLOCK" || err?.errno === 1213 || msg.includes("Deadlock found");
+      if (isDeadlock && attempt < maxAttempts) {
+        await new Promise(resolve => setTimeout(resolve, 40 * attempt));
+        continue;
+      }
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+}
+
+module.exports = {
+  DEMO_HOSPITALITY_TITLES,
+  DEMO_HOSPITALITY_SLUGS,
+  isHospitalityInventoryActive,
+  resolveHospitalityProperty,
+  archiveStaleHospitalityDemoItems,
+  getUnifiedOfferings,
+  getUnifiedOfferingById,
+  calculateUnifiedQuote,
+  reserveUnifiedInventory
+};

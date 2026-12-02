@@ -67,7 +67,7 @@ async function handleNavigate(req, res) {
       expectedLockVersion
     } = req.body || {};
 
-    const data = inappRuntimeService.navigateSession(slug, {
+    const data = await inappRuntimeService.navigateSession(slug, {
       sessionToken,
       fromScreenKey,
       action,
@@ -108,7 +108,7 @@ async function redeemContinuation(req, res) {
   try {
     const { slug } = req.params;
     const { ct, token, continuationToken } = req.body || {};
-    const rawToken = ct || token || continuationToken || req.query?.ct;
+    const rawToken = ct || token || continuationToken || req.query?.token || req.query?.ct;
     const data = inappRuntimeService.redeemContinuation(slug, rawToken);
     return res.status(200).json({ success: true, data });
   } catch (err) {
