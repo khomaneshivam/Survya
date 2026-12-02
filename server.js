@@ -632,10 +632,14 @@ if (require.main === module) {
   server = app.listen(PORT, HOST, () => {
     // Start background campaign scheduler
     schedulerService.initScheduler();
-    // Dedicated worker: only durable webhook ingestion, never unrelated jobs.
-    webhookWorker.start();
-    defaultWorker.start();
-    maintenanceWorker.start();
+    // Dedicated workers inside server.js only run when not offloaded to sarvya-worker PM2 process
+    if (process.env.ENABLE_EMBEDDED_WORKERS !== "false") {
+      webhookWorker.start();
+      defaultWorker.start();
+      maintenanceWorker.start();
+    } else {
+      console.log("[Server] Embedded job workers disabled (offloaded to sarvya-worker process).");
+    }
 
     // Log active Meta Webhook App Secret source on startup so stale DB overrides never silently cause HMAC failures
     let secretSourceLabel = "Not Configured";
@@ -700,9 +704,11 @@ if (require.main === module) {
       } catch (e) {}
 
       server.close(async (err) => {
-        try { await webhookWorker.stop(); } catch (e) { console.warn("[Server] Webhook worker shutdown warning:", e.message); }
-        try { await defaultWorker.stop(); } catch (e) { console.warn("[Server] Default worker shutdown warning:", e.message); }
-        try { await maintenanceWorker.stop(); } catch (e) { console.warn("[Server] Maintenance worker shutdown warning:", e.message); }
+        if (process.env.ENABLE_EMBEDDED_WORKERS !== "false") {
+          try { await webhookWorker.stop(); } catch (e) { console.warn("[Server] Webhook worker shutdown warning:", e.message); }
+          try { await defaultWorker.stop(); } catch (e) { console.warn("[Server] Default worker shutdown warning:", e.message); }
+          try { await maintenanceWorker.stop(); } catch (e) { console.warn("[Server] Maintenance worker shutdown warning:", e.message); }
+        }
         if (err) {
           console.warn("[Server] Error closing HTTP server:", err.message);
         } else {

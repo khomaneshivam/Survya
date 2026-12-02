@@ -19,6 +19,7 @@ class JobWorkerEngine extends EventEmitter {
     this.isRunning = false;
     this._loopTimeout = null;
     this._inFlightPromise = null;
+    this._lastStaleSweepAt = 0;
     this.handlers = new Map();
 
     // Register built-in job handlers
@@ -614,85 +615,161 @@ class JobWorkerEngine extends EventEmitter {
   }
 
   /**
+   * Returns true if the error is a transient MySQL InnoDB lock deadlock / lock-wait timeout.
+   */
+  _isDeadlockError(err) {
+    if (!err) return false;
+    const msg = String(err.message || "");
+    return (
+      err.errno === 1213 ||
+      err.errno === 1205 ||
+      err.code === "ER_LOCK_DEADLOCK" ||
+      err.code === "ER_LOCK_WAIT_TIMEOUT" ||
+      /Deadlock found when trying to get lock|Lock wait timeout exceeded/i.test(msg)
+    );
+  }
+
+  /**
+   * Retries transient InnoDB deadlock / lock-wait errors with jittered backoff.
+   */
+  async _withDeadlockRetry(fn, maxRetries = 4) {
+    let attempt = 0;
+    while (true) {
+      try {
+        return await fn();
+      } catch (err) {
+        attempt += 1;
+        if (!this._isDeadlockError(err) || attempt > maxRetries) {
+          throw err;
+        }
+        const delayMs = 25 + Math.floor(Math.random() * 60 * attempt);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
+
+  /**
+   * Recovers timed-out PROCESSING jobs safely using SKIP LOCKED under leader lock.
+   * Throttled to run at most once every 30s to avoid secondary-index lock contention.
+   */
+  async _recoverStaleLocks(conn) {
+    const now = Date.now();
+    if (now - this._lastStaleSweepAt < 30000) return 0;
+    this._lastStaleSweepAt = now;
+
+    return this._withDeadlockRetry(async () => {
+      await conn.beginTransaction();
+      try {
+        const [staleRows] = await conn.query(`
+          SELECT id
+          FROM system_job_queue
+          WHERE status = 'PROCESSING'
+            AND locked_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
+          ORDER BY id ASC
+          LIMIT 25
+          FOR UPDATE SKIP LOCKED
+        `, [this.staleLockMinutes]);
+
+        if (!staleRows || staleRows.length === 0) {
+          await conn.commit();
+          return 0;
+        }
+
+        const ids = staleRows.map((r) => r.id);
+        const placeholders = ids.map(() => "?").join(", ");
+        await conn.query(`
+          UPDATE system_job_queue
+          SET status = CASE WHEN attempts >= max_attempts THEN 'DEAD_LETTER' ELSE 'PENDING' END,
+              locked_by = NULL,
+              locked_at = NULL,
+              last_error = CONCAT(COALESCE(last_error, ''), ' [STALE_LOCK_RESET: Worker timed out]')
+          WHERE id IN (${placeholders})
+        `, ids);
+
+        await conn.commit();
+        return ids.length;
+      } catch (err) {
+        try { await conn.rollback(); } catch (_) {}
+        throw err;
+      }
+    });
+  }
+
+  /**
    * Atomically claims and processes a single job using SELECT ... FOR UPDATE SKIP LOCKED
    * Returns true if a job was found and processed, false if queue was empty
    */
   async claimAndProcessNextJob(targetQueue = this.queueName) {
     const pool = getAsyncPool();
     const conn = await pool.getConnection();
+    let job = null;
 
     try {
-      // 1. Check and enqueue recurring schedules (skip on dedicated webhook worker to prevent 1s lock churn)
+      // 1. Check and enqueue recurring schedules (skip on dedicated webhook worker to prevent lock churn)
       if (this.queueName !== "webhook") {
         await this._syncRecurringSchedules(conn);
       }
 
-      // 2. Recover stale locks while respecting max_attempts so exhausted jobs move to DEAD_LETTER
-      await conn.query(`
-        UPDATE system_job_queue
-        SET status = CASE WHEN attempts >= max_attempts THEN 'DEAD_LETTER' ELSE 'PENDING' END,
-            locked_by = NULL,
-            locked_at = NULL,
-            last_error = CONCAT(COALESCE(last_error, ''), ' [STALE_LOCK_RESET: Worker timed out]')
-        WHERE status = 'PROCESSING'
-          AND locked_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? MINUTE)
-      `, [this.staleLockMinutes]);
+      // 2. Atomically claim next pending job with FOR UPDATE SKIP LOCKED and deadlock retry
+      job = await this._withDeadlockRetry(async () => {
+        await conn.beginTransaction();
+        try {
+          let claimSql = `
+            SELECT *
+            FROM system_job_queue
+            WHERE status = 'PENDING'
+              AND run_at <= UTC_TIMESTAMP()
+          `;
+          const claimParams = [];
 
-      // 3. Atomically claim next pending job with FOR UPDATE SKIP LOCKED
-      await conn.beginTransaction();
+          if (targetQueue && targetQueue !== "ALL") {
+            claimSql += " AND queue_name = ?";
+            claimParams.push(targetQueue);
+          }
 
-      let claimSql = `
-        SELECT *
-        FROM system_job_queue
-        WHERE status = 'PENDING'
-          AND run_at <= UTC_TIMESTAMP()
-      `;
-      const claimParams = [];
+          claimSql += " ORDER BY priority ASC, run_at ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED";
 
-      if (targetQueue && targetQueue !== "ALL") {
-        claimSql += " AND queue_name = ?";
-        claimParams.push(targetQueue);
-      }
+          const [rows] = await conn.query(claimSql, claimParams);
 
-      claimSql += " ORDER BY priority ASC, run_at ASC, id ASC LIMIT 1 FOR UPDATE SKIP LOCKED";
+          if (!rows || rows.length === 0) {
+            await conn.commit();
+            return null;
+          }
 
-      const [rows] = await conn.query(claimSql, claimParams);
+          const candidate = rows[0];
 
-      if (!rows || rows.length === 0) {
-        await conn.commit();
-        conn.release();
-        return false;
-      }
+          // Lock the job to this worker instance
+          await conn.query(`
+            UPDATE system_job_queue
+            SET status = 'PROCESSING',
+                locked_by = ?,
+                locked_at = UTC_TIMESTAMP(),
+                attempts = attempts + 1,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+          `, [this.workerId, candidate.id]);
 
-      const job = rows[0];
-
-      // Lock the job to this worker instance
-      await conn.query(`
-        UPDATE system_job_queue
-        SET status = 'PROCESSING',
-            locked_by = ?,
-            locked_at = UTC_TIMESTAMP(),
-            attempts = attempts + 1,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = ?
-      `, [this.workerId, job.id]);
-
-      await conn.commit();
+          await conn.commit();
+          return candidate;
+        } catch (err) {
+          try { await conn.rollback(); } catch (_) {}
+          throw err;
+        }
+      });
+    } finally {
       conn.release();
-
-      // 4. Process the claimed job outside the lock transaction
-      this._inFlightPromise = this._executeJob(job);
-      await this._inFlightPromise;
-      this._inFlightPromise = null;
-
-      return true;
-    } catch (claimErr) {
-      try {
-        await conn.rollback();
-      } catch (_) {}
-      conn.release();
-      throw claimErr;
     }
+
+    if (!job) {
+      return false;
+    }
+
+    // 3. Process the claimed job outside the lock transaction & connection
+    this._inFlightPromise = this._executeJob(job);
+    await this._inFlightPromise;
+    this._inFlightPromise = null;
+
+    return true;
   }
 
   async _executeJob(job) {
@@ -719,18 +796,18 @@ class JobWorkerEngine extends EventEmitter {
         throw new Error(`No registered handler for job type: ${job.job_type}`);
       }
 
-      const result = await handler(payload, job);
+      const result = await this._withDeadlockRetry(() => handler(payload, job), 2);
       const durationMs = Date.now() - startTime;
 
-      // Mark Job as DONE
-      await pool.query(`
+      // Mark Job as DONE (retrying transient InnoDB deadlocks on completion)
+      await this._withDeadlockRetry(() => pool.query(`
         UPDATE system_job_queue
         SET status = 'DONE',
             completed_at = UTC_TIMESTAMP(),
             locked_by = NULL,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
-      `, [job.id]);
+      `, [job.id]));
 
       this.emit("job:completed", {
         jobId: job.id,
@@ -747,14 +824,14 @@ class JobWorkerEngine extends EventEmitter {
 
       if (isDeadLetter) {
         // Move to DEAD_LETTER
-        await pool.query(`
+        await this._withDeadlockRetry(() => pool.query(`
           UPDATE system_job_queue
           SET status = 'DEAD_LETTER',
               last_error = ?,
               locked_by = NULL,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
-        `, [execErr.message, job.id]);
+        `, [execErr.message, job.id]));
 
         this.emit("job:dead_letter", {
           jobId: job.id,
@@ -767,7 +844,7 @@ class JobWorkerEngine extends EventEmitter {
       } else {
         // Retry with exponential backoff: 10s, 20s, 40s, 80s, etc. (capped at 1 hour)
         const backoffSeconds = this._calculateBackoffSeconds(currentAttempts);
-        await pool.query(`
+        await this._withDeadlockRetry(() => pool.query(`
           UPDATE system_job_queue
           SET status = 'PENDING',
               run_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND),
@@ -775,7 +852,7 @@ class JobWorkerEngine extends EventEmitter {
               locked_by = NULL,
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
-        `, [backoffSeconds, execErr.message, job.id]);
+        `, [backoffSeconds, execErr.message, job.id]));
 
         this.emit("job:failed", {
           jobId: job.id,
@@ -798,19 +875,19 @@ class JobWorkerEngine extends EventEmitter {
       const { db } = require("../../config/database");
 
       if (jType === "CALLBACK_SLA_CHECK") {
-        const hasWork = db.prepare("SELECT 1 FROM inapp_call_requests WHERE status = 'REQUESTED' LIMIT 1").get();
+        const hasWork = db.prepare("SELECT 1 FROM inapp_call_requests WHERE status IN ('QUEUED', 'REQUESTED') LIMIT 1").get();
         return Boolean(hasWork);
       }
       if (jType === "RELEASE_EXPIRED_HOLDS") {
-        const hasWork = db.prepare("SELECT 1 FROM booking_holds WHERE status = 'ACTIVE' AND expires_at <= CURRENT_TIMESTAMP LIMIT 1").get();
+        const hasWork = db.prepare("SELECT 1 FROM catalog_inventory_holds WHERE status = 'HELD' AND expires_at <= UTC_TIMESTAMP() LIMIT 1").get();
         return Boolean(hasWork);
       }
       if (jType === "ROLLUP_FLOW_DROPOFFS") {
-        const hasWork = db.prepare("SELECT 1 FROM conversation_flow_sessions WHERE status = 'DROPPED_OFF' AND dropoff_logged_at IS NULL LIMIT 1").get();
+        const hasWork = db.prepare("SELECT 1 FROM conversation_flow_sessions WHERE session_status = 'EXPIRED' AND current_node_id IS NOT NULL AND updated_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) LIMIT 1").get();
         return Boolean(hasWork);
       }
       if (jType === "BROADCAST_DISPATCH") {
-        const hasWork = db.prepare("SELECT 1 FROM whatsapp_campaigns WHERE status IN ('QUEUED', 'SENDING') LIMIT 1").get();
+        const hasWork = db.prepare("SELECT 1 FROM campaigns WHERE status IN ('SCHEDULED', 'QUEUED') AND COALESCE(delete_status, 0) = 0 LIMIT 1").get();
         return Boolean(hasWork);
       }
       if (jType === "ABANDONED_INAPP_NUDGE") {
@@ -843,6 +920,9 @@ class JobWorkerEngine extends EventEmitter {
       }
 
       if (!hasLock) return;
+
+      // Run stale-lock recovery only on the single elected leader (throttled to 30s)
+      await this._recoverStaleLocks(conn);
 
       const [dueSchedules] = await conn.query(`
         SELECT *
@@ -877,8 +957,8 @@ class JobWorkerEngine extends EventEmitter {
           payloadStr = typeof sched.payload_json === "string" ? sched.payload_json : JSON.stringify(sched.payload_json);
         }
 
-        // Enqueue into queue
-        await conn.query(`
+        // Enqueue into queue with deadlock retry on uniq_system_job_idempotency
+        await this._withDeadlockRetry(() => conn.query(`
           INSERT INTO system_job_queue (
             tenant_id, queue_name, job_type, idempotency_key, payload_json,
             priority, status, run_at, attempts, max_attempts,
@@ -891,7 +971,7 @@ class JobWorkerEngine extends EventEmitter {
           sched.job_type,
           idempotencyKey,
           payloadStr
-        ]);
+        ]));
 
         // Advance next_run_at
         await conn.query(`
