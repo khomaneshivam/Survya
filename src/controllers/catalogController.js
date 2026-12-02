@@ -38,6 +38,7 @@ async function listEntities(req, res) {
       if (access.hasExplicitDomainConfig) {
         const allowedSet = new Set(access.allowedDomains || []);
         entities = entities.filter((e) => {
+          if (e.property_id) return true;
           const norm = domainProfileService.normalizeDomainCode(e.domain, e.domain);
           return allowedSet.has(norm) || allowedSet.has(String(e.domain || "").toUpperCase());
         });

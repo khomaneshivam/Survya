@@ -804,6 +804,50 @@ function buildFallbackLineItemsForTransaction(txn) {
   }];
 }
 
+/**
+ * Normalize stored transaction line items and derive missing tax_percent (e.g., historical rows saved with 0% despite GST > 0)
+ */
+function normalizeTransactionLineItems(txn = {}, rawItems = []) {
+  const list = Array.isArray(rawItems) ? rawItems : [];
+  if (list.length === 0) {
+    return buildFallbackLineItemsForTransaction(txn);
+  }
+  const txnSub = Number(txn?.subtotal_amount || 0);
+  const txnTax = Number(txn?.tax_amount || 0);
+
+  return list.map((item) => {
+    const qty = Math.max(1, Number(item.quantity || 1));
+    const dur = Math.max(1, Number(item.duration_units || 1));
+    let taxAmt = Number(item.tax_amount || 0);
+    let taxPct = Number(item.tax_percent || 0);
+    const lineTotal = Number(item.line_total || 0);
+    const unitBase = Number((Number(item.unit_price || 0) * qty * dur).toFixed(2));
+
+    if (taxPct <= 0) {
+      if (taxAmt > 0) {
+        const taxBase = (lineTotal > taxAmt)
+          ? (lineTotal - taxAmt)
+          : (unitBase > 0 ? unitBase : txnSub);
+        if (taxBase > 0) {
+          taxPct = Number(((taxAmt / taxBase) * 100).toFixed(2));
+        }
+      } else if (list.length === 1 && txnTax > 0 && txnSub > 0) {
+        taxAmt = txnTax;
+        taxPct = Number(((txnTax / txnSub) * 100).toFixed(2));
+      }
+    }
+
+    return {
+      ...item,
+      tax_amount: taxAmt,
+      tax_percent: Number.isInteger(taxPct) ? taxPct : Number(taxPct.toFixed(2)),
+      addons_json: item.addons_json && typeof item.addons_json === "string"
+        ? safeJsonParse(item.addons_json)
+        : (item.addons_json || null)
+    };
+  });
+}
+
 function getTransactionById(tenantId = 1, txnId) {
   const numericTenantId = Number(tenantId) || 1;
   const txn = db.prepare(`
@@ -827,12 +871,7 @@ function getTransactionById(tenantId = 1, txnId) {
   `).all(txn.id);
 
   const normalizedMeta = txn.metadata_json ? safeJsonParse(txn.metadata_json) : null;
-  const mappedItems = items.length > 0
-    ? items.map(item => ({
-        ...item,
-        addons_json: item.addons_json ? safeJsonParse(item.addons_json) : null
-      }))
-    : buildFallbackLineItemsForTransaction({ ...txn, metadata_json: normalizedMeta });
+  const mappedItems = normalizeTransactionLineItems({ ...txn, metadata_json: normalizedMeta }, items);
 
   return {
     ...txn,
@@ -867,12 +906,7 @@ function getTransactionByRef(tenantId = 1, referenceCode) {
   `).all(txn.id);
 
   const normalizedMeta = txn.metadata_json ? safeJsonParse(txn.metadata_json) : null;
-  const mappedItems = items.length > 0
-    ? items.map(item => ({
-        ...item,
-        addons_json: item.addons_json ? safeJsonParse(item.addons_json) : null
-      }))
-    : buildFallbackLineItemsForTransaction({ ...txn, metadata_json: normalizedMeta });
+  const mappedItems = normalizeTransactionLineItems({ ...txn, metadata_json: normalizedMeta }, items);
 
   return {
     ...txn,
@@ -920,8 +954,14 @@ function listTransactions(tenantId = 1, options = {}) {
                   AND CONCAT('TXN-ENQ-', be.id) = t.reference_code
                   AND (
                     be.notes LIKE CONCAT('%[Ref: ', srv.reference_code, ']%')
-                    OR (be.flow_session_id IS NOT NULL AND be.flow_session_id = CONCAT('inapp_', srv.inapp_session_id))
+                    OR (be.flow_session_id IS NOT NULL AND srv.inapp_session_id IS NOT NULL AND be.flow_session_id = CONCAT('inapp_', srv.inapp_session_id))
                   )
+              )
+              OR (
+                t.customer_phone IS NOT NULL AND srv.customer_phone IS NOT NULL
+                AND RIGHT(t.customer_phone, 10) = RIGHT(srv.customer_phone, 10)
+                AND SUBSTR(COALESCE(t.service_date, ''), 1, 10) = SUBSTR(COALESCE(srv.service_date, ''), 1, 10)
+                AND ABS(COALESCE(t.grand_total, 0) - COALESCE(srv.grand_total, 0)) < 0.01
               )
             )
         )
@@ -1072,9 +1112,7 @@ function generatePrintableReceiptHtml(transaction, items = [], tenant = {}) {
   const isBooking = transaction.transaction_type === "BOOKING" || transaction.transaction_type === "HOSPITALITY_STAY";
   const isAppointment = transaction.transaction_type === "APPOINTMENT";
   const docTitle = isBooking ? "BOOKING VOUCHER & TAX INVOICE" : (isAppointment ? "APPOINTMENT CONFIRMATION" : "GST TAX INVOICE");
-  const displayItems = (Array.isArray(items) && items.length > 0)
-    ? items
-    : buildFallbackLineItemsForTransaction(transaction);
+  const displayItems = normalizeTransactionLineItems(transaction, items);
 
   const tenantName = tenant.name || "SARVYA Enterprise Merchant";
   const tenantGstin = tenant.gstin || "27AADCS1234F1Z5";

@@ -116,10 +116,15 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
     if (experience?.domain_type === "HOSPITALITY") {
       const room = db.prepare("SELECT id, property_id, base_rate FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
       if (room) {
+        const { resolveLinkedPropertyForExperience } = require("../inapp/inappRuntimeService");
+        const resolvedProp = room.property_id
+          ? { id: room.property_id }
+          : resolveLinkedPropertyForExperience(tenantId, experience?.business_entity_id);
+        const effPropId = resolvedProp?.id || 1;
         if (checkIn && checkOut && checkOut > checkIn) {
           try {
             const hQuote = hospitalityPricingService.calculateQuote({
-              propertyId: room.property_id || 1,
+              propertyId: effPropId,
               roomTypeId: room.id,
               checkInDate: checkIn,
               checkOutDate: checkOut,
@@ -363,6 +368,10 @@ function recordGoalCompletion({
           const rtRow = db.prepare("SELECT property_id FROM room_types WHERE id = ? AND tenant_id = ?").get(selectedRoomId, numericTenantId);
           if (rtRow?.property_id) propId = rtRow.property_id;
         }
+        if (!propId && experience.business_entity_id) {
+          const { resolveLinkedPropertyForExperience } = require("../inapp/inappRuntimeService");
+          propId = resolveLinkedPropertyForExperience(numericTenantId, experience.business_entity_id)?.id || null;
+        }
         if (!propId) {
           const propRow = db.prepare("SELECT id FROM properties WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ORDER BY id ASC LIMIT 1").get(numericTenantId);
           propId = propRow?.id || 1;
@@ -493,12 +502,15 @@ function recordGoalCompletion({
 
         const itemTitle = stateData.selectedItemTitle || (isHospitalityOrBooking ? `${experience.name} Stay` : experience.name);
         if (txnRes?.lastInsertRowid && itemTitle) {
+          const derivedTaxPercent = (subAmt > 0 && taxAmt > 0)
+            ? Number(((taxAmt / subAmt) * 100).toFixed(2))
+            : Number(pricing.breakdown?.taxPercent ?? pricing.breakdown?.tax_percent ?? 0) || 0;
           db.prepare(`
             INSERT INTO universal_transaction_items (
               tenant_id, transaction_id, catalog_item_id, item_title,
               inventory_mode, quantity, duration_units, unit_label,
               unit_price, tax_percent, tax_amount, line_total, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, UTC_TIMESTAMP())
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
           `).run(
             numericTenantId,
             txnRes.lastInsertRowid,
@@ -509,6 +521,7 @@ function recordGoalCompletion({
             nights,
             isHospitalityOrBooking ? "night" : "unit",
             Number((subAmt / Math.max(1, nights)).toFixed(2)),
+            derivedTaxPercent,
             taxAmt,
             grandAmt
           );

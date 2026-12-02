@@ -396,6 +396,20 @@ async function listFacilities(req, res) {
   }
 }
 
+async function syncFacilities(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const userId = req.user?.id || req.user?.email || "staff";
+    const items = Array.isArray(req.body)
+      ? req.body
+      : (Array.isArray(req.body?.facilities) ? req.body.facilities : (Array.isArray(req.body?.amenities) ? req.body.amenities : []));
+    const facilities = configService.syncFacilities(req.params.id, items, tenantId, userId);
+    res.json({ success: true, facilities });
+  } catch (err) {
+    res.status(err.statusCode || 400).json({ success: false, message: err.message });
+  }
+}
+
 async function addFacility(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
@@ -967,6 +981,7 @@ module.exports = {
 
   // Facilities, Policies, FAQs
   listFacilities,
+  syncFacilities,
   addFacility,
   updateFacility,
   deleteFacility,

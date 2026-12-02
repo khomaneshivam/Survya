@@ -48,9 +48,36 @@ import {
   Globe
 } from 'lucide-react';
 
+const STANDARD_AMENITIES = [
+  { name: 'Beachfront Access', category: 'Recreation & Outdoors' },
+  { name: 'Restaurant / Dining', category: 'Dining & Refreshments' },
+  { name: 'Free Wi-Fi', category: 'Connectivity & Comfort' },
+  { name: 'Free On-Site Parking', category: 'Transport & Parking' },
+  { name: 'Pet Friendly', category: 'Guest Services' },
+  { name: 'Pick & Drop Service', category: 'Transport & Parking' },
+  { name: 'Doctor on Call', category: 'Safety & Wellness' },
+  { name: 'Room Service', category: 'Dining & Refreshments' },
+  { name: 'Power Backup', category: 'Essentials' },
+  { name: 'CCTV Security', category: 'Safety & Wellness' },
+  { name: 'Garden', category: 'Recreation & Outdoors' },
+  { name: 'Sea-View Balconies', category: 'Room & View Features' }
+];
+
+const CHECKLIST_TAB_MAP = {
+  basic_info: 'property',
+  branding: 'property',
+  room_categories: 'rooms',
+  photographs: 'images',
+  rate_plans: 'rate_plans',
+  policies: 'policies',
+  facilities: 'facilities',
+  tax_rules: 'policies'
+};
+
 const TABS = [
   { id: 'overview', label: 'Overview & Status', icon: Sparkles },
   { id: 'property', label: 'Property Setup', icon: Building2 },
+  { id: 'facilities', label: 'Resort Facilities', icon: CheckCircle2 },
   { id: 'rooms', label: 'Room Categories', icon: BedDouble },
   { id: 'images', label: 'Photos & Gallery', icon: ImageIcon },
   { id: 'keys', label: 'Physical Keys', icon: KeyRound },
@@ -97,6 +124,9 @@ export default function InventoryCalendarPage() {
   const [selectedRoomForImages, setSelectedRoomForImages] = useState(null);
   const [physicalRooms, setPhysicalRooms] = useState([]);
   const [facilities, setFacilities] = useState([]);
+  const [selectedAmenities, setSelectedAmenities] = useState([]);
+  const [customAmenityName, setCustomAmenityName] = useState('');
+  const [customAmenityCategory, setCustomAmenityCategory] = useState('Recreation & Outdoors');
   const [policies, setPolicies] = useState([]);
   const [faqs, setFaqs] = useState([]);
   const [ratePlans, setRatePlans] = useState([]);
@@ -357,7 +387,15 @@ export default function InventoryCalendarPage() {
             fetchRoomImages(selectedRoomForImages || firstId, activeId);
           }
         }
-        if (fD.success) setFacilities(fD.facilities || []);
+        if (fD.success) {
+          const loadedFacilities = fD.facilities || [];
+          setFacilities(loadedFacilities);
+          setSelectedAmenities(
+            loadedFacilities
+              .filter(f => f.is_active !== 0)
+              .map(f => ({ name: f.name, category: f.category || 'General' }))
+          );
+        }
         if (polD.success) setPolicies(polD.policies || []);
         if (faqD.success) setFaqs(faqD.faqs || []);
         if (plD.success) {
@@ -1116,6 +1154,59 @@ export default function InventoryCalendarPage() {
     }
   };
 
+  // -------------------------------------------------------------------------
+  // RESORT FACILITIES / AMENITIES HANDLERS
+  // -------------------------------------------------------------------------
+  const handleToggleAmenity = (amenityName, category = 'General') => {
+    const clean = String(amenityName || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    setSelectedAmenities((prev) => {
+      const exists = prev.some((a) => String(a.name || '').trim().toLowerCase() === key);
+      if (exists) {
+        return prev.filter((a) => String(a.name || '').trim().toLowerCase() !== key);
+      }
+      return [...prev, { name: clean, category }];
+    });
+  };
+
+  const handleAddCustomAmenity = (e) => {
+    e?.preventDefault();
+    const clean = String(customAmenityName || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    setSelectedAmenities((prev) => {
+      if (prev.some((a) => String(a.name || '').trim().toLowerCase() === key)) return prev;
+      return [...prev, { name: clean, category: customAmenityCategory || 'General' }];
+    });
+    setCustomAmenityName('');
+  };
+
+  const handleRemoveAmenity = (amenityName) => {
+    const key = String(amenityName || '').trim().toLowerCase();
+    setSelectedAmenities((prev) => prev.filter((a) => String(a.name || '').trim().toLowerCase() !== key));
+  };
+
+  const handleSaveFacilities = async () => {
+    if (!selectedPropertyId) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/facilities`, {
+        method: 'PUT',
+        headers: getHeaders(),
+        body: JSON.stringify({ facilities: selectedAmenities })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save resort facilities');
+      showNotification(`Saved ${data.facilities?.length ?? selectedAmenities.length} resort amenities & updated setup readiness!`);
+      await loadHospitalityData();
+    } catch (err) {
+      showNotification(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveSeasonalRate = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -1359,13 +1450,22 @@ export default function InventoryCalendarPage() {
               icon={Utensils}
               accentTone="taupe"
             />
-            <KpiCard
-              label="Resort Facilities"
-              value={facilities.length}
-              meta="Published amenities"
-              icon={Sparkles}
-              accentTone="purple"
-            />
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveSubTab('facilities')}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveSubTab('facilities'); } }}
+              style={{ cursor: 'pointer' }}
+              title="Manage Resort Facilities & Amenities"
+            >
+              <KpiCard
+                label="Resort Facilities"
+                value={facilities.length}
+                meta="Published amenities (Click to edit)"
+                icon={Sparkles}
+                accentTone="purple"
+              />
+            </div>
           </div>
 
           {/* Setup Checklist and Publishing Summary */}
@@ -1373,34 +1473,55 @@ export default function InventoryCalendarPage() {
             <CardHeader title="Configuration Checklist & Go-Live Readiness" />
             <CardBody>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1rem' }}>
-                {setupOverview?.checks && Object.entries(setupOverview.checks).map(([key, item]) => (
-                  <div
-                    key={key}
-                    style={{
-                      padding: '1rem',
-                      borderRadius: '0.5rem',
-                      border: `1px solid ${item.passed ? '#a7f3d0' : '#fed7aa'}`,
-                      backgroundColor: item.passed ? '#f0fdf4' : '#fffbeb',
-                      display: 'flex',
-                      alignItems: 'flex-start',
-                      gap: '0.75rem'
-                    }}
-                  >
-                    {item.passed ? (
-                      <CheckCircle2 size={20} color="var(--sarvya-blue)" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    ) : (
-                      <AlertCircle size={20} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
-                    )}
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1f2937' }}>
-                        {item.label}
+                {setupOverview?.checks && Object.entries(setupOverview.checks).map(([key, item]) => {
+                  const targetTab = CHECKLIST_TAB_MAP[key];
+                  return (
+                    <div
+                      key={key}
+                      role={targetTab ? 'button' : undefined}
+                      tabIndex={targetTab ? 0 : undefined}
+                      onClick={() => targetTab && setActiveSubTab(targetTab)}
+                      onKeyDown={(e) => {
+                        if (targetTab && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          setActiveSubTab(targetTab);
+                        }
+                      }}
+                      style={{
+                        padding: '1rem',
+                        borderRadius: '0.5rem',
+                        border: `1px solid ${item.passed ? '#a7f3d0' : '#fed7aa'}`,
+                        backgroundColor: item.passed ? '#f0fdf4' : '#fffbeb',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: '0.75rem',
+                        cursor: targetTab ? 'pointer' : 'default'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                        {item.passed ? (
+                          <CheckCircle2 size={20} color="var(--sarvya-blue)" style={{ flexShrink: 0, marginTop: '2px' }} />
+                        ) : (
+                          <AlertCircle size={20} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
+                        )}
+                        <div>
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1f2937' }}>
+                            {item.label}
+                          </div>
+                          <div style={{ fontSize: '0.8rem', color: '#4b5563', marginTop: '0.2rem' }}>
+                            {item.passed ? 'Configured and validated' : 'Requires attention or configuration'}
+                          </div>
+                        </div>
                       </div>
-                      <div style={{ fontSize: '0.8rem', color: '#4b5563', marginTop: '0.2rem' }}>
-                        {item.passed ? 'Configured and validated' : 'Requires attention or configuration'}
-                      </div>
+                      {targetTab && (
+                        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--sarvya-blue)', whiteSpace: 'nowrap', marginTop: '2px' }}>
+                          {item.passed ? 'Edit →' : 'Configure →'}
+                        </span>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div style={{ marginTop: '1.5rem', padding: '1rem', backgroundColor: '#f9fafb', borderRadius: '0.5rem', border: '1px solid #e5e7eb' }}>
@@ -1614,6 +1735,41 @@ export default function InventoryCalendarPage() {
                 </Button>
               </div>
 
+              {/* Resort Facilities Callout */}
+              <div style={{
+                background: '#F8FAF5',
+                border: '1px solid #D9E4CC',
+                borderRadius: '8px',
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: '#EDF4E6', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2F5219' }}>
+                    <Sparkles size={18} />
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 700, color: '#171719' }}>
+                      Resort Facilities & Amenities ({facilities.length} Published)
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: '#67676B' }}>
+                      Select property-wide amenities shown in customer chat & required for 100% go-live readiness (minimum 3).
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setActiveSubTab('facilities')}
+                >
+                  <Sparkles size={14} /> Edit Facilities & Amenities
+                </Button>
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
                 <Button variant="primary" type="submit" disabled={saving}>
                   <Save size={16} />
@@ -1631,6 +1787,197 @@ export default function InventoryCalendarPage() {
                 </div>
               </div>
             </form>
+          </CardBody>
+        </Card>
+      )}
+
+      {/* ----------------------------------------------------------------- */}
+      {/* TAB 2B: RESORT FACILITIES & AMENITIES */}
+      {/* ----------------------------------------------------------------- */}
+      {activeSubTab === 'facilities' && currentProperty && (
+        <Card>
+          <CardHeader
+            title={`Resort Facilities & Amenities: ${currentProperty.name}`}
+            subtitle="Toggle standard hospitality amenities or add custom resort facilities (3+ active amenities unlocks 100% setup readiness)."
+            action={
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+                <Badge variant={selectedAmenities.length >= 3 ? 'success' : 'warning'}>
+                  {selectedAmenities.length} Selected {selectedAmenities.length >= 3 ? '• Ready' : '• Need 3+'}
+                </Badge>
+                <Button variant="primary" size="sm" onClick={handleSaveFacilities} disabled={saving}>
+                  <Save size={15} />
+                  {saving ? 'Saving...' : 'Save Resort Facilities'}
+                </Button>
+              </div>
+            }
+          />
+          <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            {/* Quick-Toggle Standard Hospitality Amenities */}
+            <div>
+              <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.95rem', fontWeight: 600, color: '#111827' }}>
+                Standard Hospitality Amenities (Click to toggle)
+              </h4>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem' }}>
+                {STANDARD_AMENITIES.map((item) => {
+                  const isSelected = selectedAmenities.some(
+                    (a) => String(a.name || '').trim().toLowerCase() === item.name.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={item.name}
+                      type="button"
+                      onClick={() => handleToggleAmenity(item.name, item.category)}
+                      aria-pressed={isSelected}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.6rem',
+                        padding: '0.75rem 0.9rem',
+                        borderRadius: '0.5rem',
+                        border: `1px solid ${isSelected ? 'var(--sarvya-blue)' : 'var(--border-color)'}`,
+                        backgroundColor: isSelected ? '#EEF4FF' : '#ffffff',
+                        color: isSelected ? '#1E3A8A' : '#374151',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        transition: 'all 140ms ease'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{item.name}</div>
+                        <div style={{ fontSize: '0.72rem', color: isSelected ? '#3B82F6' : '#6B7280', marginTop: '2px' }}>
+                          {item.category}
+                        </div>
+                      </div>
+                      <span style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '999px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        backgroundColor: isSelected ? 'var(--sarvya-blue)' : '#F3F4F6',
+                        color: isSelected ? '#ffffff' : '#9CA3AF'
+                      }}>
+                        <Check size={12} />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Add Custom Amenity */}
+            <div style={{
+              padding: '1rem',
+              borderRadius: '0.5rem',
+              backgroundColor: '#F8FAFC',
+              border: '1px solid #E2E8F0'
+            }}>
+              <h4 style={{ margin: '0 0 0.75rem 0', fontSize: '0.9rem', fontWeight: 600, color: '#0F172A' }}>
+                Add Custom Property Amenity
+              </h4>
+              <form onSubmit={handleAddCustomAmenity} style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                <div style={{ flex: '2 1 220px' }}>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>
+                    Amenity Name
+                  </label>
+                  <input
+                    type="text"
+                    value={customAmenityName}
+                    onChange={(e) => setCustomAmenityName(e.target.value)}
+                    placeholder="e.g. Infinity Swimming Pool, Ayurveda Spa, Bonfire Nights"
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+                <div style={{ flex: '1 1 180px' }}>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>
+                    Category
+                  </label>
+                  <select
+                    value={customAmenityCategory}
+                    onChange={(e) => setCustomAmenityCategory(e.target.value)}
+                    style={{ width: '100%', padding: '0.55rem 0.75rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  >
+                    <option value="Recreation & Outdoors">Recreation & Outdoors</option>
+                    <option value="Dining & Refreshments">Dining & Refreshments</option>
+                    <option value="Connectivity & Comfort">Connectivity & Comfort</option>
+                    <option value="Transport & Parking">Transport & Parking</option>
+                    <option value="Safety & Wellness">Safety & Wellness</option>
+                    <option value="Guest Services">Guest Services</option>
+                    <option value="Essentials">Essentials</option>
+                    <option value="General">General</option>
+                  </select>
+                </div>
+                <Button type="submit" variant="secondary" disabled={!customAmenityName.trim()}>
+                  <Plus size={15} />
+                  Add Amenity
+                </Button>
+              </form>
+            </div>
+
+            {/* Currently Selected Custom / All Active Amenities Summary */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
+                <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600, color: '#111827' }}>
+                  Selected Property Amenities ({selectedAmenities.length})
+                </h4>
+                <span style={{ fontSize: '0.78rem', color: '#6B7280' }}>
+                  Published in DB: {facilities.length}
+                </span>
+              </div>
+              {selectedAmenities.length === 0 ? (
+                <div style={{ padding: '1rem', borderRadius: '0.5rem', border: '1px dashed #CBD5E1', color: '#64748B', fontSize: '0.85rem' }}>
+                  No amenities selected yet. Toggle at least 3 standard amenities above or add a custom facility, then click Save Resort Facilities.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {selectedAmenities.map((item) => (
+                    <span
+                      key={item.name}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 10px',
+                        borderRadius: '999px',
+                        backgroundColor: '#F1F5F9',
+                        border: '1px solid #CBD5E1',
+                        fontSize: '0.82rem',
+                        fontWeight: 500,
+                        color: '#0F172A'
+                      }}
+                    >
+                      <span>{item.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAmenity(item.name)}
+                        aria-label={`Remove ${item.name}`}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#64748B',
+                          cursor: 'pointer',
+                          padding: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center'
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.5rem', borderTop: '1px solid #E5E7EB' }}>
+              <Button variant="primary" onClick={handleSaveFacilities} disabled={saving}>
+                <Save size={16} />
+                {saving ? 'Saving Facilities...' : 'Save Resort Facilities'}
+              </Button>
+            </div>
           </CardBody>
         </Card>
       )}

@@ -156,7 +156,13 @@ function getPublicExperience(slug, { versionId = null } = {}) {
           snapFields[s.id] = Array.isArray(s.fields) ? s.fields : [];
         }
         const catalogMeta = getExperienceCatalogMeta(exp);
+        const linkedProperty = getLinkedPropertyPayload(exp);
         const snapExp = snap.experience || {};
+        const resolvedTheme = { ...(snapExp.theme || JSON.parse(exp.theme_json || "{}")) };
+        if (linkedProperty) {
+          if (!resolvedTheme.logoUrl && linkedProperty.logoUrl) resolvedTheme.logoUrl = linkedProperty.logoUrl;
+          if (!resolvedTheme.coverImageUrl && linkedProperty.coverImageUrl) resolvedTheme.coverImageUrl = linkedProperty.coverImageUrl;
+        }
         return {
           experience: {
             id: exp.id,
@@ -168,7 +174,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
             crmPipelineId: exp.crm_pipeline_id,
             assignedPhoneNumberId: exp.assigned_phone_number_id,
             entryScreenKey: snapExp.entryScreenKey || exp.entry_screen_key || snapScreens[0]?.screenKey || "welcome",
-            theme: snapExp.theme || JSON.parse(exp.theme_json || "{}"),
+            theme: resolvedTheme,
             features: snapExp.features || JSON.parse(exp.features_json || "{}"),
             businessHours: snapExp.businessHours || JSON.parse(exp.business_hours_json || "{}"),
             status: exp.status,
@@ -177,7 +183,8 @@ function getPublicExperience(slug, { versionId = null } = {}) {
           },
           screens: snapScreens,
           formFieldsByScreen: snapFields,
-          catalogMeta
+          catalogMeta,
+          linkedProperty
         };
       }
     } catch (_) {}
@@ -262,8 +269,14 @@ function getPublicExperience(slug, { versionId = null } = {}) {
     scr.component = mapLegacyScreenToComponent(scr, formFieldsByScreen[scr.id] || []);
   }
 
-  // Calculate catalog metadata (minPrice, maxPrice, categories, totalItems)
+  // Calculate catalog metadata (minPrice, maxPrice, categories, totalItems) & linked hospitality property
   const catalogMeta = getExperienceCatalogMeta(exp);
+  const linkedProperty = getLinkedPropertyPayload(exp);
+  const resolvedTheme = JSON.parse(exp.theme_json || "{}");
+  if (linkedProperty) {
+    if (!resolvedTheme.logoUrl && linkedProperty.logoUrl) resolvedTheme.logoUrl = linkedProperty.logoUrl;
+    if (!resolvedTheme.coverImageUrl && linkedProperty.coverImageUrl) resolvedTheme.coverImageUrl = linkedProperty.coverImageUrl;
+  }
 
   const hasEntryScreen = screens.some(s => s.screenKey === exp.entry_screen_key);
   const entryScreenKey = hasEntryScreen ? exp.entry_screen_key : (screens[0]?.screenKey || exp.entry_screen_key || "welcome");
@@ -279,14 +292,81 @@ function getPublicExperience(slug, { versionId = null } = {}) {
       crmPipelineId: exp.crm_pipeline_id,
       assignedPhoneNumberId: exp.assigned_phone_number_id,
       entryScreenKey,
-      theme: JSON.parse(exp.theme_json || "{}"),
+      theme: resolvedTheme,
       features: JSON.parse(exp.features_json || "{}"),
       businessHours: JSON.parse(exp.business_hours_json || "{}"),
       status: exp.status
     },
     screens,
     formFieldsByScreen,
-    catalogMeta
+    catalogMeta,
+    linkedProperty
+  };
+}
+
+/**
+ * Resolves the authoritative Hospitality Property linked to an experience via business_entity_id
+ * (supports business_entities.settings_json.property_id, name match, or active tenant fallback).
+ */
+function resolveLinkedPropertyForExperience(tenantId, businessEntityId = null) {
+  const numericTenantId = Number(tenantId) || 1;
+  if (businessEntityId) {
+    const ent = db.prepare("SELECT id, name, settings_json FROM business_entities WHERE id = ? AND tenant_id = ? LIMIT 1").get(businessEntityId, numericTenantId);
+    if (ent) {
+      let settingsPropId = null;
+      try {
+        const parsed = ent.settings_json ? JSON.parse(ent.settings_json) : {};
+        if (parsed?.property_id) settingsPropId = Number(parsed.property_id);
+      } catch (_) {}
+      if (settingsPropId) {
+        const bySetting = db.prepare("SELECT * FROM properties WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(settingsPropId, numericTenantId);
+        if (bySetting) return bySetting;
+      }
+      if (ent.name) {
+        const byName = db.prepare("SELECT * FROM properties WHERE tenant_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(numericTenantId, ent.name);
+        if (byName) return byName;
+      }
+    }
+    const directProp = db.prepare("SELECT * FROM properties WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(businessEntityId, numericTenantId);
+    if (directProp) return directProp;
+  }
+
+  return db.prepare(`
+    SELECT * FROM properties
+    WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+    ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id ASC
+    LIMIT 1
+  `).get(numericTenantId) || null;
+}
+
+function getLinkedPropertyPayload(exp) {
+  if (!exp || String(exp.domain_type || "").toUpperCase() !== "HOSPITALITY") return null;
+  const prop = resolveLinkedPropertyForExperience(exp.tenant_id, exp.business_entity_id);
+  if (!prop) return null;
+
+  let policies = [];
+  let facilities = [];
+  try {
+    policies = db.prepare("SELECT policy_type, title, content FROM hospitality_policies WHERE property_id = ? AND tenant_id = ? ORDER BY policy_type ASC").all(prop.id, exp.tenant_id);
+  } catch (_) {}
+  try {
+    facilities = db.prepare("SELECT name, category, icon FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ? AND is_active = 1 ORDER BY category ASC, name ASC").all(prop.id, exp.tenant_id);
+  } catch (_) {}
+
+  return {
+    id: prop.id,
+    name: prop.name,
+    city: prop.city || prop.district || null,
+    state: prop.state || null,
+    phone: prop.phone || null,
+    email: prop.email || null,
+    checkInTime: prop.check_in_time || "14:00",
+    checkOutTime: prop.check_out_time || "11:00",
+    logoUrl: prop.logo_url || null,
+    coverImageUrl: prop.cover_image_url || prop.primary_image_url || null,
+    currency: prop.currency || "INR",
+    policies,
+    facilities
   };
 }
 
@@ -301,17 +381,8 @@ function getExperienceCatalogMeta(exp) {
 
   try {
     if (exp.domain_type === "HOSPITALITY") {
-      // Match property strictly inside exp.tenant_id (preferring matching entity name or active primary property)
-      let prop = null;
-      if (exp.business_entity_id) {
-        const ent = db.prepare("SELECT id, name FROM business_entities WHERE id = ? AND tenant_id = ? LIMIT 1").get(exp.business_entity_id, exp.tenant_id);
-        if (ent?.name) {
-          prop = db.prepare("SELECT id FROM properties WHERE tenant_id = ? AND name = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(exp.tenant_id, ent.name);
-        }
-      }
-      if (!prop) {
-        prop = db.prepare("SELECT id FROM properties WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ORDER BY id ASC LIMIT 1").get(exp.tenant_id);
-      }
+      // Match property strictly inside exp.tenant_id using linked business_entity_id
+      const prop = resolveLinkedPropertyForExperience(exp.tenant_id, exp.business_entity_id);
 
       if (prop?.id) {
         const roomTypes = db.prepare(`
@@ -493,17 +564,17 @@ function getCatalogItems(slug, query = {}) {
 
   const expTenantId = experience.tenantId || experience.tenant_id;
   if (experience.domainType === "HOSPITALITY" && expTenantId) {
-    let prop = null;
-    if (experience.businessEntityId) {
-      const ent = db.prepare("SELECT id, name FROM business_entities WHERE id = ? AND tenant_id = ? LIMIT 1").get(experience.businessEntityId, expTenantId);
-      if (ent?.name) {
-        prop = db.prepare("SELECT id FROM properties WHERE tenant_id = ? AND name = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(expTenantId, ent.name);
-      }
-    }
-    if (!prop) {
-      prop = db.prepare("SELECT id FROM properties WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ORDER BY id ASC LIMIT 1").get(expTenantId);
-    }
+    const prop = resolveLinkedPropertyForExperience(expTenantId, experience.businessEntityId);
     const propId = prop?.id || null;
+    const propTaxRules = propId
+      ? db.prepare("SELECT percentage, min_slab_rate, max_slab_rate FROM hospitality_tax_rules WHERE property_id = ? AND tenant_id = ? AND is_active = 1 ORDER BY min_slab_rate ASC").all(propId, expTenantId)
+      : [];
+    const resolveRoomTaxRate = (rate) => {
+      const numRate = Number(rate || 0);
+      const matched = propTaxRules.find((tr) => numRate >= Number(tr.min_slab_rate || 0) && numRate <= Number(tr.max_slab_rate ?? 99999999));
+      if (matched) return Number(matched.percentage || 0);
+      return numRate > 7500 ? 18 : 12;
+    };
 
     let sql = `
       SELECT r.*, p.name as property_name, p.currency
@@ -582,7 +653,7 @@ function getCatalogItems(slug, query = {}) {
         description: r.description,
         price: Number(r.base_rate) || 0,
         basePrice: Number(r.base_rate) || 0,
-        taxRate: 18, // 18% standard GST for hospitality
+        taxRate: resolveRoomTaxRate(r.base_rate),
         currency: r.currency || "INR",
         categoryName: "Rooms & Villas",
         categoryId: "rooms",
@@ -1013,27 +1084,31 @@ function navigateSession(slug, {
     }
   }
 
-  // Append conversational turn into transcript (scoped to current screen's fields when declared)
+  // Append conversational turn into transcript (strictly scoped to current screen's fields when declared)
   const nextScreen = screens.find(s => s.screenKey === nextScreenKey) || null;
   const fromScreenFields = fromScreen ? (formFieldsByScreen[fromScreen.id] || []) : [];
   const allowedFieldKeys = fromScreenFields.length > 0
     ? new Set(fromScreenFields.map(f => f.fieldKey).filter(Boolean))
     : null;
-  const summaryEntries = Object.entries(safeFormValues)
-    .filter(([k, v]) => (!allowedFieldKeys || allowedFieldKeys.has(k)) && v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object");
-  const effectiveEntries = summaryEntries.length > 0
-    ? summaryEntries
-    : Object.entries(safeFormValues).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object");
+  const scopedUserData = allowedFieldKeys
+    ? Object.fromEntries(Object.entries(safeFormValues).filter(([k]) => allowedFieldKeys.has(k)))
+    : safeFormValues;
+  const orderedKeys = fromScreenFields.map(f => f.fieldKey).filter(Boolean);
+  const effectiveEntries = allowedFieldKeys
+    ? orderedKeys
+        .filter((k) => scopedUserData[k] !== null && scopedUserData[k] !== undefined && String(scopedUserData[k]).trim() !== "" && typeof scopedUserData[k] !== "object")
+        .map((k) => [k, scopedUserData[k]])
+    : Object.entries(scopedUserData).filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "" && typeof v !== "object");
   const submittedSummary = effectiveEntries.length > 0
     ? effectiveEntries
         .map(([k, v]) => (typeof v === "boolean" ? (k === "summary_confirmed" ? "Confirmed summary" : k) : String(v)))
-        .slice(0, 3)
+        .slice(0, 6)
         .join(", ")
     : "";
-  const userSummary = submittedSummary || stateData.selectedItemTitle || action;
+  const userSummary = submittedSummary || (allowedFieldKeys ? "Submitted details" : (stateData.selectedItemTitle || action));
   transcript = appendConversationTurn(transcript, {
     userSummary,
-    userData: safeFormValues,
+    userData: scopedUserData,
     fromScreenKey: activeFromKey,
     nextScreen,
     nextFields: nextScreen ? (formFieldsByScreen[nextScreen.id] || []) : [],
@@ -1692,6 +1767,8 @@ function switchChannelOwner(slug, { sessionToken, targetChannel = "WHATSAPP", no
 
 module.exports = {
   getPublicExperience,
+  resolveLinkedPropertyForExperience,
+  getLinkedPropertyPayload,
   startOrResumeSession,
   getCatalogItems,
   navigateSession,

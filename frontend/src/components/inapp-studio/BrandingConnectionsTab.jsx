@@ -31,8 +31,8 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
     name: experience.name || '',
     slug: experience.slug || '',
     domain_type: experience.domain_type || 'CUSTOM',
-    business_entity_id: experience.business_entity_id || '',
-    crm_pipeline_id: experience.crm_pipeline_id || '',
+    business_entity_id: experience.business_entity_id ? String(experience.business_entity_id) : '',
+    crm_pipeline_id: experience.crm_pipeline_id ? String(experience.crm_pipeline_id) : '',
     assigned_phone_number_id: experience.assigned_phone_number_id || '',
     entry_screen_key: experience.entry_screen_key || 'welcome',
     theme: {
@@ -88,6 +88,18 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
       .then(d => { if (d.data) setPhoneNumbers(d.data); })
       .catch(() => {});
   }, [token]);
+
+  useEffect(() => {
+    setFormData(prev => ({
+      ...prev,
+      name: experience.name || '',
+      slug: experience.slug || '',
+      domain_type: experience.domain_type || 'CUSTOM',
+      business_entity_id: experience.business_entity_id ? String(experience.business_entity_id) : '',
+      crm_pipeline_id: experience.crm_pipeline_id ? String(experience.crm_pipeline_id) : '',
+      assigned_phone_number_id: experience.assigned_phone_number_id || ''
+    }));
+  }, [experience.id, experience.name, experience.slug, experience.domain_type, experience.business_entity_id, experience.crm_pipeline_id, experience.assigned_phone_number_id]);
 
   const handleChange = (field, val) => {
     setFormData(prev => ({ ...prev, [field]: val }));
@@ -338,13 +350,15 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
               </label>
               <select
                 className="input-field"
-                value={formData.business_entity_id}
+                value={String(formData.business_entity_id || '')}
                 onChange={e => handleChange('business_entity_id', e.target.value)}
                 style={{ width: '100%' }}
               >
                 <option value="">None (Standalone Experience)</option>
                 {entities.map(ent => (
-                  <option key={ent.id} value={ent.id}>{ent.name} ({ent.domain})</option>
+                  <option key={ent.id} value={String(ent.id)}>
+                    {ent.name} ({ent.property_id ? 'Hospitality Property' : ent.domain})
+                  </option>
                 ))}
               </select>
             </div>

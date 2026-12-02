@@ -17,17 +17,26 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
     }
   }, [experiences, selectedExpId]);
 
+  const [loadError, setLoadError] = useState(null);
+
   const loadAnalyticsAndAudit = useCallback(async () => {
     try {
+      setLoadError(null);
       const [anRes, auRes] = await Promise.all([
         fetch('/api/v1/studio/analytics?days=30', { headers: getAuthHeaders(token) }),
         fetch('/api/v1/studio/audit-logs?limit=30', { headers: getAuthHeaders(token) })
       ]);
       const anData = await anRes.json();
-      if (anData.success) setAnalytics(anData.data);
+      if (anRes.ok && anData.success) {
+        setAnalytics(anData.data);
+      } else {
+        setLoadError(anData?.message || 'Unable to load Studio analytics metrics.');
+      }
       const auData = await auRes.json();
-      if (auData.success) setAuditLogs(auData.data || []);
-    } catch (_) {}
+      if (auRes.ok && auData.success) setAuditLogs(auData.data || []);
+    } catch (err) {
+      setLoadError(err?.message || 'Network error while loading Studio analytics.');
+    }
   }, [token]);
 
   const loadVersions = useCallback(async (expId) => {
@@ -109,6 +118,11 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {loadError && (
+        <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '13px', fontWeight: 600 }}>
+          {loadError}
+        </div>
+      )}
       {/* Live Funnel KPI Grid */}
       <div className="sarvya-grid-6">
         <Stat label="WA Link Clicks" value={f.waLinkClicks ?? 0} />

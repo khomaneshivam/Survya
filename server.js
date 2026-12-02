@@ -644,7 +644,7 @@ if (require.main === module) {
       const secInfo = metaService.resolveMetaAppSecret();
       secretSourceLabel = `${secInfo.source}${secInfo.appSecret ? ` (len=${secInfo.appSecret.length})` : ""}`;
       if (secInfo.conflict) {
-        console.warn("[Webhook Security WARNING] META_APP_SECRET in db_settings differs from .env (dbDiffersFromEnv=true)! Clear the DB override in Admin Settings or update it to match Meta Dashboard.");
+        console.warn(`[Webhook Security WARNING] Stale META_APP_SECRET in db_settings differs from .env (dbDiffersFromEnv=true). Active verification prioritizes ${secInfo.source}; clear the stale DB setting in Admin Settings to resolve the mismatch.`);
       }
       metaService.ensureWabaSubscribedApp().catch(() => {});
     } catch (e) {}

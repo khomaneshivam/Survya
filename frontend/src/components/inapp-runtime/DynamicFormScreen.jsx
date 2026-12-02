@@ -12,14 +12,35 @@ export default function DynamicFormScreen({
   onSubmit
 }) {
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
+  const screenIdentity = screen?.screenKey || screen?.id || '';
   const [formValues, setFormValues] = useState(() => ({ ...initialValues }));
   const [clientErrors, setClientErrors] = useState({});
   const [touched, setTouched] = useState({});
 
-  // Sync initialValues if changed externally
+  // Reset local draft state when transitioning to a different screen
   useEffect(() => {
-    setFormValues(prev => ({ ...initialValues, ...prev }));
-  }, [initialValues]);
+    setFormValues({ ...initialValues });
+    setClientErrors({});
+    setTouched({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenIdentity]);
+
+  // Sync externally updated defaults without re-introducing stale values from other screens
+  useEffect(() => {
+    if (!Array.isArray(fields) || fields.length === 0) return;
+    setFormValues((prev) => {
+      const next = {};
+      fields.forEach((f) => {
+        if (!f?.fieldKey) return;
+        if (prev[f.fieldKey] !== undefined) {
+          next[f.fieldKey] = prev[f.fieldKey];
+        } else if (initialValues && initialValues[f.fieldKey] !== undefined) {
+          next[f.fieldKey] = initialValues[f.fieldKey];
+        }
+      });
+      return next;
+    });
+  }, [initialValues, fields]);
 
   // Combine server & client errors
   const errors = { ...clientErrors, ...serverFieldErrors };
