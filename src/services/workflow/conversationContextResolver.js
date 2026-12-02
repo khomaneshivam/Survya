@@ -13,6 +13,9 @@ function resolveWhatsAppContext(phoneNumberId, { simulation = false, database = 
     SELECT id, tenant_id, phone_number_id FROM waba_phone_numbers
     WHERE phone_number_id = ?
       AND COALESCE(delete_status, 0) = 0
+      AND deleted_at IS NULL
+      AND COALESCE(is_active, 1) = 1
+      AND COALESCE(active_status, 1) = 1
       AND status IN ('VERIFIED', 'ACTIVE', 'CONNECTED', 'REGISTERED')
     ORDER BY is_default DESC, id ASC
     LIMIT 5

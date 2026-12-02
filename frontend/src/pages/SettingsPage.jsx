@@ -40,6 +40,13 @@ import {
 import { formatIndianDate } from '../utils/indianTime';
 import { getAuthHeaders } from '../utils/apiAuth';
 import AddPhoneNumberModal from '../components/AddPhoneNumberModal';
+import {
+  ChangeWhatsAppLineModal,
+  DisconnectWhatsAppLineModal,
+  RemoveWhatsAppLineModal,
+  dispatchWhatsAppLinesChanged,
+  isLineActive
+} from '../components/whatsapp/WhatsAppLineLifecycleModals';
 
 export default function SettingsPage() {
   const { user, token, refreshUser, isWorkspaceAdmin } = useAuth();
@@ -66,6 +73,10 @@ export default function SettingsPage() {
   const [settingDefaultId, setSettingDefaultId] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [addModalInitialData, setAddModalInitialData] = useState(null);
+  const [changeLineTarget, setChangeLineTarget] = useState(null);
+  const [disconnectLineTarget, setDisconnectLineTarget] = useState(null);
+  const [removeLineTarget, setRemoveLineTarget] = useState(null);
+  const [reconnectingId, setReconnectingId] = useState(null);
 
   // Update Permanent Token Modal State
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
@@ -341,6 +352,30 @@ export default function SettingsPage() {
       setTokenModalError(err.message);
     } finally {
       setSavingToken(false);
+    }
+  }
+
+  async function handleReconnectLine(line) {
+    if (!line?.id) return;
+    setReconnectingId(line.id);
+    try {
+      const res = await fetch(`/api/v1/whatsapp/lines/${encodeURIComponent(line.id)}/reconnect`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to reconnect WhatsApp line');
+      flashSuccess('WhatsApp Business line reconnected and active.');
+      dispatchWhatsAppLinesChanged({ action: 'reconnected', lineId: line.id });
+      loadPhoneNumbers();
+    } catch (err) {
+      flashError(err.message);
+    } finally {
+      setReconnectingId(null);
     }
   }
 
@@ -1008,7 +1043,7 @@ export default function SettingsPage() {
 
                       {/* Action Controls */}
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', paddingTop: '4px' }}>
-                        <div style={{ display: 'flex', gap: '6px' }}>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1029,10 +1064,19 @@ export default function SettingsPage() {
                             <Key size={13} />
                             <span>Update Token</span>
                           </Button>
+
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setChangeLineTarget(line)}
+                            title="Replace Phone Number ID, WABA ID, label, or token in-place"
+                          >
+                            <span>Change Line</span>
+                          </Button>
                         </div>
 
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          {!isDefault && (
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          {!isDefault && isLineActive(line) && (
                             <Button
                               size="sm"
                               variant="secondary"
@@ -1063,6 +1107,37 @@ export default function SettingsPage() {
                           >
                             <KeyRound size={13} />
                             <span>PIN</span>
+                          </Button>
+
+                          {isLineActive(line) ? (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setDisconnectLineTarget(line)}
+                              title="Pause outbound sends and webhook replies without deleting config"
+                            >
+                              <span>Disconnect</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              disabled={reconnectingId === line.id}
+                              onClick={() => handleReconnectLine(line)}
+                              title="Restore this disconnected WhatsApp line"
+                            >
+                              <span>{reconnectingId === line.id ? 'Reconnecting...' : 'Reconnect'}</span>
+                            </Button>
+                          )}
+
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => setRemoveLineTarget(line)}
+                            title="Safely unbind dependencies and remove WhatsApp line"
+                          >
+                            <Trash2 size={13} />
+                            <span>Remove</span>
                           </Button>
                         </div>
                       </div>
@@ -1762,9 +1837,43 @@ export default function SettingsPage() {
         }}
         onSuccess={() => {
           flashSuccess('WhatsApp phone line registered and synchronized successfully!');
+          dispatchWhatsAppLinesChanged({ action: 'added' });
           loadPhoneNumbers();
         }}
         initialData={addModalInitialData}
+      />
+
+      <ChangeWhatsAppLineModal
+        isOpen={Boolean(changeLineTarget)}
+        onClose={() => setChangeLineTarget(null)}
+        line={changeLineTarget}
+        apiPrefix="/api/v1/whatsapp/lines"
+        onSuccess={() => {
+          flashSuccess('WhatsApp Business line updated successfully.');
+          loadPhoneNumbers();
+        }}
+      />
+
+      <DisconnectWhatsAppLineModal
+        isOpen={Boolean(disconnectLineTarget)}
+        onClose={() => setDisconnectLineTarget(null)}
+        line={disconnectLineTarget}
+        apiPrefix="/api/v1/whatsapp/lines"
+        onSuccess={() => {
+          flashSuccess('WhatsApp Business line disconnected.');
+          loadPhoneNumbers();
+        }}
+      />
+
+      <RemoveWhatsAppLineModal
+        isOpen={Boolean(removeLineTarget)}
+        onClose={() => setRemoveLineTarget(null)}
+        line={removeLineTarget}
+        apiPrefix="/api/v1/whatsapp/lines"
+        onSuccess={() => {
+          flashSuccess('WhatsApp Business line safely unbound and removed.');
+          loadPhoneNumbers();
+        }}
       />
 
     </div>

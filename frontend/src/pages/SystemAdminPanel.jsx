@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import AddPhoneNumberModal from '../components/AddPhoneNumberModal';
+import {
+  ChangeWhatsAppLineModal,
+  DisconnectWhatsAppLineModal,
+  RemoveWhatsAppLineModal,
+  dispatchWhatsAppLinesChanged,
+  isLineActive
+} from '../components/whatsapp/WhatsAppLineLifecycleModals';
 import MetaEmbeddedSignupButton from '../components/MetaEmbeddedSignupButton';
 import JobQueueMonitor from '../components/admin/JobQueueMonitor';
 import AdminOverviewTab from '../components/admin/AdminOverviewTab';
@@ -60,6 +67,12 @@ export default function SystemAdminPanel({ onNavigate }) {
   const [overview, setOverview] = useState(null);
   const [users, setUsers] = useState([]);
   const [phoneNumbers, setPhoneNumbers] = useState([]);
+  const [workspaces, setWorkspaces] = useState([]);
+  const [selectedTenantFilter, setSelectedTenantFilter] = useState('ALL');
+  const [changeLineTarget, setChangeLineTarget] = useState(null);
+  const [disconnectLineTarget, setDisconnectLineTarget] = useState(null);
+  const [removeLineTarget, setRemoveLineTarget] = useState(null);
+  const [reconnectingLineId, setReconnectingLineId] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [auditTotal, setAuditTotal] = useState(0);
 
@@ -139,10 +152,14 @@ export default function SystemAdminPanel({ onNavigate }) {
     setLoading(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
-      const [overviewRes, usersRes, phonesRes, settingsRes, auditRes, webhookRes] = await Promise.all([
+      const phonesEndpoint = selectedTenantFilter !== 'ALL'
+        ? `/api/v1/admin/tenants/${Number(selectedTenantFilter)}/whatsapp-lines`
+        : '/api/admin/phone-numbers';
+      const [overviewRes, usersRes, phonesRes, workspacesRes, settingsRes, auditRes, webhookRes] = await Promise.all([
         fetch('/api/admin/overview', { headers }).catch(() => null),
         fetch('/api/admin/users', { headers }).catch(() => null),
-        fetch('/api/admin/phone-numbers', { headers }).catch(() => null),
+        fetch(phonesEndpoint, { headers }).catch(() => null),
+        fetch('/api/v1/agency/workspaces', { headers }).catch(() => null),
         fetch('/api/settings', { headers }).catch(() => null),
         fetch('/api/admin/audit-logs?limit=30', { headers }).catch(() => null),
         fetch('/api/admin/webhooks/config', { headers }).catch(() => null)
@@ -158,7 +175,11 @@ export default function SystemAdminPanel({ onNavigate }) {
       }
       if (phonesRes?.ok) {
         const d = await phonesRes.json();
-        if (d.success) setPhoneNumbers(d.data || []);
+        if (d.success) setPhoneNumbers(d.lines || d.data || []);
+      }
+      if (workspacesRes?.ok) {
+        const d = await workspacesRes.json();
+        if (d.success) setWorkspaces(d.workspaces || d.data || []);
       }
       if (settingsRes?.ok) {
         const d = await settingsRes.json();
@@ -552,6 +573,31 @@ export default function SystemAdminPanel({ onNavigate }) {
     }
   }
 
+  const handleAdminReconnectLine = useCallback(async (phone) => {
+    if (!phone?.id) return;
+    const tid = Number(phone.tenant_id || 1);
+    setReconnectingLineId(phone.id);
+    try {
+      const res = await fetch(`/api/v1/admin/tenants/${tid}/whatsapp-lines/${encodeURIComponent(phone.id)}/reconnect`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ reason: 'Reconnected by Super Admin' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to reconnect line');
+      flashSuccess('Tenant WhatsApp Business line reconnected by Super Admin.');
+      dispatchWhatsAppLinesChanged({ action: 'reconnected', lineId: phone.id });
+      loadAdminData();
+    } catch (err) {
+      flashError(err.message);
+    } finally {
+      setReconnectingLineId(null);
+    }
+  }, [token, loadAdminData]);
+
   const publicWebhookUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/webhook`;
 
   const tabs = [
@@ -567,6 +613,19 @@ export default function SystemAdminPanel({ onNavigate }) {
   ];
 
   const phoneColumns = useMemo(() => [
+    {
+      key: 'tenant_id',
+      header: 'Workspace',
+      sortable: true,
+      render: (v) => {
+        const ws = workspaces.find((w) => Number(w.id) === Number(v || 1));
+        return (
+          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            #{v || 1}{ws?.name ? ` • ${ws.name}` : ''}
+          </span>
+        );
+      }
+    },
     {
       key: 'display_name',
       header: 'Sender Label',
@@ -589,10 +648,10 @@ export default function SystemAdminPanel({ onNavigate }) {
       key: 'status',
       header: 'Meta Status',
       sortable: true,
-      render: (v) => {
+      render: (v, phoneRow) => {
+        const active = isLineActive(phoneRow || { status: v });
         const st = (v || 'VERIFIED').toUpperCase();
-        const isConnected = ['CONNECTED', 'VERIFIED', 'REGISTERED'].includes(st);
-        return <Badge variant={isConnected ? 'success' : 'warning'}>{st}</Badge>;
+        return <Badge variant={active ? 'success' : 'warning'}>{active ? st : 'DISCONNECTED'}</Badge>;
       }
     },
     {
@@ -612,6 +671,9 @@ export default function SystemAdminPanel({ onNavigate }) {
       render: (v, phoneRow) => {
         const phone = phoneRow || v || {};
         const isDef = Boolean(phone.is_default ?? v);
+        if (!isLineActive(phone)) {
+          return <Badge variant="warning">PAUSED</Badge>;
+        }
         return isDef ? (
           <Badge variant="primary">★ DEFAULT LINE</Badge>
         ) : (
@@ -627,7 +689,7 @@ export default function SystemAdminPanel({ onNavigate }) {
       align: 'right',
       render: (_, phoneRow) => {
         const phone = phoneRow || _ || {};
-        const isDefault = Boolean(phone.is_default);
+        const active = isLineActive(phone);
         return (
           <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             <Button
@@ -647,23 +709,50 @@ export default function SystemAdminPanel({ onNavigate }) {
               title="Register 2-step verification PIN to Meta Graph API"
             >
               <KeyRound size={13} />
-              <span>Register PIN</span>
+              <span>PIN</span>
             </Button>
-            {!isDefault && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setChangeLineTarget(phone)}
+              title="Change / Replace this tenant's WhatsApp line"
+            >
+              <span>Change Line</span>
+            </Button>
+            {active ? (
               <Button
-                variant="danger"
+                variant="secondary"
                 size="sm"
-                onClick={() => handleDeletePhone(phone.id, phone.display_name)}
-                title="Remove line from platform"
+                onClick={() => setDisconnectLineTarget(phone)}
+                title="Force-disconnect tenant WhatsApp line with audit log"
               >
-                <Trash2 size={13} />
+                <span>Force Disconnect</span>
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={reconnectingLineId === phone.id}
+                onClick={() => handleAdminReconnectLine(phone)}
+                title="Reconnect tenant WhatsApp line"
+              >
+                <span>{reconnectingLineId === phone.id ? 'Reconnecting...' : 'Reconnect'}</span>
               </Button>
             )}
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => setRemoveLineTarget(phone)}
+              title="Safely unbind dependencies and soft-remove tenant WhatsApp line"
+            >
+              <Trash2 size={13} />
+              <span>Remove</span>
+            </Button>
           </div>
         );
       }
     }
-  ], [testingPhoneId, handleSetDefaultPhone, handleTestPhoneLine, handleOpenRegisterPinModal, handleDeletePhone]);
+  ], [workspaces, testingPhoneId, reconnectingLineId, handleSetDefaultPhone, handleTestPhoneLine, handleOpenRegisterPinModal, handleAdminReconnectLine]);
 
   const auditLogColumns = useMemo(() => [
     {
@@ -819,7 +908,21 @@ export default function SystemAdminPanel({ onNavigate }) {
               title="Registered WhatsApp Business Accounts & Phone Numbers"
               icon={Smartphone}
               action={
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <select
+                    aria-label="Filter by tenant workspace"
+                    className="sarvya-input"
+                    style={{ width: 'auto', minWidth: '190px', fontSize: '12.5px' }}
+                    value={selectedTenantFilter}
+                    onChange={(e) => setSelectedTenantFilter(e.target.value)}
+                  >
+                    <option value="ALL">All Tenant Workspaces</option>
+                    {workspaces.map((w) => (
+                      <option key={w.id} value={String(w.id)}>
+                        Workspace #{w.id}: {w.name}
+                      </option>
+                    ))}
+                  </select>
                   <MetaEmbeddedSignupButton onSuccess={() => loadAdminData()} />
                   <Button variant="secondary" onClick={() => { setPhoneModalData(null); setShowPhoneModal(true); }}>
                     <Plus size={14} /> Manual Register
@@ -830,10 +933,12 @@ export default function SystemAdminPanel({ onNavigate }) {
             <CardBody>
               <DataTable
                 columns={phoneColumns}
-                data={phoneNumbers}
+                data={selectedTenantFilter === 'ALL'
+                  ? phoneNumbers
+                  : phoneNumbers.filter((p) => String(p.tenant_id || 1) === String(selectedTenantFilter))}
                 density="compact"
                 pageSize={10}
-                emptyMessage="No WhatsApp sender lines registered yet."
+                emptyMessage="No WhatsApp sender lines registered for this workspace."
               />
             </CardBody>
           </Card>
@@ -1571,15 +1676,53 @@ export default function SystemAdminPanel({ onNavigate }) {
           setShowPhoneModal(false);
           setPhoneModalData(null);
           flashSuccess('WhatsApp sender line updated and synced successfully.');
+          dispatchWhatsAppLinesChanged({ action: 'added' });
           loadAdminData();
         }}
         onAdded={() => {
           setShowPhoneModal(false);
           setPhoneModalData(null);
           flashSuccess('New WhatsApp Phone Number registered successfully.');
+          dispatchWhatsAppLinesChanged({ action: 'added' });
           loadAdminData();
         }}
         initialData={phoneModalData}
+      />
+
+      <ChangeWhatsAppLineModal
+        isOpen={Boolean(changeLineTarget)}
+        onClose={() => setChangeLineTarget(null)}
+        line={changeLineTarget}
+        apiPrefix={`/api/v1/admin/tenants/${Number(changeLineTarget?.tenant_id || 1)}/whatsapp-lines`}
+        requireReason={true}
+        onSuccess={() => {
+          flashSuccess('Tenant WhatsApp Business line updated by Super Admin.');
+          loadAdminData();
+        }}
+      />
+
+      <DisconnectWhatsAppLineModal
+        isOpen={Boolean(disconnectLineTarget)}
+        onClose={() => setDisconnectLineTarget(null)}
+        line={disconnectLineTarget}
+        apiPrefix={`/api/v1/admin/tenants/${Number(disconnectLineTarget?.tenant_id || 1)}/whatsapp-lines`}
+        requireReason={true}
+        onSuccess={() => {
+          flashSuccess('Tenant WhatsApp Business line force-disconnected.');
+          loadAdminData();
+        }}
+      />
+
+      <RemoveWhatsAppLineModal
+        isOpen={Boolean(removeLineTarget)}
+        onClose={() => setRemoveLineTarget(null)}
+        line={removeLineTarget}
+        apiPrefix={`/api/v1/admin/tenants/${Number(removeLineTarget?.tenant_id || 1)}/whatsapp-lines`}
+        requireReason={true}
+        onSuccess={() => {
+          flashSuccess('Tenant WhatsApp Business line safely unbound and removed.');
+          loadAdminData();
+        }}
       />
 
       {/* Webhook Verify Token Rotation Modal (Admin Only) */}

@@ -238,14 +238,15 @@ async function updateSettings(req, res) {
 async function handleTestConnection(req, res) {
   try {
     const { token, phoneNumberId } = req.body || {};
-    let customCreds = null;
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const customCreds = { tenantId };
     if (token || phoneNumberId) {
-      customCreds = {};
       if (token && !token.includes("••••") && !token.startsWith("EAAX_") && !token.includes("placeholder")) {
         customCreds.token = token.trim();
       }
       if (phoneNumberId) {
         customCreds.phoneNumberId = String(phoneNumberId).trim();
+        customCreds.allowInactive = true;
       }
     }
 

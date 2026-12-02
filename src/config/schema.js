@@ -279,6 +279,18 @@ function runColumnMigrations(db) {
     if (!cols.includes("last_verified_at")) {
       db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN last_verified_at DATETIME NULL");
     }
+    if (!cols.includes("is_active")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1 AFTER status");
+    }
+    if (!cols.includes("disconnected_at")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN disconnected_at DATETIME NULL AFTER last_verified_at");
+    }
+    if (!cols.includes("disconnect_reason")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN disconnect_reason VARCHAR(255) NULL AFTER disconnected_at");
+    }
+    if (!cols.includes("active_phone_number_id")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN active_phone_number_id VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN COALESCE(delete_status, 0) = 0 AND deleted_at IS NULL THEN phone_number_id ELSE NULL END) STORED AFTER phone_number_id");
+    }
   } catch (e) {}
 
   // Ensure tenants has SaaS & agency white-label columns
@@ -761,13 +773,24 @@ function runColumnMigrations(db) {
     }
   } catch (e) {}
 
-  // BUG-P3-02 FIX: Clean up redundant active WABA duplicate rows belonging to the same tenant
-  // and enforce a UNIQUE index on waba_phone_numbers(phone_number_id) when safe.
+  // BUG-P3-02 FIX + Lifecycle Re-attach Support:
+  // Clean up redundant active WABA duplicate rows belonging to the same tenant and enforce
+  // uniqueness ONLY across active non-deleted lines (via active_phone_number_id generated column),
+  // so soft-removed lines never block re-attaching the exact same phone_number_id later.
   try {
+    const wabaCols = db.prepare("DESCRIBE waba_phone_numbers").all().map(c => c.Field);
+    if (!wabaCols.includes("active_phone_number_id")) {
+      db.exec("ALTER TABLE waba_phone_numbers ADD COLUMN active_phone_number_id VARCHAR(255) GENERATED ALWAYS AS (CASE WHEN COALESCE(delete_status, 0) = 0 AND deleted_at IS NULL THEN phone_number_id ELSE NULL END) STORED AFTER phone_number_id");
+    }
+    const legacyUniq = db.prepare("SHOW INDEX FROM waba_phone_numbers WHERE Key_name = 'uniq_waba_phone_number_id'").all();
+    if (legacyUniq.length > 0) {
+      db.exec("DROP INDEX uniq_waba_phone_number_id ON waba_phone_numbers");
+    }
+
     const dupPhones = db.prepare(`
       SELECT phone_number_id, COUNT(*) as cnt, COUNT(DISTINCT tenant_id) as tenant_cnt, MIN(id) as keep_id
       FROM waba_phone_numbers
-      WHERE phone_number_id IS NOT NULL AND phone_number_id != '' AND COALESCE(delete_status, 0) = 0
+      WHERE phone_number_id IS NOT NULL AND phone_number_id != '' AND COALESCE(delete_status, 0) = 0 AND deleted_at IS NULL
       GROUP BY phone_number_id
       HAVING cnt > 1
     `).all();
@@ -775,24 +798,24 @@ function runColumnMigrations(db) {
       if (Number(dp.tenant_cnt) === 1) {
         db.prepare(`
           UPDATE waba_phone_numbers
-          SET delete_status = 1, active_status = 0, status = 'INACTIVE', updated_at = UTC_TIMESTAMP()
+          SET delete_status = 1, active_status = 0, is_active = 0, status = 'REMOVED', deleted_at = UTC_TIMESTAMP(), updated_at = UTC_TIMESTAMP()
           WHERE phone_number_id = ? AND tenant_id = (
             SELECT t_id FROM (SELECT tenant_id as t_id FROM waba_phone_numbers WHERE id = ?) as tmp
-          ) AND id != ?
+          ) AND id != ? AND COALESCE(delete_status, 0) = 0
         `).run(dp.phone_number_id, dp.keep_id, dp.keep_id);
       }
     }
-    const allDupCount = Number(db.prepare(`
+    const activeDupCount = Number(db.prepare(`
       SELECT COUNT(*) as c FROM (
-        SELECT phone_number_id FROM waba_phone_numbers
-        WHERE phone_number_id IS NOT NULL AND phone_number_id != ''
-        GROUP BY phone_number_id HAVING COUNT(*) > 1
+        SELECT active_phone_number_id FROM waba_phone_numbers
+        WHERE active_phone_number_id IS NOT NULL AND active_phone_number_id != ''
+        GROUP BY active_phone_number_id HAVING COUNT(*) > 1
       ) as dups
     `).get()?.c || 0);
-    if (allDupCount === 0) {
-      const uniqWaba = db.prepare("SHOW INDEX FROM waba_phone_numbers WHERE Key_name = 'uniq_waba_phone_number_id'").all();
-      if (uniqWaba.length === 0) {
-        db.exec("CREATE UNIQUE INDEX uniq_waba_phone_number_id ON waba_phone_numbers (phone_number_id)");
+    if (activeDupCount === 0) {
+      const uniqActive = db.prepare("SHOW INDEX FROM waba_phone_numbers WHERE Key_name = 'uniq_waba_active_phone_number_id'").all();
+      if (uniqActive.length === 0) {
+        db.exec("CREATE UNIQUE INDEX uniq_waba_active_phone_number_id ON waba_phone_numbers (active_phone_number_id)");
       }
     }
   } catch (e) {}

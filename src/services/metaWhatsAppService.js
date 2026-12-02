@@ -100,22 +100,59 @@ function getActiveCredentials() {
   if (!token || token.length < 50 || token.startsWith("EAAX_") || token.includes("placeholder") || token === "your_whatsapp_cloud_api_access_token_here") {
     token = config.WHATSAPP_API_TOKEN;
   }
-  let phoneNumberId = getSetting("WHATSAPP_PHONE_NUMBER_ID") || config.WHATSAPP_PHONE_NUMBER_ID;
+  let phoneNumberId = getSetting("WHATSAPP_PHONE_NUMBER_ID") || null;
 
-  if (!phoneNumberId) {
-    try {
-      const defaultPhone = db.prepare("SELECT phone_number_id FROM waba_phone_numbers WHERE is_default = 1").get();
+  let tenant1HasManagedLines = false;
+  try {
+    if (db) {
+      const countRow = db.prepare(`
+        SELECT COUNT(*) as total
+        FROM waba_phone_numbers
+        WHERE COALESCE(tenant_id, 1) = 1
+      `).get();
+      tenant1HasManagedLines = Number(countRow?.total || 0) > 0;
+
+      const defaultPhone = db.prepare(`
+        SELECT phone_number_id
+        FROM waba_phone_numbers
+        WHERE COALESCE(tenant_id, 1) = 1
+          AND is_default = 1
+          AND COALESCE(delete_status, 0) = 0
+          AND deleted_at IS NULL
+          AND COALESCE(is_active, 1) = 1
+          AND COALESCE(active_status, 1) = 1
+          AND UPPER(COALESCE(status, '')) NOT IN ('DISCONNECTED', 'REMOVED', 'INACTIVE')
+        LIMIT 1
+      `).get();
       if (defaultPhone?.phone_number_id) {
         phoneNumberId = defaultPhone.phone_number_id;
       } else {
-        const anyPhone = db.prepare("SELECT phone_number_id FROM waba_phone_numbers ORDER BY is_default DESC, id ASC LIMIT 1").get();
+        const anyPhone = db.prepare(`
+          SELECT phone_number_id
+          FROM waba_phone_numbers
+          WHERE COALESCE(tenant_id, 1) = 1
+            AND COALESCE(delete_status, 0) = 0
+            AND deleted_at IS NULL
+            AND COALESCE(is_active, 1) = 1
+            AND COALESCE(active_status, 1) = 1
+            AND UPPER(COALESCE(status, '')) NOT IN ('DISCONNECTED', 'REMOVED', 'INACTIVE')
+          ORDER BY is_default DESC, id ASC
+          LIMIT 1
+        `).get();
         if (anyPhone?.phone_number_id) {
           phoneNumberId = anyPhone.phone_number_id;
+        } else if (tenant1HasManagedLines) {
+          // Fail closed when all managed lines for Tenant 1 are disconnected/removed
+          phoneNumberId = null;
         }
       }
-    } catch (e) {
-      // Table might not exist or be empty
     }
+  } catch (e) {
+    // Table might not exist or be empty
+  }
+
+  if (!phoneNumberId && !tenant1HasManagedLines) {
+    phoneNumberId = config.WHATSAPP_PHONE_NUMBER_ID;
   }
 
   if (!token || token.length < 50) {
@@ -148,13 +185,18 @@ function resolveCredentials(customCredentials = null) {
     ? String(customCredentials.phoneNumberId).trim()
     : "";
 
-  // If no explicit phoneNumberId supplied and tenantId > 1, resolve only from that tenant's registered WABA lines
+  // If no explicit phoneNumberId supplied and tenantId > 1, resolve only from that tenant's active registered WABA lines
   if (!phoneNumberId && requestedTenantId && requestedTenantId > 1 && db) {
     try {
       const tenantLine = db.prepare(`
         SELECT phone_number_id, access_token, access_token_enc
         FROM waba_phone_numbers
-        WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        WHERE tenant_id = ?
+          AND COALESCE(delete_status, 0) = 0
+          AND deleted_at IS NULL
+          AND COALESCE(is_active, 1) = 1
+          AND COALESCE(active_status, 1) = 1
+          AND UPPER(COALESCE(status, '')) NOT IN ('DISCONNECTED', 'REMOVED', 'INACTIVE')
         ORDER BY is_default DESC, id ASC LIMIT 1
       `).get(requestedTenantId);
       if (tenantLine?.phone_number_id) {
@@ -173,9 +215,12 @@ function resolveCredentials(customCredentials = null) {
   if (phoneNumberId && db) {
     try {
       const line = db.prepare(`
-        SELECT tenant_id, access_token, access_token_enc
+        SELECT tenant_id, status, is_active, active_status, delete_status, deleted_at, access_token, access_token_enc
         FROM waba_phone_numbers
-        WHERE (phone_number_id = ? OR id = ?) AND COALESCE(delete_status, 0) = 0
+        WHERE (phone_number_id = ? OR id = ?)
+          AND COALESCE(delete_status, 0) = 0
+          AND deleted_at IS NULL
+        ORDER BY id DESC
         LIMIT 1
       `).get(phoneNumberId, phoneNumberId);
       if (line) {
@@ -183,6 +228,17 @@ function resolveCredentials(customCredentials = null) {
         resolvedLineTenantId = Number(line.tenant_id || 1);
         if (requestedTenantId && resolvedLineTenantId !== requestedTenantId) {
           throw new Error(`Channel line '${phoneNumberId}' does not belong to tenant #${requestedTenantId}.`);
+        }
+        const statusUpper = String(line.status || "").toUpperCase();
+        const isLineInactive =
+          Number(line.is_active ?? 1) === 0 ||
+          Number(line.active_status ?? 1) === 0 ||
+          ["DISCONNECTED", "REMOVED", "INACTIVE"].includes(statusUpper);
+        if (isLineInactive && !customCredentials?.allowInactive && !customCredentials?.token) {
+          const err = new Error(`WhatsApp line '${phoneNumberId}' is currently ${statusUpper || "DISCONNECTED"}. Reconnect it before sending.`);
+          err.statusCode = 409;
+          err.code = "WHATSAPP_LINE_DISCONNECTED";
+          throw err;
         }
         if (!token) {
           if (line.access_token_enc && String(line.access_token_enc).trim()) {
@@ -197,7 +253,7 @@ function resolveCredentials(customCredentials = null) {
         }
       }
     } catch (e) {
-      if (/does not belong to tenant/i.test(e.message)) throw e;
+      if (/does not belong to tenant|currently .*DISCONNECTED|WHATSAPP_LINE_DISCONNECTED/i.test(e.message) || e.code === "WHATSAPP_LINE_DISCONNECTED") throw e;
     }
   }
 
@@ -792,7 +848,12 @@ function resolveWabaId(customWabaId = null, tenantId = null) {
       if (numericTenantId) {
         const tenantPhone = db.prepare(`
           SELECT waba_id FROM waba_phone_numbers
-          WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+          WHERE tenant_id = ?
+            AND COALESCE(delete_status, 0) = 0
+            AND deleted_at IS NULL
+            AND COALESCE(is_active, 1) = 1
+            AND COALESCE(active_status, 1) = 1
+            AND UPPER(COALESCE(status, '')) NOT IN ('DISCONNECTED', 'REMOVED', 'INACTIVE')
             AND waba_id IS NOT NULL AND waba_id != ''
           ORDER BY is_default DESC, id ASC LIMIT 1
         `).get(numericTenantId);
@@ -813,12 +874,12 @@ function resolveWabaId(customWabaId = null, tenantId = null) {
   // 3. Check default or registered phone in waba_phone_numbers
   try {
     if (db) {
-      const defaultPhone = db.prepare("SELECT waba_id FROM waba_phone_numbers WHERE is_default = 1 AND COALESCE(delete_status, 0) = 0 AND waba_id IS NOT NULL AND waba_id != ''").get();
+      const defaultPhone = db.prepare("SELECT waba_id FROM waba_phone_numbers WHERE is_default = 1 AND COALESCE(delete_status, 0) = 0 AND deleted_at IS NULL AND COALESCE(is_active, 1) = 1 AND COALESCE(active_status, 1) = 1 AND UPPER(COALESCE(status, '')) NOT IN ('DISCONNECTED', 'REMOVED', 'INACTIVE') AND waba_id IS NOT NULL AND waba_id != ''").get();
       if (defaultPhone?.waba_id) {
         return String(defaultPhone.waba_id).trim();
       }
 
-      const anyPhone = db.prepare("SELECT waba_id FROM waba_phone_numbers WHERE COALESCE(delete_status, 0) = 0 AND waba_id IS NOT NULL AND waba_id != '' ORDER BY id ASC LIMIT 1").get();
+      const anyPhone = db.prepare("SELECT waba_id FROM waba_phone_numbers WHERE COALESCE(delete_status, 0) = 0 AND deleted_at IS NULL AND COALESCE(is_active, 1) = 1 AND COALESCE(active_status, 1) = 1 AND UPPER(COALESCE(status, '')) NOT IN ('DISCONNECTED', 'REMOVED', 'INACTIVE') AND waba_id IS NOT NULL AND waba_id != '' ORDER BY id ASC LIMIT 1").get();
       if (anyPhone?.waba_id) {
         return String(anyPhone.waba_id).trim();
       }
@@ -840,6 +901,13 @@ function resolveWabaId(customWabaId = null, tenantId = null) {
  */
 function clearTemplateCache() {
   templateCache.clear();
+}
+
+/**
+ * Invalidate cached Meta templates/line state after lifecycle updates (Change/Disconnect/Remove)
+ */
+function invalidateLineCache(tenantId = null, phoneNumberId = null) {
+  clearTemplateCache();
 }
 
 /**
@@ -1938,6 +2006,7 @@ module.exports = {
   fetchWabaTemplates,
   createWabaTemplate,
   clearTemplateCache,
+  invalidateLineCache,
   sendTemplateMessage,
   sendTextMessage,
   sendMediaMessage,

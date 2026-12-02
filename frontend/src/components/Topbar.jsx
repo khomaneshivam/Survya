@@ -172,8 +172,16 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
     checkServerHealth();
     checkMetaHealth();
     fetchWorkspaceContext();
+    const handleLinesChanged = () => {
+      checkMetaHealth();
+      fetchWorkspaceContext();
+    };
+    window.addEventListener('survya:whatsapp-lines-changed', handleLinesChanged);
     const timer = setInterval(checkServerHealth, 60000);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('survya:whatsapp-lines-changed', handleLinesChanged);
+    };
   }, [checkServerHealth, checkMetaHealth, fetchWorkspaceContext]);
 
   async function handleCreateWorkspace(e) {

@@ -901,7 +901,15 @@ class WebhookService {
     }
     if (!replyUserId) {
       try {
-        const ph = db.prepare("SELECT registered_by FROM waba_phone_numbers WHERE is_default = 1").get();
+        const ph = db.prepare(`
+          SELECT registered_by FROM waba_phone_numbers
+          WHERE COALESCE(tenant_id, 1) = ?
+            AND is_default = 1
+            AND COALESCE(delete_status, 0) = 0
+            AND deleted_at IS NULL
+            AND COALESCE(is_active, 1) = 1
+          LIMIT 1
+        `).get(tenantId);
         if (ph?.registered_by) replyUserId = ph.registered_by;
       } catch (e) {}
     }
