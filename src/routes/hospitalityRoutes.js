@@ -108,6 +108,8 @@ router.delete("/hospitality/properties/:id/physical-rooms/:roomId", authenticate
 // Facilities
 router.get("/v1/hospitality/properties/:id/facilities", authenticateToken, controller.listFacilities);
 router.get("/hospitality/properties/:id/facilities", authenticateToken, controller.listFacilities);
+router.put("/v1/hospitality/properties/:id/facilities", authenticateToken, requireWorkspaceAdmin, controller.syncFacilities);
+router.put("/hospitality/properties/:id/facilities", authenticateToken, requireWorkspaceAdmin, controller.syncFacilities);
 router.post("/v1/hospitality/properties/:id/facilities", authenticateToken, requireWorkspaceAdmin, controller.addFacility);
 router.post("/hospitality/properties/:id/facilities", authenticateToken, requireWorkspaceAdmin, controller.addFacility);
 router.put("/v1/hospitality/properties/:id/facilities/:facilityId", authenticateToken, requireWorkspaceAdmin, controller.updateFacility);

@@ -15,36 +15,39 @@ function normalizeAppSecret(val) {
 
 /**
  * Canonical Meta App Secret resolver.
- * Precedence: DB settings (valid decrypted) > config.META_APP_SECRET > process.env.META_APP_SECRET.
+ * Precedence: process.env.META_APP_SECRET > config.META_APP_SECRET > DB settings (valid decrypted).
+ * Explicit environment secrets take precedence so stale db_settings values never break webhook HMAC verification.
  */
 function resolveMetaAppSecret() {
+  const processEnvSecret = normalizeAppSecret(process.env.META_APP_SECRET);
+  const envConfigSecret = normalizeAppSecret(config.META_APP_SECRET);
+  const envSecret = processEnvSecret || envConfigSecret;
+
   const rawDbSecret = typeof getSetting === "function" ? getSetting("META_APP_SECRET") : null;
   if (typeof rawDbSecret === "string" && cryptoUtil.isEncrypted(rawDbSecret)) {
     console.error("[Webhook Security] DB META_APP_SECRET failed AES-GCM decryption and was ignored.");
   }
   const dbSecret = normalizeAppSecret(rawDbSecret);
-  const envConfigSecret = normalizeAppSecret(config.META_APP_SECRET);
-  const processEnvSecret = normalizeAppSecret(process.env.META_APP_SECRET);
 
   let appSecret = "";
   let source = "none";
-  if (dbSecret) {
-    appSecret = dbSecret;
-    source = "db_settings";
+  if (processEnvSecret) {
+    appSecret = processEnvSecret;
+    source = "process_env";
   } else if (envConfigSecret) {
     appSecret = envConfigSecret;
     source = "env_config";
-  } else if (processEnvSecret) {
-    appSecret = processEnvSecret;
-    source = "process_env";
+  } else if (dbSecret) {
+    appSecret = dbSecret;
+    source = "db_settings";
   }
 
   return {
     appSecret,
     source,
     dbSecret,
-    envSecret: envConfigSecret || processEnvSecret,
-    conflict: Boolean(dbSecret && (envConfigSecret || processEnvSecret) && dbSecret !== (envConfigSecret || processEnvSecret))
+    envSecret,
+    conflict: Boolean(dbSecret && envSecret && dbSecret !== envSecret)
   };
 }
 

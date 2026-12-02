@@ -669,6 +669,12 @@ function getDashboardSummary(tenantId = 1, user = null) {
                 OR JSON_EXTRACT(ut.metadata_json, '$.enquiry_id') = e.id
                 OR (e.flow_session_id IS NOT NULL AND e.flow_session_id = CONCAT('inapp_', ut.inapp_session_id))
                 OR (e.notes IS NOT NULL AND e.notes LIKE CONCAT('%[Ref: ', ut.reference_code, ']%'))
+                OR (
+                  ut.customer_phone IS NOT NULL AND e.phone_e164 IS NOT NULL
+                  AND RIGHT(ut.customer_phone, 10) = RIGHT(e.phone_e164, 10)
+                  AND SUBSTR(COALESCE(ut.service_date, ''), 1, 10) = SUBSTR(COALESCE(e.check_in, ''), 1, 10)
+                  AND ABS(COALESCE(ut.grand_total, 0) - COALESCE(q.total, 0)) < 0.01
+                )
               )
           )
         THEN q.total ELSE 0 END
@@ -699,6 +705,26 @@ function getDashboardSummary(tenantId = 1, user = null) {
               AND (
                 (ut.inapp_session_id IS NOT NULL AND srv.inapp_session_id = ut.inapp_session_id)
                 OR (JSON_EXTRACT(ut.metadata_json, '$.enquiry_id') IS NOT NULL AND JSON_EXTRACT(srv.metadata_json, '$.enquiry_id') = JSON_EXTRACT(ut.metadata_json, '$.enquiry_id'))
+                OR (
+                  ut.crm_record_id IS NOT NULL AND srv.crm_record_id = ut.crm_record_id
+                  AND SUBSTR(COALESCE(srv.service_date, ''), 1, 10) = SUBSTR(COALESCE(ut.service_date, ''), 1, 10)
+                  AND ABS(COALESCE(srv.grand_total, 0) - COALESCE(ut.grand_total, 0)) < 0.01
+                )
+                OR EXISTS (
+                  SELECT 1 FROM booking_enquiries be
+                  WHERE be.tenant_id = ut.tenant_id
+                    AND CONCAT('TXN-ENQ-', be.id) = ut.reference_code
+                    AND (
+                      be.notes LIKE CONCAT('%[Ref: ', srv.reference_code, ']%')
+                      OR (be.flow_session_id IS NOT NULL AND srv.inapp_session_id IS NOT NULL AND be.flow_session_id = CONCAT('inapp_', srv.inapp_session_id))
+                    )
+                )
+                OR (
+                  ut.customer_phone IS NOT NULL AND srv.customer_phone IS NOT NULL
+                  AND RIGHT(ut.customer_phone, 10) = RIGHT(srv.customer_phone, 10)
+                  AND SUBSTR(COALESCE(ut.service_date, ''), 1, 10) = SUBSTR(COALESCE(srv.service_date, ''), 1, 10)
+                  AND ABS(COALESCE(ut.grand_total, 0) - COALESCE(srv.grand_total, 0)) < 0.01
+                )
               )
           )
         )

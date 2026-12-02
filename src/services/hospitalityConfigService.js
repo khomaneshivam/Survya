@@ -205,7 +205,14 @@ function createProperty(data = {}, tenantId, userId = null) {
     }
   } catch (_) {}
   logAudit(tenantId, userId, "PROPERTY_CREATED", createdId, { name: cleanName, property_type: data.property_type || "RESORT", publication_status: pubStatus });
-  return getPropertyById(createdId, tenantId, userId, true);
+  const createdProp = getPropertyById(createdId, tenantId, userId, true);
+  try {
+    const catalogService = require("./catalogService");
+    if (typeof catalogService.syncPropertyToBusinessEntity === "function") {
+      catalogService.syncPropertyToBusinessEntity(createdProp, tenantId, userId);
+    }
+  } catch (_) {}
+  return createdProp;
 }
 
 /**
@@ -301,7 +308,14 @@ function updateProperty(propertyId, data = {}, tenantId, userId = null, isAdmin 
     before: { name: existing.name, city: existing.city, state: existing.state, publication_status: existing.publication_status },
     after: { name: name !== undefined ? name : existing.name, city: city !== undefined ? city : existing.city, state: state !== undefined ? state : existing.state }
   });
-  return getPropertyById(propertyId, tenantId, userId, isAdmin);
+  const updatedProp = getPropertyById(propertyId, tenantId, userId, isAdmin);
+  try {
+    const catalogService = require("./catalogService");
+    if (typeof catalogService.syncPropertyToBusinessEntity === "function") {
+      catalogService.syncPropertyToBusinessEntity(updatedProp, tenantId, userId);
+    }
+  } catch (_) {}
+  return updatedProp;
 }
 
 /**
@@ -1189,6 +1203,21 @@ function deletePhysicalRoom(roomId, propertyId = 1, tenantId = 1) {
  * -------------------------------------------------------------------------
  */
 
+const STANDARD_HOSPITALITY_AMENITIES = [
+  { name: "Beachfront Access", category: "Recreation & Outdoors", icon: "waves" },
+  { name: "Restaurant / Dining", category: "Dining & Refreshments", icon: "utensils" },
+  { name: "Free Wi-Fi", category: "Connectivity & Comfort", icon: "wifi" },
+  { name: "Free On-Site Parking", category: "Transport & Parking", icon: "car" },
+  { name: "Pet Friendly", category: "Guest Services", icon: "heart" },
+  { name: "Pick & Drop Service", category: "Transport & Parking", icon: "bus" },
+  { name: "Doctor on Call", category: "Safety & Wellness", icon: "stethoscope" },
+  { name: "Room Service", category: "Dining & Refreshments", icon: "concierge-bell" },
+  { name: "Power Backup", category: "Essentials", icon: "zap" },
+  { name: "CCTV Security", category: "Safety & Wellness", icon: "shield-check" },
+  { name: "Garden", category: "Recreation & Outdoors", icon: "trees" },
+  { name: "Sea-View Balconies", category: "Room & View Features", icon: "sun" }
+];
+
 function listFacilities(propertyId = 1, tenantId = 1, category = null) {
   let sql = `
     SELECT * FROM hospitality_facilities
@@ -1206,15 +1235,83 @@ function listFacilities(propertyId = 1, tenantId = 1, category = null) {
 function addFacility(propertyId = 1, data = {}, tenantId = 1) {
   assertPropertyOwnedByTenant(propertyId, tenantId);
   const { name, category = "General", description = "", icon = "", is_featured = 0, is_active = 1 } = data;
-  if (!name) throw new Error("Facility name is required.");
+  const cleanName = String(name || "").trim();
+  if (!cleanName) throw new Error("Facility name is required.");
+
+  const existing = db.prepare(`
+    SELECT * FROM hospitality_facilities
+    WHERE property_id = ? AND tenant_id = ? AND LOWER(TRIM(name)) = LOWER(?)
+    LIMIT 1
+  `).get(propertyId, tenantId, cleanName);
+
+  if (existing) {
+    db.prepare(`
+      UPDATE hospitality_facilities
+      SET category = ?, description = ?, icon = ?, is_featured = ?, is_active = ?
+      WHERE id = ? AND property_id = ? AND tenant_id = ?
+    `).run(category, description, icon, is_featured ? 1 : 0, is_active ? 1 : 0, existing.id, propertyId, tenantId);
+    return db.prepare("SELECT * FROM hospitality_facilities WHERE id = ? AND tenant_id = ?").get(existing.id, tenantId);
+  }
 
   const result = db.prepare(`
     INSERT INTO hospitality_facilities (
       tenant_id, property_id, category, name, description, icon, is_featured, is_active
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(tenantId, propertyId, category, name, description, icon, is_featured ? 1 : 0, is_active ? 1 : 0);
+  `).run(tenantId, propertyId, category, cleanName, description, icon, is_featured ? 1 : 0, is_active ? 1 : 0);
 
   return db.prepare("SELECT * FROM hospitality_facilities WHERE id = ? AND tenant_id = ?").get(result.lastInsertRowid, tenantId);
+}
+
+/**
+ * Atomically replace/sync a property's active facilities & amenities list
+ */
+function syncFacilities(propertyId = 1, facilitiesInput = [], tenantId = 1, userId = "system") {
+  assertPropertyOwnedByTenant(propertyId, tenantId);
+  const rawList = Array.isArray(facilitiesInput) ? facilitiesInput : [];
+  const standardLookup = new Map(STANDARD_HOSPITALITY_AMENITIES.map((a) => [a.name.toLowerCase(), a]));
+  const deduped = new Map();
+
+  for (const entry of rawList) {
+    const rawName = typeof entry === "string" ? entry : entry?.name;
+    const cleanName = String(rawName || "").trim();
+    if (!cleanName) continue;
+    if (typeof entry === "object" && entry !== null && (entry.is_active === false || entry.is_active === 0)) continue;
+    const key = cleanName.toLowerCase();
+    if (!deduped.has(key)) {
+      const preset = standardLookup.get(key);
+      deduped.set(key, {
+        name: cleanName,
+        category: (typeof entry === "object" && entry?.category) || preset?.category || "General",
+        description: (typeof entry === "object" && entry?.description) || "",
+        icon: (typeof entry === "object" && entry?.icon) || preset?.icon || "",
+        is_featured: (typeof entry === "object" && entry?.is_featured) ? 1 : 0
+      });
+    }
+  }
+
+  const existingRows = db.prepare(`
+    SELECT * FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ?
+  `).all(propertyId, tenantId);
+
+  const tx = db.transaction(() => {
+    for (const row of existingRows) {
+      const key = String(row.name || "").trim().toLowerCase();
+      if (!deduped.has(key)) {
+        db.prepare("DELETE FROM hospitality_facilities WHERE id = ? AND property_id = ? AND tenant_id = ?").run(row.id, propertyId, tenantId);
+      }
+    }
+    for (const item of deduped.values()) {
+      addFacility(propertyId, { ...item, is_active: 1 }, tenantId);
+    }
+  });
+  tx();
+
+  logAudit(tenantId, userId, "PROPERTY_FACILITIES_UPDATED", propertyId, {
+    count: deduped.size,
+    amenities: Array.from(deduped.values()).map((f) => f.name)
+  });
+
+  return listFacilities(propertyId, tenantId);
 }
 
 function updateFacility(facilityId, propertyId = 1, data = {}, tenantId = 1) {
@@ -1402,6 +1499,8 @@ module.exports = {
   updatePhysicalRoom,
   deletePhysicalRoom,
   listFacilities,
+  syncFacilities,
+  STANDARD_HOSPITALITY_AMENITIES,
   addFacility,
   updateFacility,
   deleteFacility,

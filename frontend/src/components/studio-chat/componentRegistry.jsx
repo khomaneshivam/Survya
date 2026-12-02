@@ -160,12 +160,19 @@ export function renderConversationalStep({
 
   // Dynamic Form or Requirement Collection
   if ((screenType === 'DYNAMIC_FORM' || screenType === 'FORM' || componentType === 'requirement_collection' || componentType === 'dynamic_form') && fields.length > 0) {
+    const scopedInitialValues = {};
+    fields.forEach((f) => {
+      if (f?.fieldKey && stateData && stateData[f.fieldKey] !== undefined) {
+        scopedInitialValues[f.fieldKey] = stateData[f.fieldKey];
+      }
+    });
     return (
       <div className="chat-card-embed">
         <DynamicFormScreen
+          key={screen.screenKey || screen.id || 'dynamic-form'}
           screen={screen}
           fields={fields}
-          initialValues={stateData}
+          initialValues={scopedInitialValues}
           serverFieldErrors={serverFieldErrors}
           experience={experience}
           submitting={submitting}

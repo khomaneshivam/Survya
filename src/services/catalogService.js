@@ -16,10 +16,17 @@ function slugify(text) {
  * ENTITY MANAGEMENT
  */
 function listEntities(tenantId = 1, domain = null, userId = null, isAdmin = true) {
-  let query = "SELECT * FROM business_entities WHERE tenant_id = ?";
-  const params = [tenantId];
+  const numericTenantId = Number(tenantId) || 1;
+  if (!domain || String(domain).toUpperCase() === "HOSPITALITY") {
+    try {
+      syncPropertiesToEntities(numericTenantId, userId);
+    } catch (_) {}
+  }
+
+  let query = "SELECT * FROM business_entities WHERE tenant_id = ? AND COALESCE(active, 1) = 1";
+  const params = [numericTenantId];
   if (!isAdmin && userId) {
-    query += " AND user_id = ?";
+    query += " AND (user_id = ? OR user_id IS NULL)";
     params.push(userId);
   }
   if (domain) {
@@ -27,7 +34,123 @@ function listEntities(tenantId = 1, domain = null, userId = null, isAdmin = true
     params.push(domain.toUpperCase());
   }
   query += " ORDER BY id ASC";
-  return db.prepare(query).all(...params);
+  const rows = db.prepare(query).all(...params);
+  return rows.map((row) => {
+    let parsedSettings = {};
+    try {
+      parsedSettings = row.settings_json ? JSON.parse(row.settings_json) : {};
+    } catch (_) {}
+    return {
+      ...row,
+      property_id: parsedSettings.property_id ? Number(parsedSettings.property_id) : null
+    };
+  });
+}
+
+/**
+ * Ensure a hospitality property has a corresponding business_entities row so
+ * Survya Studio Branding & Connections and /x/:slug can link and resolve it cleanly.
+ */
+function syncPropertyToBusinessEntity(prop, tenantId = 1, userId = null) {
+  if (!prop || !prop.id || !prop.name) return null;
+  const numericTenantId = Number(prop.tenant_id || tenantId) || 1;
+  const propId = Number(prop.id);
+  const cleanName = String(prop.name).trim();
+
+  let existing = db.prepare(`
+    SELECT * FROM business_entities
+    WHERE tenant_id = ? AND JSON_EXTRACT(settings_json, '$.property_id') = ?
+    LIMIT 1
+  `).get(numericTenantId, propId);
+
+  if (!existing) {
+    existing = db.prepare(`
+      SELECT * FROM business_entities
+      WHERE tenant_id = ? AND UPPER(domain) = 'HOSPITALITY' AND LOWER(TRIM(name)) = LOWER(?)
+      ORDER BY id ASC LIMIT 1
+    `).get(numericTenantId, cleanName);
+  }
+
+  const compactSettings = JSON.stringify({ property_id: propId });
+  if (existing) {
+    let mergedSettings = {};
+    try {
+      mergedSettings = existing.settings_json ? JSON.parse(existing.settings_json) : {};
+    } catch (_) {}
+    mergedSettings.property_id = propId;
+    let settingsStr = JSON.stringify(mergedSettings);
+    if (settingsStr.length > 240) settingsStr = compactSettings;
+
+    db.prepare(`
+      UPDATE business_entities
+      SET name = ?,
+          domain = 'HOSPITALITY',
+          description = COALESCE(NULLIF(?, ''), description),
+          logo_url = COALESCE(NULLIF(?, ''), logo_url),
+          banner_url = COALESCE(NULLIF(?, ''), banner_url),
+          phone_e164 = COALESCE(NULLIF(?, ''), phone_e164),
+          email = COALESCE(NULLIF(?, ''), email),
+          city = COALESCE(NULLIF(?, ''), city),
+          state = COALESCE(NULLIF(?, ''), state),
+          currency = COALESCE(NULLIF(?, ''), currency),
+          checkin_time = COALESCE(NULLIF(?, ''), checkin_time),
+          checkout_time = COALESCE(NULLIF(?, ''), checkout_time),
+          status = 'ACTIVE',
+          settings_json = ?
+      WHERE id = ? AND tenant_id = ?
+    `).run(
+      cleanName,
+      prop.description || "",
+      prop.logo_url || "",
+      prop.cover_image_url || "",
+      prop.phone || "",
+      prop.email || "",
+      prop.city || prop.district || "",
+      prop.state || "",
+      prop.currency || "INR",
+      prop.check_in_time || "14:00",
+      prop.check_out_time || "11:00",
+      settingsStr,
+      existing.id,
+      numericTenantId
+    );
+    return getEntityById(existing.id);
+  }
+
+  return createEntity({
+    name: cleanName,
+    domain: "HOSPITALITY",
+    description: prop.description || null,
+    logo_url: prop.logo_url || null,
+    banner_url: prop.cover_image_url || null,
+    phone_e164: String(prop.phone || "0000000000").trim(),
+    email: prop.email || null,
+    city: String(prop.city || prop.district || "India").trim(),
+    state: prop.state || null,
+    currency: prop.currency || "INR",
+    checkin_time: prop.check_in_time || "14:00",
+    checkout_time: prop.check_out_time || "11:00",
+    status: "ACTIVE",
+    settings_json: compactSettings
+  }, numericTenantId, userId || prop.user_id || null);
+}
+
+function syncPropertiesToEntities(tenantId = 1, userId = null) {
+  const numericTenantId = Number(tenantId) || 1;
+  const props = db.prepare(`
+    SELECT * FROM properties
+    WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+    ORDER BY id ASC
+  `).all(numericTenantId);
+
+  const synced = [];
+  for (const prop of props) {
+    try {
+      const ent = syncPropertyToBusinessEntity(prop, numericTenantId, userId);
+      if (ent) synced.push(ent);
+    } catch (_) {}
+  }
+  return synced;
 }
 
 function getEntityById(id) {
@@ -88,7 +211,7 @@ function createEntity(data, tenantId = 1, userId = null) {
     data.checkin_time || (data.domain === 'HOSPITALITY' ? '14:00' : null),
     data.checkout_time || (data.domain === 'HOSPITALITY' ? '11:00' : null),
     data.status || 'ACTIVE',
-    JSON.stringify(data.settings || {})
+    typeof data.settings_json === 'string' ? data.settings_json : JSON.stringify(data.settings || {})
   );
 
   return getEntityById(info.lastInsertRowid);
@@ -723,6 +846,8 @@ function importCatalogCsv(entityId, csvString, tenantId = 1) {
 
 module.exports = {
   listEntities,
+  syncPropertyToBusinessEntity,
+  syncPropertiesToEntities,
   getEntityById,
   getEntityBySlug,
   createEntity,

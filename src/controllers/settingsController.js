@@ -56,8 +56,8 @@ async function getSettings(req, res) {
     }
 
     const secretMeta = resolveMetaAppSecret();
-    if (!safeSettings.META_APP_SECRET && secretMeta.envSecret && platformAdmin) {
-      safeSettings.META_APP_SECRET = maskSecret(secretMeta.envSecret);
+    if (platformAdmin && secretMeta.appSecret) {
+      safeSettings.META_APP_SECRET = maskSecret(secretMeta.appSecret);
     }
 
     return res.status(200).json({

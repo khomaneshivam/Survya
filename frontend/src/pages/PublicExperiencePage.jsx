@@ -223,9 +223,16 @@ export default function PublicExperiencePage({
         const item = catalogItems.find((i) => String(i.id) === String(payload.selectedItemId));
         setStateData((prev) => ({ ...prev, selectedItemId: payload.selectedItemId, selectedItem: item, selectedItemTitle: item?.title }));
       }
-      const formSummary = payload.formValues
-        ? Object.values(payload.formValues).filter((v) => v !== undefined && v !== null && String(v).trim() !== '').join(', ')
-        : '';
+      const curFields = curScr ? (formFieldsByScreen[curScr.id] || []) : [];
+      const curFieldKeys = curFields.length > 0 ? new Set(curFields.map((f) => f.fieldKey).filter(Boolean)) : null;
+      const scopedFormEntries = payload.formValues
+        ? Object.entries(payload.formValues).filter(
+            ([k, v]) => (!curFieldKeys || curFieldKeys.has(k)) && v !== undefined && v !== null && String(v).trim() !== '' && typeof v !== 'object'
+          )
+        : [];
+      const formSummary = scopedFormEntries
+        .map(([, v]) => (typeof v === 'boolean' ? 'Confirmed' : String(v)))
+        .join(', ');
       setTranscript((prev) => [
         ...prev,
         { id: `p_u_${Date.now()}`, role: 'customer', summary: formSummary || (payload.selectedItemId ? 'Selected option' : 'Submitted step') },
