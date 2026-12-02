@@ -710,7 +710,7 @@ class WebhookService {
     const simulated = Boolean(rawValue?.is_simulation || msg?.is_simulation);
     const owner = resolveWhatsAppContext(channelAccountId, { simulation: simulated });
     if (!owner && (channelAccountId || process.env.NODE_ENV === "production")) {
-      console.warn("[Webhook] Rejected inbound from unknown receiving account.");
+      console.warn(`[Webhook] Rejected inbound from unknown or inactive receiving account (phone_number_id=${channelAccountId || "none"}, simulated=${simulated}).`);
       return null;
     }
     const tenantId = owner?.tenantId || 1;
@@ -1858,7 +1858,7 @@ class WebhookService {
       )
     `;
 
-    const cteParams = [tenantId, rawPhone, cleanDigits, withPlus, tenantId, cleanDigits, rawPhone];
+    const cteParams = [tenantId, cand1, cand2, cand3, tenantId, cand2, cand1];
 
     // Count total messages for this contact
     let totalCount = 0;
@@ -1890,7 +1890,7 @@ class WebhookService {
     const oldestTime = rows.length > 0 ? rows[0].received_at : null;
 
     return {
-      phone: cleanDigits || rawPhone,
+      phone: cand2 || cand1,
       messages: rows,
       total: totalCount,
       hasMore,
