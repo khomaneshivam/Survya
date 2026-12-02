@@ -43,6 +43,7 @@ export default function BroadcastPage() {
   const [campaignName, setCampaignName] = useState('');
   const [phoneNumbers, setPhoneNumbers] = useState([]);
   const [selectedPhoneId, setSelectedPhoneId] = useState('');
+  const [step1Errors, setStep1Errors] = useState({});
   const [showAddPhoneModal, setShowAddPhoneModal] = useState(false);
   const [templates, setTemplates] = useState([]);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
@@ -544,6 +545,7 @@ export default function BroadcastPage() {
     if (!uploadedFile) return;
 
     setFile(uploadedFile);
+    setStep1Errors(prev => ({ ...prev, file: null }));
     setParsingFile(true);
 
     try {
@@ -1234,21 +1236,34 @@ export default function BroadcastPage() {
 
               <div className="grid-responsive-2col" style={{ marginBottom: '20px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#3A3A3E', marginBottom: '6px' }}>
+                  <label htmlFor="broadcast-campaign-name" style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#3A3A3E', marginBottom: '6px' }}>
                     Campaign Name <span style={{ color: 'var(--error)' }}>*</span>
                   </label>
                   <input
+                    id="broadcast-campaign-name"
                     type="text"
                     className="saas-input"
                     placeholder="e.g. Diwali Weekend Promo 2026"
                     value={campaignName}
-                    onChange={e => setCampaignName(e.target.value)}
+                    aria-invalid={Boolean(step1Errors.campaignName)}
+                    style={step1Errors.campaignName ? { borderColor: '#DC2626', background: '#FEF2F2' } : undefined}
+                    onChange={e => {
+                      setCampaignName(e.target.value);
+                      if (step1Errors.campaignName && e.target.value.trim()) {
+                        setStep1Errors(prev => ({ ...prev, campaignName: null }));
+                      }
+                    }}
                   />
+                  {step1Errors.campaignName && (
+                    <div role="alert" style={{ fontSize: '0.72rem', color: '#DC2626', fontWeight: 600, marginTop: '4px' }}>
+                      {step1Errors.campaignName}
+                    </div>
+                  )}
                 </div>
 
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 600, color: '#3A3A3E' }}>
+                    <label htmlFor="broadcast-sender-line" style={{ fontSize: '0.8rem', fontWeight: 600, color: '#3A3A3E' }}>
                       WhatsApp Sender Line <span style={{ color: 'var(--error)' }}>*</span>
                     </label>
                     <button
@@ -1296,9 +1311,17 @@ export default function BroadcastPage() {
                     </div>
                   ) : (
                     <select
+                      id="broadcast-sender-line"
                       className="saas-input"
                       value={selectedPhoneId}
-                      onChange={e => setSelectedPhoneId(e.target.value)}
+                      aria-invalid={Boolean(step1Errors.selectedPhoneId)}
+                      style={step1Errors.selectedPhoneId ? { borderColor: '#DC2626', background: '#FEF2F2' } : undefined}
+                      onChange={e => {
+                        setSelectedPhoneId(e.target.value);
+                        if (step1Errors.selectedPhoneId && e.target.value) {
+                          setStep1Errors(prev => ({ ...prev, selectedPhoneId: null }));
+                        }
+                      }}
                     >
                       {phoneNumbers.map(p => {
                         const val = p.phone_number_id || p.id;
@@ -1309,6 +1332,11 @@ export default function BroadcastPage() {
                         );
                       })}
                     </select>
+                  )}
+                  {step1Errors.selectedPhoneId && (
+                    <div role="alert" style={{ fontSize: '0.72rem', color: '#DC2626', fontWeight: 600, marginTop: '4px' }}>
+                      {step1Errors.selectedPhoneId}
+                    </div>
                   )}
                 </div>
               </div>
@@ -1536,15 +1564,40 @@ export default function BroadcastPage() {
                 </div>
               )}
 
+              {step1Errors.file && (
+                <div role="alert" style={{ marginTop: '10px', padding: '8px 12px', borderRadius: '8px', background: '#FEF2F2', border: '1px solid #FCA5A5', color: '#991B1B', fontSize: '0.78rem', fontWeight: 600 }}>
+                  {step1Errors.file}
+                </div>
+              )}
+
               {/* Next Step Button */}
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
                 <button
                   type="button"
                   onClick={() => {
+                    const nextErrors = {};
+                    if (!String(campaignName || '').trim()) {
+                      nextErrors.campaignName = 'Please enter a Campaign Name.';
+                    }
+                    if (!selectedPhoneId) {
+                      nextErrors.selectedPhoneId = 'Please select or connect a WhatsApp Sender Line.';
+                    }
                     if (!file) {
-                      alert('Please upload a recipient contact file first.');
+                      nextErrors.file = 'Please upload a recipient contact file (.xlsx, .xls, or .csv) first.';
+                    }
+                    if (Object.keys(nextErrors).length > 0) {
+                      setStep1Errors(nextErrors);
+                      const firstId = nextErrors.campaignName
+                        ? 'broadcast-campaign-name'
+                        : nextErrors.selectedPhoneId
+                          ? 'broadcast-sender-line'
+                          : null;
+                      if (firstId && typeof document !== 'undefined') {
+                        document.getElementById(firstId)?.focus();
+                      }
                       return;
                     }
+                    setStep1Errors({});
                     setCurrentStep(2);
                   }}
                   className="btn btn-primary"

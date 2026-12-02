@@ -45,14 +45,20 @@ export default function InboxCommerceDrawer({
   const [offlineMethod, setOfflineMethod] = useState('CASH');
   const [submittingOffline, setSubmittingOffline] = useState(false);
 
+  const normalizeTarget = (p) => {
+    const raw = String(p || '').trim();
+    if (/^inapp_\d+$/i.test(raw)) return raw.toLowerCase();
+    return raw.replace(/\D/g, '') || raw;
+  };
+
   // 1. Fetch drawer context
   const fetchDrawerContext = useCallback(async () => {
     if (!customerPhone) return;
     try {
       setLoading(true);
-      const cleanPhone = String(customerPhone).replace(/\D/g, '');
+      const cleanPhone = normalizeTarget(customerPhone);
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`/api/v1/transactions/drawer-context/${cleanPhone}`, { headers });
+      const res = await fetch(`/api/v1/transactions/drawer-context/${encodeURIComponent(cleanPhone)}`, { headers });
       const json = await res.json();
       if (json.success) {
         setData(json);
@@ -103,7 +109,7 @@ export default function InboxCommerceDrawer({
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {})
       };
-      const cleanPhone = String(customerPhone).replace(/\D/g, '');
+      const cleanPhone = normalizeTarget(customerPhone);
 
       const res = await fetch('/api/v1/transactions/quick-link', {
         method: 'POST',
@@ -186,7 +192,7 @@ export default function InboxCommerceDrawer({
 
   // 5. Quick Action 4: Drop In-App /x/ link
   const handleSendInappLink = () => {
-    const cleanPhone = String(customerPhone).replace(/\D/g, '');
+    const cleanPhone = normalizeTarget(customerPhone);
     const inappUrl = `${window.location.origin}/public/x/experience?phone=${cleanPhone}`;
     if (onInsertMessage) {
       onInsertMessage(

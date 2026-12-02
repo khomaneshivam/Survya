@@ -259,16 +259,27 @@ export default function BookingsOrdersPage() {
       key: 'reference_code',
       header: 'Reference',
       sortable: true,
-      render: (v, txn) => (
-        <div>
-          <span style={{ fontFamily: 'var(--font-mono, monospace)', fontWeight: 700, color: '#171719' }}>
-            {v}
-          </span>
-          <div style={{ fontSize: '0.725rem', color: '#96969C' }}>
-            {new Date(txn.created_at).toLocaleDateString('en-IN')}
+      render: (v, txn) => {
+        let meta = txn.metadata_json;
+        if (typeof meta === 'string') {
+          try { meta = JSON.parse(meta); } catch { meta = null; }
+        }
+        return (
+          <div>
+            <span style={{ fontFamily: 'var(--font-mono, monospace)', fontWeight: 700, color: '#171719' }}>
+              {v}
+            </span>
+            {meta?.enquiry_ref && meta.enquiry_ref !== v && (
+              <div style={{ fontSize: '0.68rem', color: '#2F5219', fontWeight: 600 }}>
+                Linked: {meta.enquiry_ref}
+              </div>
+            )}
+            <div style={{ fontSize: '0.725rem', color: '#96969C' }}>
+              {new Date(txn.created_at).toLocaleDateString('en-IN')}
+            </div>
           </div>
-        </div>
-      )
+        );
+      }
     },
     {
       key: 'customer_name',

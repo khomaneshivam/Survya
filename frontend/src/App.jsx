@@ -143,18 +143,29 @@ class ErrorBoundary extends React.Component {
   }
 }
 
+const AUTH_HASHES = new Set(['login', 'signup', 'register']);
+
 function getInitialActiveTab() {
   if (typeof window !== 'undefined' && window.location.hash) {
     const raw = window.location.hash.replace('#', '').trim();
-    if (raw) return raw;
+    if (raw && !AUTH_HASHES.has(raw.toLowerCase())) return raw;
   }
   if (typeof localStorage !== 'undefined') {
     try {
       const saved = localStorage.getItem('sarvya_active_tab');
-      if (saved) return saved;
+      if (saved && !AUTH_HASHES.has(saved.toLowerCase())) return saved;
     } catch (_) {}
   }
   return 'dashboard';
+}
+
+function getInitialAuthView() {
+  if (typeof window !== 'undefined' && window.location.hash) {
+    const h = window.location.hash.replace('#', '').trim().toLowerCase();
+    if (h === 'login') return 'login';
+    if (h === 'signup' || h === 'register') return 'register';
+  }
+  return 'landing';
 }
 
 function AppContent() {
@@ -162,12 +173,23 @@ function AppContent() {
   const [activeTab, setActiveTabState] = useState(getInitialActiveTab);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [authView, setAuthView] = useState('landing');
+  const [authView, setAuthView] = useState(getInitialAuthView);
 
-  // Deep-linking & history synchronization
+  const navigateAuthView = useCallback((nextView) => {
+    setAuthView(nextView);
+    if (typeof window !== 'undefined') {
+      const nextHash = nextView === 'login' ? '#login' : nextView === 'register' ? '#signup' : '';
+      try {
+        const target = `${window.location.pathname}${window.location.search}${nextHash}`;
+        window.history.replaceState(null, '', target);
+      } catch (_) {}
+    }
+  }, []);
+
+  // Deep-linking & history synchronization (only track dashboard tabs while authenticated)
   const setActiveTab = useCallback((nextTab) => {
     setActiveTabState(nextTab);
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && !AUTH_HASHES.has(String(nextTab || '').toLowerCase())) {
       try {
         localStorage.setItem('sarvya_active_tab', nextTab);
         if (window.location.hash.replace('#', '') !== nextTab) {
@@ -177,11 +199,37 @@ function AppContent() {
     }
   }, []);
 
+  // Sync authView on logout / hash changes when unauthenticated, and prevent #dashboard lingering after logout
+  useEffect(() => {
+    if (!isAuthenticated && !loading && typeof window !== 'undefined') {
+      const h = window.location.hash.replace('#', '').trim().toLowerCase();
+      if (h === 'login') {
+        setAuthView('login');
+      } else if (h === 'signup' || h === 'register') {
+        setAuthView('register');
+      } else if (h) {
+        setAuthView('login');
+        try {
+          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#login`);
+        } catch (_) {}
+      }
+    } else if (isAuthenticated && AUTH_HASHES.has(window.location.hash.replace('#', '').trim().toLowerCase())) {
+      setActiveTab('dashboard');
+    }
+  }, [isAuthenticated, loading, setActiveTab]);
+
   // Sync state if user clicks browser back/forward buttons or hash changes externally
   useEffect(() => {
     const handlePopState = () => {
       const hashTab = window.location.hash.replace('#', '').trim();
-      if (hashTab && hashTab !== activeTab) {
+      const lower = hashTab.toLowerCase();
+      if (!isAuthenticated) {
+        if (lower === 'login') setAuthView('login');
+        else if (lower === 'signup' || lower === 'register') setAuthView('register');
+        else if (!lower) setAuthView('landing');
+        return;
+      }
+      if (hashTab && !AUTH_HASHES.has(lower) && hashTab !== activeTab) {
         setActiveTabState(hashTab);
         try {
           localStorage.setItem('sarvya_active_tab', hashTab);
@@ -194,7 +242,7 @@ function AppContent() {
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('hashchange', handlePopState);
     };
-  }, [activeTab]);
+  }, [activeTab, isAuthenticated]);
 
   // Client-side RBAC + Domain Guard: enforce Platform Super-Admin, Workspace Admin, and Plan-Scoped Domain views
   useEffect(() => {
@@ -253,8 +301,8 @@ function AppContent() {
       return (
         <Suspense fallback={<FullPageLoader />}>
           <LandingPage
-            onGetStarted={() => setAuthView('register')}
-            onSignIn={() => setAuthView('login')}
+            onGetStarted={() => navigateAuthView('register')}
+            onSignIn={() => navigateAuthView('login')}
           />
         </Suspense>
       );
@@ -263,8 +311,8 @@ function AppContent() {
       return (
         <Suspense fallback={<FullPageLoader />}>
           <RegisterPage
-            onSwitchToLogin={() => setAuthView('login')}
-            onBackToLanding={() => setAuthView('landing')}
+            onSwitchToLogin={() => navigateAuthView('login')}
+            onBackToLanding={() => navigateAuthView('landing')}
           />
         </Suspense>
       );
@@ -272,8 +320,8 @@ function AppContent() {
     return (
       <Suspense fallback={<FullPageLoader />}>
         <LoginPage
-          onSwitchToRegister={() => setAuthView('register')}
-          onBackToLanding={() => setAuthView('landing')}
+          onSwitchToRegister={() => navigateAuthView('register')}
+          onBackToLanding={() => navigateAuthView('landing')}
         />
       </Suspense>
     );

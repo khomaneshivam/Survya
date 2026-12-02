@@ -446,7 +446,7 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="app-content-container" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <PageHeader
         title="SARVYA Connect — WhatsApp Messaging"
         actions={

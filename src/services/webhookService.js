@@ -8,8 +8,26 @@ const broadcastEngine = require("./broadcastEngine");
 const metaWhatsAppService = require("./metaWhatsAppService");
 const isSandboxOrTestPhone = (phone) => {
   if (!phone) return true;
+  if (/^inapp_\d+$/i.test(String(phone).trim())) return true;
   const p = String(phone).replace(/\D/g, "");
   return p === "919876543210" || p.startsWith("9190000") || p.startsWith("9112345") || p.startsWith("0000");
+};
+
+const normalizePhoneKey = (phone) => {
+  const raw = String(phone || "").trim();
+  if (/^inapp_\d+$/i.test(raw)) return raw.toLowerCase();
+  return raw.replace(/\D/g, "");
+};
+
+const getPhoneCandidates = (phone) => {
+  const raw = String(phone || "").trim();
+  if (/^inapp_\d+$/i.test(raw)) {
+    const lower = raw.toLowerCase();
+    return [raw, lower, lower];
+  }
+  const cleanDigits = raw.replace(/\D/g, "");
+  const withPlus = cleanDigits ? `+${cleanDigits}` : raw;
+  return [raw, cleanDigits || raw, withPlus || raw];
 };
 
 const parseUtcMs = (val) => {
@@ -228,7 +246,7 @@ class WebhookService {
    * Pauses automated bot responses for a specific phone number (Durable DB Staff Takeover)
    */
   pauseBotForPhone(phone, durationMs = 3600000, options = {}) {
-    const clean = String(phone || "").replace(/\D/g, "");
+    const clean = normalizePhoneKey(phone);
     if (!clean) return 0;
     const tenantId = Number(options.tenantId || 1);
     const phoneNumberId = String(options.phoneNumberId || "");
@@ -262,7 +280,7 @@ class WebhookService {
    * Resumes automated bot responses for a specific phone number (Durable DB)
    */
   resumeBotForPhone(phone, options = {}) {
-    const clean = String(phone || "").replace(/\D/g, "");
+    const clean = normalizePhoneKey(phone);
     if (!clean) return false;
     const tenantId = Number(options.tenantId || 1);
     const phoneNumberId = options.phoneNumberId ? String(options.phoneNumberId) : null;
@@ -295,7 +313,7 @@ class WebhookService {
    * Checks whether the bot is currently paused for a phone number (Durable DB lookup)
    */
   isBotPausedForPhone(phone, options = {}) {
-    const clean = String(phone || "").replace(/\D/g, "");
+    const clean = normalizePhoneKey(phone);
     if (!clean) return false;
     const tenantId = Number(options.tenantId || 1);
     const phoneNumberId = String(options.phoneNumberId || "");
@@ -328,8 +346,8 @@ class WebhookService {
    * Retrieves bot status and pause expiry for a phone number (Durable DB lookup)
    */
   getBotStatus(phone, options = {}) {
-    const clean = String(phone || "").replace(/\D/g, "");
-    const tenantId = Number(options.tenantId || 1);
+    const clean = normalizePhoneKey(phone);
+    const tenantId = Number(options.tenant_id || options.tenantId || 1);
     const phoneNumberId = String(options.phoneNumberId || "");
     let isPaused = false;
     let expiresAtIso = null;
@@ -1726,9 +1744,7 @@ class WebhookService {
    */
   markConversationAsRead(phone, tenantId = 1) {
     if (!phone) return { updated: 0 };
-    const rawPhone = String(phone).trim();
-    const cleanDigits = rawPhone.replace(/\D/g, "");
-    const withPlus = cleanDigits ? `+${cleanDigits}` : "";
+    const [cand1, cand2, cand3] = getPhoneCandidates(phone);
 
     const result = db.prepare(`
       UPDATE customer_replies 
@@ -1736,7 +1752,7 @@ class WebhookService {
       WHERE tenant_id = ? AND deleted_at IS NULL
         AND (from_phone = ? OR from_phone = ? OR from_phone = ?)
         AND is_read = 0
-    `).run(tenantId, rawPhone, cleanDigits, withPlus);
+    `).run(tenantId, cand1, cand2, cand3);
 
     return { updated: result.changes };
   }
@@ -1746,15 +1762,13 @@ class WebhookService {
    */
   getConversationMessages({ phone, limit = 100, before = null, offset = 0, tenantId = 1 }) {
     if (!phone) return { phone: "", messages: [], total: 0, hasMore: false };
-    const rawPhone = String(phone).trim();
-    const cleanDigits = rawPhone.replace(/\D/g, "");
-    const withPlus = cleanDigits ? `+${cleanDigits}` : "";
+    const [cand1, cand2, cand3] = getPhoneCandidates(phone);
 
     const parsedLimit = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 500);
     const parsedOffset = Math.max(parseInt(offset, 10) || 0, 0);
 
     const conditions = ["m.tenant_id = ?", "m.deleted_at IS NULL", "(m.from_phone = ? OR m.from_phone = ? OR m.from_phone = ?)"];
-    const params = [tenantId, rawPhone, cleanDigits, withPlus];
+    const params = [tenantId, cand1, cand2, cand3];
 
     if (before && String(before).trim()) {
       conditions.push("m.received_at < ?");

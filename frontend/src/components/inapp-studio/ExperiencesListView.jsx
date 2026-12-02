@@ -266,12 +266,12 @@ export default function ExperiencesListView({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* Top Action Bar */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '280px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '240px', flexWrap: 'wrap' }}>
           <SearchInput
             value={searchTerm}
             onChange={e => setSearchTerm(e.target.value)}
-            placeholder="Search experiences by name or slug..."
-            style={{ maxWidth: '340px' }}
+            placeholder="Search experiences..."
+            style={{ maxWidth: '340px', width: '100%' }}
           />
 
           <select

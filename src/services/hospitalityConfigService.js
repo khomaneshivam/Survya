@@ -191,6 +191,19 @@ function createProperty(data = {}, tenantId, userId = null) {
   );
 
   const createdId = Number(res.lastInsertRowid);
+  try {
+    const existingTaxCount = Number(
+      db.prepare("SELECT COUNT(*) as c FROM hospitality_tax_rules WHERE property_id = ? AND tenant_id = ?").get(createdId, Number(tenantId))?.c || 0
+    );
+    if (existingTaxCount === 0) {
+      db.prepare(`
+        INSERT INTO hospitality_tax_rules (tenant_id, property_id, tax_name, percentage, min_slab_rate, max_slab_rate, is_active, created_at)
+        VALUES
+          (?, ?, 'GST 12% (Standard Slab <= ₹7,500)', 12, 0, 7500, 1, UTC_TIMESTAMP()),
+          (?, ?, 'GST 18% (Luxury Slab > ₹7,500)', 18, 7501, 999999, 1, UTC_TIMESTAMP())
+      `).run(Number(tenantId), createdId, Number(tenantId), createdId);
+    }
+  } catch (_) {}
   logAudit(tenantId, userId, "PROPERTY_CREATED", createdId, { name: cleanName, property_type: data.property_type || "RESORT", publication_status: pubStatus });
   return getPropertyById(createdId, tenantId, userId, true);
 }
@@ -400,6 +413,14 @@ function duplicateProperty(propertyId, data = {}, tenantId, userId = null, isAdm
     `).run(tenantId, targetPropId, pol.policy_type, pol.title, pol.content || '', pol.rules_json || null);
   }
 
+  const srcTaxRules = db.prepare("SELECT * FROM hospitality_tax_rules WHERE property_id = ? AND tenant_id = ?").all(propertyId, tenantId);
+  for (const tax of srcTaxRules) {
+    db.prepare(`
+      INSERT INTO hospitality_tax_rules (tenant_id, property_id, tax_name, percentage, min_slab_rate, max_slab_rate, is_active, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+    `).run(tenantId, targetPropId, tax.tax_name, tax.percentage, tax.min_slab_rate ?? 0, tax.max_slab_rate ?? 999999, tax.is_active ?? 1);
+  }
+
   logAudit(tenantId, userId, "PROPERTY_DUPLICATED", targetPropId, { sourcePropertyId: propertyId, copiedRooms: roomMap.size });
   return created;
 }
@@ -459,6 +480,109 @@ function unpublishProperty(propertyId, tenantId = 1, userId = null, isAdmin = fa
  * ROOM CATEGORY MANAGEMENT
  * -------------------------------------------------------------------------
  */
+
+function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
+  if (!room || !room.id) return null;
+  try {
+    const numTenantId = Number(tenantId) || 1;
+    const entity = db.prepare(`
+      SELECT id FROM business_entities
+      WHERE tenant_id = ? AND COALESCE(active, 1) = 1
+      ORDER BY CASE WHEN UPPER(domain) IN ('HOSPITALITY', 'RESORT', 'HOTEL') THEN 0 ELSE 1 END, id ASC
+      LIMIT 1
+    `).get(numTenantId);
+    if (!entity?.id) return null;
+
+    const existing = db.prepare(`
+      SELECT * FROM catalog_items
+      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        AND (
+          JSON_EXTRACT(attributes_json, '$.room_type_id') = ?
+          OR title = ?
+          OR (? IS NOT NULL AND title = ?)
+        )
+      ORDER BY CASE WHEN JSON_EXTRACT(attributes_json, '$.room_type_id') = ? THEN 0 ELSE 1 END, id ASC
+      LIMIT 1
+    `).get(numTenantId, Number(room.id), room.name, previousName, previousName, Number(room.id));
+
+    let curAttrs = {};
+    if (existing?.attributes_json) {
+      try { curAttrs = JSON.parse(existing.attributes_json); } catch (_) {}
+    }
+    const mergedAttrs = JSON.stringify({
+      ...curAttrs,
+      room_type_id: Number(room.id),
+      property_id: Number(room.property_id || 1)
+    });
+    const isAct = room.active === 0 || room.status === "ARCHIVED" ? 0 : 1;
+    const gstPct = Number(room.base_rate || 0) > 7500 ? 18 : 12;
+
+    if (existing) {
+      db.prepare(`
+        UPDATE catalog_items
+        SET title = ?, base_price = ?, description = COALESCE(NULLIF(?, ''), description),
+            image_url = COALESCE(NULLIF(?, ''), image_url),
+            max_adults = ?, max_children = ?, bed_type = COALESCE(?, bed_type),
+            inventory_mode = 'DATE_RANGE', is_active = ?, active_status = ?,
+            attributes_json = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND tenant_id = ?
+      `).run(
+        room.name,
+        Number(room.base_rate || 0),
+        room.description || "",
+        room.primary_image_url || "",
+        Number(room.max_adults || 2),
+        Number(room.max_children || 1),
+        room.bed_type || null,
+        isAct,
+        isAct,
+        mergedAttrs,
+        existing.id,
+        numTenantId
+      );
+      return existing.id;
+    }
+
+    const baseSlug = String(room.name || `room-${room.id}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || `room-${room.id}`;
+    const slug = `${baseSlug}-${room.id}`;
+    const res = db.prepare(`
+      INSERT INTO catalog_items (
+        tenant_id, entity_id, item_type, category_name, title, slug, sku,
+        description, image_url, base_price, gst_percent, tax_rate,
+        inventory_mode, max_adults, max_children, bed_type,
+        is_active, active_status, delete_status, attributes_json,
+        created_at, updated_at
+      ) VALUES (
+        ?, ?, 'ROOM', 'Rooms & Villas', ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        'DATE_RANGE', ?, ?, ?,
+        ?, ?, 0, ?,
+        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      )
+    `).run(
+      numTenantId,
+      entity.id,
+      room.name,
+      slug,
+      room.room_code || `RM-${room.id}`,
+      room.description || "",
+      room.primary_image_url || null,
+      Number(room.base_rate || 0),
+      gstPct,
+      gstPct,
+      Number(room.max_adults || 2),
+      Number(room.max_children || 1),
+      room.bed_type || "Queen Bed",
+      isAct,
+      isAct,
+      mergedAttrs
+    );
+    return Number(res.lastInsertRowid);
+  } catch (syncErr) {
+    console.warn("[Hospitality->Catalog Sync] Notice:", syncErr.message);
+    return null;
+  }
+}
 
 function listRoomCategories(propertyId = 1, tenantId = 1) {
   const rows = db.prepare(`
@@ -577,7 +701,9 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
 
   const newId = result.lastInsertRowid;
   logAudit(tenantId, userId, "ROOM_CATEGORY_CREATED", newId, { name, propertyId });
-  return getRoomCategoryById(newId, propertyId, tenantId);
+  const createdRoom = getRoomCategoryById(newId, propertyId, tenantId);
+  syncRoomTypeToCatalog(tenantId, createdRoom);
+  return createdRoom;
 }
 
 function updateRoomCategory(roomTypeId, propertyId = 1, data = {}, tenantId = 1, userId = "system") {
@@ -631,16 +757,20 @@ function updateRoomCategory(roomTypeId, propertyId = 1, data = {}, tenantId = 1,
   );
 
   logAudit(tenantId, userId, "ROOM_CATEGORY_UPDATED", roomTypeId, { fields: Object.keys(data) });
-  return getRoomCategoryById(roomTypeId, propertyId, tenantId);
+  const updatedRoom = getRoomCategoryById(roomTypeId, propertyId, tenantId);
+  syncRoomTypeToCatalog(tenantId, updatedRoom, existing.name);
+  return updatedRoom;
 }
 
 function archiveRoomCategory(roomTypeId, propertyId = 1, tenantId = 1, userId = "system") {
+  const existing = getRoomCategoryById(roomTypeId, propertyId, tenantId);
   db.prepare(`
     UPDATE room_types
     SET active = 0, status = 'ARCHIVED', updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND property_id = ? AND tenant_id = ?
   `).run(roomTypeId, propertyId, tenantId);
 
+  if (existing) syncRoomTypeToCatalog(tenantId, { ...existing, active: 0, status: "ARCHIVED" }, existing.name);
   logAudit(tenantId, userId, "ROOM_CATEGORY_ARCHIVED", roomTypeId, { status: "ARCHIVED" });
   return { success: true, message: "Room category archived." };
 }
@@ -1192,6 +1322,7 @@ function getSetupOverview(propertyId, tenantId) {
   const ratePlansCount = Number(db.prepare("SELECT COUNT(*) as c FROM hospitality_rate_plans WHERE property_id = ? AND tenant_id = ? AND is_active = 1").get(resolvedPropId, resolvedTenantId)?.c || 0);
   const facilitiesCount = Number(db.prepare("SELECT COUNT(*) as c FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ? AND is_active = 1").get(resolvedPropId, resolvedTenantId)?.c || 0);
   const policiesCount = Number(db.prepare("SELECT COUNT(*) as c FROM hospitality_policies WHERE property_id = ? AND tenant_id = ?").get(resolvedPropId, resolvedTenantId)?.c || 0);
+  const taxRulesCount = Number(db.prepare("SELECT COUNT(*) as c FROM hospitality_tax_rules WHERE property_id = ? AND tenant_id = ? AND is_active = 1").get(resolvedPropId, resolvedTenantId)?.c || 0);
   const faqsCount = Number(db.prepare("SELECT COUNT(*) as c FROM hospitality_faqs WHERE property_id = ? AND tenant_id = ? AND is_active = 1").get(resolvedPropId, resolvedTenantId)?.c || 0);
   const seasonalRatesCount = Number(db.prepare("SELECT COUNT(*) as c FROM hospitality_seasonal_rates WHERE property_id = ? AND tenant_id = ? AND active = 1").get(resolvedPropId, resolvedTenantId)?.c || 0);
 
@@ -1228,7 +1359,8 @@ function getSetupOverview(propertyId, tenantId) {
       seasonalPeriods: seasonalRatesCount,
       facilities: facilitiesCount,
       policies: policiesCount,
-      faqs: faqsCount
+      faqs: faqsCount,
+      taxRules: taxRulesCount
     },
     checks: {
       basic_info: { label: "Property Info & Address", passed: Boolean(prop.name) },
@@ -1238,7 +1370,7 @@ function getSetupOverview(propertyId, tenantId) {
       rate_plans: { label: "Meal & Rate Plans", passed: ratePlansCount > 0 },
       policies: { label: "Property Policies", passed: policiesCount >= 2 },
       facilities: { label: "Resort Facilities", passed: facilitiesCount >= 3 },
-      tax_rules: { label: "GST Tax Rules", passed: true }
+      tax_rules: { label: "GST Tax Rules", passed: taxRulesCount > 0 }
     },
     recentAudits
   };

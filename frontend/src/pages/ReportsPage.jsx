@@ -399,6 +399,7 @@ export default function ReportsPage() {
 
   // Calculate deep reporting statistics
   const totalTargeted = overview?.totalRecipients || 0;
+  const totalSavedContacts = overview?.totalSavedContacts ?? 0;
   const totalSent = overview?.totalSent || 0;
   const totalDelivered = overview?.totalDelivered || 0;
   const totalRead = overview?.totalRead || 0;
@@ -1043,7 +1044,7 @@ export default function ReportsPage() {
       {/* =========================================================================
           KEY TELEMETRY METRIC CARDS
           ========================================================================= */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '14px', marginBottom: '24px' }}>
+      <div className="sarvya-grid-5" style={{ marginBottom: '24px' }}>
         {/* Deliverability Quality Tier */}
         <div className="saas-card" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1076,17 +1077,17 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Total Recipients */}
+        {/* Total Contacts */}
         <div className="saas-card" style={{ padding: '18px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Total Contacts</span>
             <Users size={16} color="#67676B" />
           </div>
           <div style={{ fontSize: '1.65rem', fontWeight: 800, color: '#171719', marginTop: '6px' }}>
-            {totalTargeted.toLocaleString()}
+            {(totalSavedContacts > 0 ? totalSavedContacts : totalTargeted).toLocaleString()}
           </div>
           <div style={{ fontSize: '0.72rem', color: '#67676B', marginTop: '4px' }}>
-            {totalSent.toLocaleString()} dispatched msgs
+            {totalTargeted.toLocaleString()} campaign targeted • {totalSent.toLocaleString()} sent
           </div>
         </div>
 

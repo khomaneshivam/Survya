@@ -248,25 +248,25 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
   return (
     <header ref={headerRef} className="app-topbar">
       {/* Left: Mobile toggle, Workspace Switcher, Breadcrumb */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
         <button
           type="button"
           onClick={() => setMobileOpen((prev) => !prev)}
           className="sarvya-btn sarvya-btn-secondary sarvya-btn-sm mobile-menu-btn"
           aria-label="Open navigation menu"
-          style={{ padding: '6px' }}
+          style={{ padding: '6px', flexShrink: 0 }}
         >
           <Menu size={18} />
         </button>
 
         {/* Workspace & Agency Switcher: Clean Popover for All Authenticated Users */}
-        <div style={{ position: 'relative' }}>
+        <div style={{ position: 'relative', minWidth: 0, flexShrink: 1 }}>
           <button
             type="button"
             className="sarvya-btn sarvya-btn-secondary sarvya-btn-sm"
             onClick={() => setOpenMenu(openMenu === 'workspace' ? null : 'workspace')}
             aria-expanded={openMenu === 'workspace'}
-            style={{ maxWidth: '240px', justifyContent: 'space-between', gap: '8px' }}
+            style={{ maxWidth: 'clamp(145px, 17vw, 230px)', width: '100%', justifyContent: 'space-between', gap: '6px' }}
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
               <Building size={14} color="var(--sarvya-blue)" style={{ flexShrink: 0 }} />
@@ -406,11 +406,11 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
         </div>
 
         {/* Breadcrumb */}
-        <div className="topbar-sender-chip" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text-secondary)', minWidth: 0 }}>
-          <span>{currentMeta.module}</span>
-          <ChevronRight size={13} color="var(--text-muted)" />
-          <span style={{ color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {currentMeta.title}
+        <div className="topbar-sender-chip" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text-secondary)', minWidth: 0, flexShrink: 0, maxWidth: '100%' }}>
+          <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{currentMeta.module}</span>
+          <ChevronRight size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+          <span style={{ color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
+            {activeTab === 'settings' ? (isWorkspaceAdmin ? 'Team & Settings' : 'My Account & Preferences') : currentMeta.title}
           </span>
         </div>
       </div>
@@ -418,7 +418,7 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
       {/* Right: Global Search, Quick Create, Meta Pill, Notifications, Help, Profile */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
         {/* Global Search */}
-        <div className="topbar-ist-clock" style={{ position: 'relative', width: '210px' }}>
+        <div className="topbar-ist-clock" style={{ position: 'relative', width: 'clamp(140px, 14vw, 200px)' }}>
           <Search size={14} className="sarvya-search-icon" />
           <input
             type="search"

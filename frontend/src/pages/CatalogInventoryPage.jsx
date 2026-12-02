@@ -172,44 +172,59 @@ export default function CatalogInventoryPage() {
 
   // 1. Fetch Entities
   const fetchEntities = useCallback(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const res = await fetch('/api/v1/entities', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal
       });
       const data = await res.json();
-      if (data.success && data.entities.length > 0) {
+      if (data.success && Array.isArray(data.entities) && data.entities.length > 0) {
         setEntities(data.entities);
-        if (!selectedEntityId) {
-          setSelectedEntityId(data.entities[0].id);
-        }
+        setSelectedEntityId((prev) => prev || data.entities[0].id);
+      } else {
+        setEntities([]);
+        setLoading(false);
       }
     } catch (err) {
       console.error('Failed to load entities:', err);
+      setLoading(false);
+    } finally {
+      clearTimeout(timer);
     }
-  }, [token, selectedEntityId]);
+  }, [token]);
 
   // 2. Fetch Categories & Items
   const fetchCatalogData = useCallback(async (entityId) => {
-    if (!entityId) return;
+    if (!entityId) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const [catRes, itemRes] = await Promise.all([
         fetch(`/api/v1/entities/${entityId}/categories`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
         }),
         fetch(`/api/v1/entities/${entityId}/items`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal
         })
       ]);
 
-      const catData = await catRes.json();
-      const itemData = await itemRes.json();
+      const catData = catRes.ok ? await catRes.json().catch(() => ({})) : {};
+      const itemData = itemRes.ok ? await itemRes.json().catch(() => ({})) : {};
 
-      if (catData.success) setCategories(catData.categories);
-      if (itemData.success) setItems(itemData.items);
+      if (catData.success) setCategories(catData.categories || []);
+      if (itemData.success) setItems(itemData.items || []);
     } catch (err) {
       showToast('Error loading catalog records', 'error');
     } finally {
+      clearTimeout(timer);
       setLoading(false);
     }
   }, [token]);
@@ -644,7 +659,7 @@ export default function CatalogInventoryPage() {
   ];
 
   return (
-    <div className="sarvya-page-container">
+    <div className="app-content-container">
       {/* Toast Notification */}
       {notification && (
         <div style={{
@@ -813,7 +828,7 @@ export default function CatalogInventoryPage() {
       </div>
 
       {/* 4-Tab Navigation Bar */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', borderBottom: '2px solid #E5E7EB', paddingBottom: '12px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '20px', borderBottom: '2px solid #E5E7EB', paddingBottom: '12px' }}>
         <button
           type="button"
           onClick={() => setMainTab('items')}

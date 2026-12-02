@@ -732,6 +732,78 @@ async function recordOfflinePayment(tenantId = 1, txnId, {
 /**
  * Retrieve transaction with items by ID
  */
+function buildFallbackLineItemsForTransaction(txn) {
+  if (!txn) return [];
+  const meta = typeof txn.metadata_json === "string" ? safeJsonParse(txn.metadata_json) : (txn.metadata_json || {});
+  const subtotalAmt = Number(txn.subtotal_amount || 0);
+  const taxAmt = Number(txn.tax_amount || 0);
+  const grandAmt = Number(txn.grand_total || (subtotalAmt + taxAmt));
+
+  let nights = Number(meta?.nights || 0) || 1;
+  if (txn.service_date && txn.service_end_date) {
+    const diff = Math.round((new Date(txn.service_end_date) - new Date(txn.service_date)) / 86400000);
+    if (diff > 0) nights = diff;
+  }
+
+  // Try recovering original itemized quote breakdown if this transaction originated from a CRM enquiry
+  const refEnqMatch = /^TXN-ENQ-(\d+)$/i.exec(String(txn.reference_code || ""));
+  const enqId = meta?.enquiry_id || (refEnqMatch ? Number(refEnqMatch[1]) : null);
+  if (enqId) {
+    try {
+      const latestQuote = db.prepare(`
+        SELECT q.items_json, q.subtotal, q.tax_total, q.total, e.room_preference, e.rooms_requested, r.name as room_type_name
+        FROM booking_enquiries e
+        LEFT JOIN room_types r ON r.id = e.room_type_id
+        LEFT JOIN quotes q ON q.enquiry_id = e.id
+        WHERE e.id = ? AND e.tenant_id = ?
+        ORDER BY q.id DESC LIMIT 1
+      `).get(enqId, Number(txn.tenant_id) || 1);
+
+      if (latestQuote?.items_json) {
+        const qItems = safeJsonParse(latestQuote.items_json);
+        if (Array.isArray(qItems) && qItems.length > 0) {
+          const qSub = Number(latestQuote.subtotal || subtotalAmt || 0);
+          const qTax = Number(latestQuote.tax_total ?? taxAmt ?? 0);
+          const effTaxPct = qSub > 0 && qTax > 0 ? Number(((qTax / qSub) * 100).toFixed(2)) : 0;
+          const totalBase = qItems.reduce((s, it) => s + Number(it.amount || (Number(it.quantity || 1) * Number(it.nights || nights) * Number(it.unit_rate || 0))), 0);
+          return qItems.map((it) => {
+            const qty = Math.max(1, Number(it.quantity || 1));
+            const dur = Math.max(1, Number(it.nights || nights));
+            const baseAmt = Number(it.amount ?? (qty * dur * Number(it.unit_rate || 0)));
+            const unitP = Number(it.unit_rate ?? (baseAmt / (qty * dur)));
+            const ratio = totalBase > 0 ? (baseAmt / totalBase) : (1 / qItems.length);
+            const itemTax = Number((qTax * ratio).toFixed(2));
+            return {
+              item_title: it.description || latestQuote.room_type_name || latestQuote.room_preference || "Room Stay",
+              quantity: qty,
+              duration_units: dur,
+              unit_label: "night",
+              unit_price: Number(unitP.toFixed(2)),
+              tax_percent: effTaxPct,
+              tax_amount: itemTax,
+              line_total: Number((baseAmt + itemTax).toFixed(2))
+            };
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  const taxPct = subtotalAmt > 0 && taxAmt > 0 ? Number(((taxAmt / subtotalAmt) * 100).toFixed(2)) : 0;
+  const fallbackName = meta?.room_type_name || meta?.room_preference || meta?.itemTitle || (txn.transaction_type === "HOSPITALITY_STAY" || txn.transaction_type === "BOOKING" ? "Room / Villa Stay" : (txn.notes || "Order Item"));
+  const isStay = txn.transaction_type === "BOOKING" || txn.transaction_type === "HOSPITALITY_STAY";
+  return [{
+    item_title: isStay ? `${fallbackName} (${nights} night${nights === 1 ? "" : "s"})` : fallbackName,
+    quantity: 1,
+    duration_units: nights,
+    unit_label: isStay ? "night" : "unit",
+    unit_price: Number(((subtotalAmt || grandAmt) / Math.max(1, nights)).toFixed(2)),
+    tax_percent: taxPct,
+    tax_amount: taxAmt,
+    line_total: grandAmt
+  }];
+}
+
 function getTransactionById(tenantId = 1, txnId) {
   const numericTenantId = Number(tenantId) || 1;
   const txn = db.prepare(`
@@ -754,13 +826,18 @@ function getTransactionById(tenantId = 1, txnId) {
     ORDER BY id ASC
   `).all(txn.id);
 
+  const normalizedMeta = txn.metadata_json ? safeJsonParse(txn.metadata_json) : null;
+  const mappedItems = items.length > 0
+    ? items.map(item => ({
+        ...item,
+        addons_json: item.addons_json ? safeJsonParse(item.addons_json) : null
+      }))
+    : buildFallbackLineItemsForTransaction({ ...txn, metadata_json: normalizedMeta });
+
   return {
     ...txn,
-    items: items.map(item => ({
-      ...item,
-      addons_json: item.addons_json ? safeJsonParse(item.addons_json) : null
-    })),
-    metadata_json: txn.metadata_json ? safeJsonParse(txn.metadata_json) : null
+    items: mappedItems,
+    metadata_json: normalizedMeta
   };
 }
 
@@ -789,13 +866,18 @@ function getTransactionByRef(tenantId = 1, referenceCode) {
     ORDER BY id ASC
   `).all(txn.id);
 
+  const normalizedMeta = txn.metadata_json ? safeJsonParse(txn.metadata_json) : null;
+  const mappedItems = items.length > 0
+    ? items.map(item => ({
+        ...item,
+        addons_json: item.addons_json ? safeJsonParse(item.addons_json) : null
+      }))
+    : buildFallbackLineItemsForTransaction({ ...txn, metadata_json: normalizedMeta });
+
   return {
     ...txn,
-    items: items.map(item => ({
-      ...item,
-      addons_json: item.addons_json ? safeJsonParse(item.addons_json) : null
-    })),
-    metadata_json: txn.metadata_json ? safeJsonParse(txn.metadata_json) : null
+    items: mappedItems,
+    metadata_json: normalizedMeta
   };
 }
 
@@ -815,7 +897,36 @@ function listTransactions(tenantId = 1, options = {}) {
     offset = 0
   } = options;
 
-  let whereSql = `WHERE t.tenant_id = ? AND t.delete_status = 0`;
+  // Hide redundant TXN-ENQ-* duplicates when a canonical SRV-* stay already covers the same enquiry/inapp_session
+  let whereSql = `
+    WHERE t.tenant_id = ? AND t.delete_status = 0
+      AND NOT (
+        t.reference_code LIKE 'TXN-ENQ-%'
+        AND EXISTS (
+          SELECT 1 FROM universal_transactions srv
+          WHERE srv.tenant_id = t.tenant_id
+            AND srv.delete_status = 0
+            AND srv.id <> t.id
+            AND srv.reference_code NOT LIKE 'TXN-ENQ-%'
+            AND (
+              (t.inapp_session_id IS NOT NULL AND srv.inapp_session_id = t.inapp_session_id)
+              OR (
+                JSON_EXTRACT(t.metadata_json, '$.enquiry_id') IS NOT NULL
+                AND JSON_EXTRACT(srv.metadata_json, '$.enquiry_id') = JSON_EXTRACT(t.metadata_json, '$.enquiry_id')
+              )
+              OR EXISTS (
+                SELECT 1 FROM booking_enquiries be
+                WHERE be.tenant_id = t.tenant_id
+                  AND CONCAT('TXN-ENQ-', be.id) = t.reference_code
+                  AND (
+                    be.notes LIKE CONCAT('%[Ref: ', srv.reference_code, ']%')
+                    OR (be.flow_session_id IS NOT NULL AND be.flow_session_id = CONCAT('inapp_', srv.inapp_session_id))
+                  )
+              )
+            )
+        )
+      )
+  `;
   const params = [numericTenantId];
 
   if (transactionType) {
@@ -875,22 +986,34 @@ function listTransactions(tenantId = 1, options = {}) {
  */
 function getCommerceDrawerContext(tenantId = 1, customerPhone) {
   const numericTenantId = Number(tenantId) || 1;
-  const cleanPhone = String(customerPhone || "").trim().replace(/\D/g, "");
+  const rawPhone = String(customerPhone || "").trim();
+  const isVirtualInapp = /^inapp_(\d+)$/i.exec(rawPhone);
+  const cleanPhone = isVirtualInapp ? rawPhone.toLowerCase() : rawPhone.replace(/\D/g, "");
 
   if (!cleanPhone) {
     return { success: false, reason: "Phone number required" };
   }
 
-  // 1. Transactions for this phone
-  const txns = db.prepare(`
-    SELECT t.*, ml.name as location_name, mpm.name as payment_mode_name
-    FROM universal_transactions t
-    LEFT JOIN master_locations ml ON ml.id = t.master_location_id AND ml.delete_status = 0
-    LEFT JOIN master_payment_modes mpm ON mpm.id = t.master_payment_mode_id AND mpm.delete_status = 0
-    WHERE t.tenant_id = ? AND t.customer_phone = ? AND t.delete_status = 0
-    ORDER BY t.created_at DESC
-    LIMIT 5
-  `).all(numericTenantId, cleanPhone);
+  // 1. Transactions for this phone (or virtual in-app session id)
+  const txns = isVirtualInapp
+    ? db.prepare(`
+        SELECT t.*, ml.name as location_name, mpm.name as payment_mode_name
+        FROM universal_transactions t
+        LEFT JOIN master_locations ml ON ml.id = t.master_location_id AND ml.delete_status = 0
+        LEFT JOIN master_payment_modes mpm ON mpm.id = t.master_payment_mode_id AND mpm.delete_status = 0
+        WHERE t.tenant_id = ? AND (t.inapp_session_id = ? OR t.customer_phone = ?) AND t.delete_status = 0
+        ORDER BY t.created_at DESC
+        LIMIT 5
+      `).all(numericTenantId, isVirtualInapp[1], cleanPhone)
+    : db.prepare(`
+        SELECT t.*, ml.name as location_name, mpm.name as payment_mode_name
+        FROM universal_transactions t
+        LEFT JOIN master_locations ml ON ml.id = t.master_location_id AND ml.delete_status = 0
+        LEFT JOIN master_payment_modes mpm ON mpm.id = t.master_payment_mode_id AND mpm.delete_status = 0
+        WHERE t.tenant_id = ? AND t.customer_phone = ? AND t.delete_status = 0
+        ORDER BY t.created_at DESC
+        LIMIT 5
+      `).all(numericTenantId, cleanPhone);
 
   // 2. Active hold for this phone (by session_ref or customer_phone)
   const activeHold = db.prepare(`
@@ -946,16 +1069,19 @@ function getCommerceDrawerContext(tenantId = 1, customerPhone) {
  * Generate clean printable HTML GST Tax Invoice / Booking Voucher
  */
 function generatePrintableReceiptHtml(transaction, items = [], tenant = {}) {
-  const isBooking = transaction.transaction_type === "BOOKING";
+  const isBooking = transaction.transaction_type === "BOOKING" || transaction.transaction_type === "HOSPITALITY_STAY";
   const isAppointment = transaction.transaction_type === "APPOINTMENT";
   const docTitle = isBooking ? "BOOKING VOUCHER & TAX INVOICE" : (isAppointment ? "APPOINTMENT CONFIRMATION" : "GST TAX INVOICE");
+  const displayItems = (Array.isArray(items) && items.length > 0)
+    ? items
+    : buildFallbackLineItemsForTransaction(transaction);
 
   const tenantName = tenant.name || "SARVYA Enterprise Merchant";
   const tenantGstin = tenant.gstin || "27AADCS1234F1Z5";
   const locationName = transaction.location_name || tenantName;
   const locationAddr = transaction.location_address || "Mumbai, Maharashtra, India";
 
-  const rowsHtml = items.map((it, idx) => `
+  const rowsHtml = displayItems.map((it, idx) => `
     <tr>
       <td style="padding: 10px; border-bottom: 1px solid #E5E5E8; text-align: center;">${idx + 1}</td>
       <td style="padding: 10px; border-bottom: 1px solid #E5E5E8;">

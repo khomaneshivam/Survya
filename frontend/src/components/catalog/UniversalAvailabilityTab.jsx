@@ -108,18 +108,30 @@ export default function UniversalAvailabilityTab({ token, selectedEntityId, show
   ], []);
 
   const fetchItems = useCallback(async () => {
+    setLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      setLoading(true);
-      const res = await fetch(`/api/v1/universal/items?entityId=${selectedEntityId || ''}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await res.json();
+      const headers = { Authorization: `Bearer ${token}` };
+      const entityParam = selectedEntityId ? `?entityId=${selectedEntityId}` : '';
+      const [itemRes, slotRes] = await Promise.all([
+        fetch(`/api/v1/universal/items${entityParam}`, { headers, signal: controller.signal }),
+        fetch(`/api/v1/universal/availability/slots${entityParam}`, { headers, signal: controller.signal }).catch(() => null)
+      ]);
+      const data = itemRes.ok ? await itemRes.json().catch(() => ({})) : {};
       if (data.success) {
         setItems(data.items || []);
+      }
+      if (slotRes && slotRes.ok) {
+        const sData = await slotRes.json().catch(() => ({}));
+        if (sData.success && Array.isArray(sData.slots)) {
+          setSlots(sData.slots);
+        }
       }
     } catch (err) {
       console.warn('Failed to fetch items for availability:', err.message);
     } finally {
+      clearTimeout(timer);
       setLoading(false);
     }
   }, [token, selectedEntityId]);
@@ -188,9 +200,9 @@ export default function UniversalAvailabilityTab({ token, selectedEntityId, show
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px', minWidth: 0 }}>
       {/* 4-Mode Availability Explanation Strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '14px' }}>
         <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '14px' }}>
           <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
             <Layers size={15} color="#2563EB" />
@@ -233,9 +245,9 @@ export default function UniversalAvailabilityTab({ token, selectedEntityId, show
       </div>
 
       {/* Real-Time Stock & Capacity Table */}
-      <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <div>
+      <div style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '12px', padding: '20px', minWidth: 0 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+          <div style={{ minWidth: 0, flex: '1 1 260px' }}>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, color: '#111827', margin: 0 }}>
               Live Stock & Inventory Capacity
             </h3>
@@ -243,7 +255,7 @@ export default function UniversalAvailabilityTab({ token, selectedEntityId, show
               Real-time available quantities deducting active 15-minute customer WhatsApp holds.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}>
             <button
               type="button"
               onClick={fetchItems}

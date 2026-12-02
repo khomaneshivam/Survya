@@ -48,6 +48,7 @@ export default function InAppStudioPage() {
   const [loading, setLoading] = useState(true);
   const [selectedExperience, setSelectedExperience] = useState(null);
   const [simulatorExp, setSimulatorExp] = useState(null);
+  const [simulatorPreview, setSimulatorPreview] = useState(null);
 
   // Share link form
   const [shareForm, setShareForm] = useState({
@@ -85,12 +86,8 @@ export default function InAppStudioPage() {
       if (expData.success) {
         const list = expData.data || [];
         setExperiences(list);
-        if (!simulatorExp && list.length > 0) {
-          setSimulatorExp(list[0]);
-        }
-        if (!shareForm.experienceId && list.length > 0) {
-          setShareForm((f) => ({ ...f, experienceId: String(list[0].id) }));
-        }
+        setSimulatorExp((prev) => prev || list[0] || null);
+        setShareForm((f) => (!f.experienceId && list.length > 0 ? { ...f, experienceId: String(list[0].id) } : f));
       }
       const ovData = await ovRes.json();
       if (ovData.success) setOverview(ovData.data);
@@ -103,11 +100,70 @@ export default function InAppStudioPage() {
     } finally {
       setLoading(false);
     }
-  }, [token, simulatorExp, shareForm.experienceId]);
+  }, [token]);
 
   useEffect(() => {
     loadExperiences();
   }, [loadExperiences]);
+
+  // Load local preview snapshot for DRAFT / non-published experiences in Simulator
+  useEffect(() => {
+    let cancelled = false;
+    async function loadDraftSimData() {
+      if (studioTab !== 'simulator' || !simulatorExp?.id || simulatorExp.status === 'PUBLISHED') {
+        setSimulatorPreview(null);
+        return;
+      }
+      try {
+        const res = await fetch(`/api/v1/inapp/experiences/${simulatorExp.id}`, { headers: getAuthHeaders(token) });
+        const json = await res.json();
+        if (cancelled || !json.success || !json.data) return;
+        const raw = json.data;
+        const parseJson = (val, fb) => {
+          if (val && typeof val === 'object') return val;
+          try { return JSON.parse(val || JSON.stringify(fb)); } catch { return fb; }
+        };
+        const normalizedScreens = (raw.screens || []).map((s, idx) => ({
+          id: s.id,
+          screenKey: s.screen_key || s.screenKey,
+          title: s.title || '',
+          subtitle: s.subtitle || '',
+          screenType: s.screen_type || s.screenType || 'DYNAMIC_FORM',
+          config: parseJson(s.config_json, s.config || {}),
+          navigationRules: parseJson(s.transitions_json, s.navigationRules || {}),
+          displayOrder: s.display_order ?? idx
+        }));
+        const fieldsMap = {};
+        for (const s of (raw.screens || [])) {
+          fieldsMap[s.id] = (s.fields || []).map((f) => ({
+            id: f.id,
+            fieldKey: f.field_key || f.fieldKey,
+            label: f.label,
+            fieldType: f.field_type || f.fieldType || 'TEXT',
+            required: Boolean(f.required),
+            placeholder: f.placeholder || '',
+            options: parseJson(f.options_json, f.options || []),
+            validation: parseJson(f.validation_json, f.validation || {})
+          }));
+        }
+        setSimulatorPreview({
+          experience: {
+            id: raw.id,
+            slug: raw.slug,
+            name: raw.name,
+            domainType: raw.domain_type,
+            entryScreenKey: raw.entry_screen_key || normalizedScreens[0]?.screenKey || 'welcome',
+            theme: parseJson(raw.theme_json, {}),
+            features: parseJson(raw.features_json, {})
+          },
+          screens: normalizedScreens,
+          formFieldsByScreen: fieldsMap
+        });
+      } catch (_) {}
+    }
+    loadDraftSimData();
+    return () => { cancelled = true; };
+  }, [studioTab, simulatorExp?.id, simulatorExp?.status, token]);
 
   const handleSelectExperience = async (exp) => {
     try {
@@ -314,7 +370,7 @@ export default function InAppStudioPage() {
                     <button
                       key={exp.id}
                       type="button"
-                      onClick={() => handleSelectExperience(exp).then(() => setSimulatorExp(exp)) || setSimulatorExp(exp)}
+                      onClick={() => setSimulatorExp(exp)}
                       style={{
                         textAlign: 'left',
                         padding: '10px 12px',
@@ -332,7 +388,21 @@ export default function InAppStudioPage() {
               </Card>
               <div style={{ height: '640px', borderRadius: '20px', overflow: 'hidden', border: '1px solid #CBD5E1' }}>
                 {simulatorExp ? (
-                  <PublicExperiencePage key={simulatorExp.slug} slug={simulatorExp.slug} demoMode />
+                  simulatorExp.status === 'PUBLISHED' ? (
+                    <PublicExperiencePage key={`sim-live-${simulatorExp.slug}`} slug={simulatorExp.slug} isPreview={true} demoMode />
+                  ) : simulatorPreview?.experience ? (
+                    <PublicExperiencePage
+                      key={`sim-draft-${simulatorExp.id}`}
+                      slug={simulatorExp.slug}
+                      isPreview={true}
+                      demoMode
+                      previewExperience={simulatorPreview.experience}
+                      previewScreens={simulatorPreview.screens}
+                      previewFields={simulatorPreview.formFieldsByScreen}
+                    />
+                  ) : (
+                    <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>Loading draft experience preview...</div>
+                  )
                 ) : (
                   <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>Create or select an experience to simulate.</div>
                 )}

@@ -422,7 +422,30 @@ function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
   if (!enquiry || (enquiry.status !== "WON" && enquiry.status !== "CONFIRMED")) return null;
 
   const refCode = `TXN-ENQ-${enquiry.id}`;
-  const existingTxn = db.prepare("SELECT id FROM universal_transactions WHERE reference_code = ?").get(refCode);
+  const inappSessionMatch = /^inapp_(\d+)$/i.exec(String(enquiry.flow_session_id || "").trim());
+  const inappSessionId = inappSessionMatch ? inappSessionMatch[1] : null;
+  const srvRefMatch = /\[Ref:\s*(SRV-[A-Z0-9-]+)\]/i.exec(String(enquiry.notes || ""));
+  const linkedSrvRef = srvRefMatch ? srvRefMatch[1] : null;
+
+  // Locate either this enquiry's own TXN-ENQ-* row OR an already-created paired SRV-* transaction
+  let existingTxn = db.prepare(`
+    SELECT * FROM universal_transactions
+    WHERE tenant_id = ? AND delete_status = 0 AND reference_code = ?
+    LIMIT 1
+  `).get(tenantId, refCode);
+
+  if (!existingTxn && (inappSessionId || linkedSrvRef)) {
+    existingTxn = db.prepare(`
+      SELECT * FROM universal_transactions
+      WHERE tenant_id = ? AND delete_status = 0
+        AND (
+          (? IS NOT NULL AND reference_code = ?)
+          OR (? IS NOT NULL AND inapp_session_id = ?)
+        )
+      ORDER BY id ASC
+      LIMIT 1
+    `).get(tenantId, linkedSrvRef, linkedSrvRef, inappSessionId, inappSessionId);
+  }
 
   // Get latest quote if any
   const latestQuote = enquiry.quotes && enquiry.quotes.length > 0 ? enquiry.quotes[0] : null;
@@ -430,12 +453,104 @@ function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
   const subtotal = Number(latestQuote?.subtotal || grandTotal);
   const tax = Number(latestQuote?.tax_total || latestQuote?.tax || 0);
 
-  if (!existingTxn) {
+  // Build authoritative itemized rows from quote or enquiry stay attributes
+  const buildTransactionItemsPayload = () => {
+    let parsedQuoteItems = [];
+    if (latestQuote?.items_json) {
+      try {
+        const raw = typeof latestQuote.items_json === "string" ? JSON.parse(latestQuote.items_json) : latestQuote.items_json;
+        if (Array.isArray(raw)) parsedQuoteItems = raw;
+      } catch (_) {}
+    }
+
+    let stayNights = 1;
+    if (enquiry.check_in && enquiry.check_out) {
+      const diff = Math.round((new Date(enquiry.check_out) - new Date(enquiry.check_in)) / 86400000);
+      if (diff > 0) stayNights = diff;
+    }
+    const taxPct = subtotal > 0 && tax > 0 ? Number(((tax / subtotal) * 100).toFixed(2)) : 0;
+
+    if (parsedQuoteItems.length > 0) {
+      const totalLineSub = parsedQuoteItems.reduce((s, it) => s + Number(it.amount || (Number(it.quantity || 1) * Number(it.nights || stayNights) * Number(it.unit_rate || 0))), 0);
+      return parsedQuoteItems.map((it) => {
+        const qty = Math.max(1, Number(it.quantity || 1));
+        const nights = Math.max(1, Number(it.nights || stayNights));
+        const lineSub = Number(it.amount ?? (qty * nights * Number(it.unit_rate || 0)));
+        const unitPrice = Number(it.unit_rate ?? (lineSub / (qty * nights)));
+        const ratio = totalLineSub > 0 ? (lineSub / totalLineSub) : (1 / parsedQuoteItems.length);
+        const lineTax = Number((tax * ratio).toFixed(2));
+        return {
+          item_title: it.description || enquiry.room_type_name || enquiry.room_preference || `Stay (${nights} night${nights === 1 ? "" : "s"})`,
+          quantity: qty,
+          duration_units: nights,
+          unit_label: "night",
+          unit_price: Number(unitPrice.toFixed(2)),
+          tax_percent: taxPct,
+          tax_amount: lineTax,
+          line_total: Number((lineSub + lineTax).toFixed(2))
+        };
+      });
+    }
+
+    const fallbackTitle = `${enquiry.room_type_name || enquiry.room_preference || "Hospitality Stay"}${stayNights > 0 ? ` (${stayNights} night${stayNights === 1 ? "" : "s"})` : ""}`;
+    const roomsQty = Math.max(1, Number(enquiry.rooms_requested || 1));
+    const unitRate = subtotal > 0 ? Number((subtotal / (roomsQty * stayNights)).toFixed(2)) : 0;
+    return [{
+      item_title: fallbackTitle,
+      quantity: roomsQty,
+      duration_units: stayNights,
+      unit_label: "night",
+      unit_price: unitRate,
+      tax_percent: taxPct,
+      tax_amount: tax,
+      line_total: grandTotal || Number((subtotal + tax).toFixed(2))
+    }];
+  };
+
+  if (existingTxn) {
+    // Reconcile metadata & ensure paired transaction is linked cleanly without creating duplicates
     try {
+      const curMeta = existingTxn.metadata_json
+        ? (typeof existingTxn.metadata_json === "string" ? JSON.parse(existingTxn.metadata_json) : existingTxn.metadata_json)
+        : {};
+      const mergedMeta = {
+        ...curMeta,
+        enquiry_id: enquiry.id,
+        enquiry_ref: refCode,
+        room_preference: enquiry.room_preference || curMeta.room_preference || null,
+        room_type_id: enquiry.room_type_id || curMeta.room_type_id || null,
+        room_type_name: enquiry.room_type_name || curMeta.room_type_name || null
+      };
       db.prepare(`
+        UPDATE universal_transactions
+        SET metadata_json = ?, fulfillment_status = 'CONFIRMED', updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(JSON.stringify(mergedMeta), existingTxn.id);
+
+      const itemCount = Number(db.prepare("SELECT COUNT(*) as c FROM universal_transaction_items WHERE transaction_id = ?").get(existingTxn.id)?.c || 0);
+      if (itemCount === 0) {
+        const items = buildTransactionItemsPayload();
+        for (const item of items) {
+          db.prepare(`
+            INSERT INTO universal_transaction_items (
+              tenant_id, transaction_id, item_title, inventory_mode, quantity,
+              duration_units, unit_label, unit_price, tax_percent, tax_amount, line_total, created_at
+            ) VALUES (?, ?, ?, 'DATE_RANGE', ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          `).run(
+            tenantId, existingTxn.id, item.item_title, item.quantity,
+            item.duration_units, item.unit_label, item.unit_price,
+            item.tax_percent, item.tax_amount, item.line_total
+          );
+        }
+      }
+    } catch (_) {}
+  } else {
+    try {
+      const ins = db.prepare(`
         INSERT INTO universal_transactions (
           tenant_id, reference_code, transaction_type, source_channel,
           customer_phone, customer_name, customer_email,
+          inapp_session_id,
           service_date, service_end_date,
           subtotal_amount, tax_amount, grand_total,
           deposit_due, amount_paid, balance_due,
@@ -444,6 +559,7 @@ function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
         ) VALUES (
           ?, ?, 'HOSPITALITY_STAY', 'CRM_ENQUIRY',
           ?, ?, ?,
+          ?,
           ?, ?,
           ?, ?, ?,
           0, ?, 0,
@@ -456,6 +572,7 @@ function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
         enquiry.phone_e164,
         enquiry.guest_name || "Guest",
         enquiry.guest_email || null,
+        inappSessionId,
         enquiry.check_in ? String(enquiry.check_in).split("T")[0] : null,
         enquiry.check_out ? String(enquiry.check_out).split("T")[0] : null,
         subtotal,
@@ -465,11 +582,28 @@ function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
         enquiry.notes || `Booking confirmed from Enquiry #${enquiry.id}`,
         JSON.stringify({
           enquiry_id: enquiry.id,
+          enquiry_ref: refCode,
           room_preference: enquiry.room_preference,
           room_type_id: enquiry.room_type_id,
           room_type_name: enquiry.room_type_name
         })
       );
+
+      if (ins?.lastInsertRowid) {
+        const items = buildTransactionItemsPayload();
+        for (const item of items) {
+          db.prepare(`
+            INSERT INTO universal_transaction_items (
+              tenant_id, transaction_id, item_title, inventory_mode, quantity,
+              duration_units, unit_label, unit_price, tax_percent, tax_amount, line_total, created_at
+            ) VALUES (?, ?, ?, 'DATE_RANGE', ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+          `).run(
+            tenantId, ins.lastInsertRowid, item.item_title, item.quantity,
+            item.duration_units, item.unit_label, item.unit_price,
+            item.tax_percent, item.tax_amount, item.line_total
+          );
+        }
+      }
     } catch (err) {
       console.warn("[enquiryService] Failed to insert universal_transaction for enquiry:", err.message);
     }
@@ -522,40 +656,74 @@ function getDashboardSummary(tenantId = 1, user = null) {
     SELECT 
       COUNT(q.id) as total_quotes,
       COALESCE(SUM(CASE WHEN q.status = 'SENT' AND q.id = (SELECT q2.id FROM quotes q2 WHERE q2.enquiry_id = q.enquiry_id ORDER BY q2.id DESC LIMIT 1) THEN q.total ELSE 0 END), 0) as quoted_pipeline_value,
-      COALESCE(SUM(CASE WHEN e.status IN ('WON', 'CONFIRMED') AND q.id = (SELECT q2.id FROM quotes q2 WHERE q2.enquiry_id = q.enquiry_id ORDER BY q2.id DESC LIMIT 1) THEN q.total ELSE 0 END), 0) as quotes_won_revenue,
+      COALESCE(SUM(
+        CASE WHEN e.status IN ('WON', 'CONFIRMED')
+          AND q.id = (SELECT q2.id FROM quotes q2 WHERE q2.enquiry_id = q.enquiry_id ORDER BY q2.id DESC LIMIT 1)
+          AND NOT EXISTS (
+            SELECT 1 FROM universal_transactions ut
+            WHERE ut.tenant_id = e.tenant_id
+              AND COALESCE(ut.delete_status, 0) = 0
+              AND ut.payment_status IN ('PAID', 'PARTIALLY_PAID', 'SETTLED')
+              AND (
+                ut.reference_code = CONCAT('TXN-ENQ-', e.id)
+                OR JSON_EXTRACT(ut.metadata_json, '$.enquiry_id') = e.id
+                OR (e.flow_session_id IS NOT NULL AND e.flow_session_id = CONCAT('inapp_', ut.inapp_session_id))
+                OR (e.notes IS NOT NULL AND e.notes LIKE CONCAT('%[Ref: ', ut.reference_code, ']%'))
+              )
+          )
+        THEN q.total ELSE 0 END
+      ), 0) as uninvoiced_quotes_won_revenue,
       COALESCE(AVG(q.total), 0) as avg_quote_value
     FROM quotes q
     JOIN booking_enquiries e ON q.enquiry_id = e.id
     WHERE q.tenant_id = ? AND COALESCE(e.delete_status, 0) = 0 ${financialUserFilterSql}
   `).get(tenantId, ...financialUserFilterParams);
 
-  // Reconcile paid revenue from universal_transactions (avoids divergence between Bookings/Orders and Dashboard)
+  // Reconcile paid revenue from unique non-duplicate universal_transactions
   let universalPaidRevenue = 0;
   try {
     const utRow = db.prepare(`
-      SELECT COALESCE(SUM(GREATEST(COALESCE(amount_paid, 0), CASE WHEN payment_status IN ('PAID', 'SETTLED') THEN COALESCE(grand_total, 0) ELSE 0 END)), 0) as revenue_inr
-      FROM universal_transactions
-      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
-        AND payment_status IN ('PAID', 'PARTIALLY_PAID', 'SETTLED')
+      SELECT COALESCE(SUM(GREATEST(COALESCE(ut.amount_paid, 0), CASE WHEN ut.payment_status IN ('PAID', 'SETTLED') THEN COALESCE(ut.grand_total, 0) ELSE 0 END)), 0) as revenue_inr
+      FROM universal_transactions ut
+      WHERE ut.tenant_id = ? AND COALESCE(ut.delete_status, 0) = 0
+        AND ut.payment_status IN ('PAID', 'PARTIALLY_PAID', 'SETTLED')
+        AND NOT (
+          ut.reference_code LIKE 'TXN-ENQ-%'
+          AND EXISTS (
+            SELECT 1 FROM universal_transactions srv
+            WHERE srv.tenant_id = ut.tenant_id
+              AND COALESCE(srv.delete_status, 0) = 0
+              AND srv.id <> ut.id
+              AND srv.reference_code NOT LIKE 'TXN-ENQ-%'
+              AND srv.payment_status IN ('PAID', 'PARTIALLY_PAID', 'SETTLED')
+              AND (
+                (ut.inapp_session_id IS NOT NULL AND srv.inapp_session_id = ut.inapp_session_id)
+                OR (JSON_EXTRACT(ut.metadata_json, '$.enquiry_id') IS NOT NULL AND JSON_EXTRACT(srv.metadata_json, '$.enquiry_id') = JSON_EXTRACT(ut.metadata_json, '$.enquiry_id'))
+              )
+          )
+        )
     `).get(tenantId);
     universalPaidRevenue = Number(utRow?.revenue_inr || 0);
   } catch (_) {}
 
-  const wonRevenueReconciled = Number(((financial?.quotes_won_revenue || 0) + universalPaidRevenue).toFixed(2));
+  const wonRevenueReconciled = Number(((financial?.uninvoiced_quotes_won_revenue || 0) + universalPaidRevenue).toFixed(2));
 
-  // Conversion rate: Won / (Total - Cancelled) or 0
+  // Conversion rate: (WON + CONFIRMED) / (Total - Cancelled) or 0
   const activeEnquiryBase = (counts.TOTAL - (counts.CANCELLED || 0));
   const wonCountCombined = (counts.WON || 0) + (counts.CONFIRMED || 0);
+  counts.WON_COMBINED = wonCountCombined;
   const conversionRate = activeEnquiryBase > 0 
     ? Number(((wonCountCombined / activeEnquiryBase) * 100).toFixed(1))
     : 0;
 
-  // Upcoming check-ins in IST (YYYY-MM-DD) combining booking_enquiries AND confirmed universal_transactions
+  // Upcoming check-ins in IST (YYYY-MM-DD) combining booking_enquiries AND non-duplicate universal_transactions with consistent room labels
   const istNow = new Date(Date.now() + 330 * 60000);
   const todayStr = istNow.toISOString().split("T")[0];
   const enquiryCheckins = db.prepare(`
     SELECT e.id, e.guest_name, e.phone_e164, e.check_in, e.check_out, e.adults, e.children, e.status,
-           r.name as room_type_name, 'ENQUIRY' as source_type
+           e.flow_session_id, e.notes,
+           COALESCE(NULLIF(r.name, ''), NULLIF(e.room_preference, ''), 'Room Stay') as room_type_name,
+           'ENQUIRY' as source_type
     FROM booking_enquiries e
     LEFT JOIN room_types r ON e.room_type_id = r.id
     WHERE e.tenant_id = ? AND COALESCE(e.delete_status, 0) = 0
@@ -571,18 +739,54 @@ function getDashboardSummary(tenantId = 1, user = null) {
         SELECT ut.id, ut.customer_name as guest_name, ut.customer_phone as phone_e164,
                ut.service_date as check_in, COALESCE(ut.service_end_date, ut.service_date) as check_out,
                1 as adults, 0 as children, ut.fulfillment_status as status,
-               ut.reference_code as room_type_name, 'UNIVERSAL_TXN' as source_type
+               ut.reference_code as ref_code, ut.inapp_session_id, ut.metadata_json,
+               COALESCE(
+                 NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ut.metadata_json, '$.room_type_name')), 'null'),
+                 NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ut.metadata_json, '$.room_preference')), 'null'),
+                 (SELECT uti.item_title FROM universal_transaction_items uti WHERE uti.transaction_id = ut.id ORDER BY uti.id ASC LIMIT 1),
+                 'Confirmed Stay'
+               ) as room_type_name,
+               'UNIVERSAL_TXN' as source_type
         FROM universal_transactions ut
         WHERE ut.tenant_id = ? AND COALESCE(ut.delete_status, 0) = 0
           AND ut.service_date IS NOT NULL AND ut.service_date >= ?
           AND ut.fulfillment_status IN ('CONFIRMED', 'PENDING', 'IN_PROGRESS')
         ORDER BY ut.service_date ASC
-        LIMIT 6
+        LIMIT 8
       `).all(tenantId, todayStr);
     } catch (_) {}
   }
 
-  const upcomingCheckins = [...enquiryCheckins, ...txnCheckins]
+  // Deduplicate transactions that represent the exact same stay already listed in enquiryCheckins (and attach ref_code if matched)
+  const enquiryIndexById = new Map(enquiryCheckins.map((e) => [Number(e.id), e]));
+  const enquiryIndexByInapp = new Map(
+    enquiryCheckins
+      .filter((e) => /^inapp_(\d+)$/i.test(String(e.flow_session_id || "")))
+      .map((e) => [String(e.flow_session_id).replace(/^inapp_/i, ""), e])
+  );
+  const dedupedTxnCheckins = [];
+  for (const t of txnCheckins) {
+    let meta = null;
+    try { meta = typeof t.metadata_json === "string" ? JSON.parse(t.metadata_json) : t.metadata_json; } catch (_) {}
+    const enqMatch = /^TXN-ENQ-(\d+)$/i.exec(String(t.ref_code || ""));
+    const matchedEnq =
+      (meta?.enquiry_id && enquiryIndexById.get(Number(meta.enquiry_id))) ||
+      (enqMatch && enquiryIndexById.get(Number(enqMatch[1]))) ||
+      (t.inapp_session_id && enquiryIndexByInapp.get(String(t.inapp_session_id))) ||
+      enquiryCheckins.find((e) => e.notes && t.ref_code && String(e.notes).includes(`[Ref: ${t.ref_code}]`));
+
+    if (matchedEnq) {
+      if (!matchedEnq.ref_code && t.ref_code && !String(t.ref_code).startsWith("TXN-ENQ-")) {
+        matchedEnq.ref_code = t.ref_code;
+      }
+      continue;
+    }
+    if (!String(t.ref_code || "").startsWith("TXN-ENQ-") || !dedupedTxnCheckins.some((x) => x.inapp_session_id && x.inapp_session_id === t.inapp_session_id)) {
+      dedupedTxnCheckins.push(t);
+    }
+  }
+
+  const upcomingCheckins = [...enquiryCheckins, ...dedupedTxnCheckins]
     .sort((a, b) => String(a.check_in || "").localeCompare(String(b.check_in || "")))
     .slice(0, 6);
 
@@ -614,7 +818,8 @@ function getDashboardSummary(tenantId = 1, user = null) {
       total_quotes: financial?.total_quotes || 0,
       pipeline_value: financial?.quoted_pipeline_value || 0,
       won_revenue: wonRevenueReconciled,
-      quotes_won_revenue: financial?.quotes_won_revenue || 0,
+      won_count: wonCountCombined,
+      quotes_won_revenue: financial?.uninvoiced_quotes_won_revenue || 0,
       universal_paid_revenue: universalPaidRevenue,
       avg_quote_value: Math.round(financial?.avg_quote_value || 0)
     },

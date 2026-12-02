@@ -81,13 +81,23 @@ export default function ConversationalRenderer({
 
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
   const businessName = experience.name || experience.title || 'Survya Assistant';
+  const logoUrl = experience.theme?.logoUrl || experience.logoUrl || '';
+  const [logoError, setLogoError] = useState(false);
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoUrl]);
+
   const initialLetter = businessName.trim().charAt(0).toUpperCase() || 'S';
   const canGoBack = navigationStack && navigationStack.length > 1;
   const activeFields = activeScreen ? (formFieldsByScreen[activeScreen.id] || []) : [];
 
-  // Exclude trailing assistant turn when we already render the live interactive step below
+  // Exclude trailing assistant turn when we already render the live interactive step below, plus empty-text assistant turns
   const pastTurns = transcript.filter((turn, idx) => {
     if (idx === transcript.length - 1 && turn.role === 'assistant' && turn.screenKey === activeScreen?.screenKey) {
+      return false;
+    }
+    if (turn.role === 'assistant' && !String(turn.message || turn.title || '').trim()) {
       return false;
     }
     return true;
@@ -162,17 +172,28 @@ export default function ConversationalRenderer({
                 width: '36px',
                 height: '36px',
                 borderRadius: '50%',
-                backgroundColor: primaryColor,
+                backgroundColor: logoUrl && !logoError ? '#FFFFFF' : primaryColor,
+                border: logoUrl && !logoError ? '1px solid rgba(15, 23, 42, 0.12)' : 'none',
                 color: '#FFFFFF',
                 fontWeight: 800,
                 fontSize: '15px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                overflow: 'hidden',
                 flexShrink: 0
               }}
             >
-              {initialLetter}
+              {logoUrl && !logoError ? (
+                <img
+                  src={logoUrl}
+                  alt={businessName}
+                  onError={() => setLogoError(true)}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              ) : (
+                initialLetter
+              )}
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

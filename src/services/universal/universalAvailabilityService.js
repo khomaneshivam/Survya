@@ -57,8 +57,16 @@ function checkAvailability(tenantId = 1, options = {}) {
       return { available: true, mode: "DATE_RANGE", note: "Dates required for exact reservation check" };
     }
 
-    // If item links to room_types or has room code
-    const roomType = db.prepare(`
+    // Prefer explicit attributes_json.room_type_id binding before falling back to title match
+    let linkedRoomTypeId = null;
+    try {
+      const attrs = typeof item.attributes_json === "string" ? JSON.parse(item.attributes_json || "{}") : (item.attributes_json || {});
+      if (attrs.room_type_id) linkedRoomTypeId = Number(attrs.room_type_id);
+    } catch (_) {}
+
+    const roomType = (linkedRoomTypeId
+      ? db.prepare(`SELECT * FROM room_types WHERE id = ? AND tenant_id = ? AND active = 1 LIMIT 1`).get(linkedRoomTypeId, numericTenantId)
+      : null) || db.prepare(`
       SELECT * FROM room_types WHERE tenant_id = ? AND name = ? AND active = 1 LIMIT 1
     `).get(numericTenantId, item.title);
 

@@ -1048,8 +1048,14 @@ function navigateSession(slug, {
     nextScreenKey === "thank_you" ||
     nextScreenKey === "success_receipt" ||
     nextScrType === "CONFIRMATION" ||
+    nextScrType === "THANK_YOU" ||
+    nextScrType === "END" ||
+    nextScrType === "TERMINAL" ||
     nextCompType === "success_receipt" ||
+    Boolean(nextScreen?.config?.isTerminal) ||
     action === "COMPLETE" ||
+    action === "PROCEED" ||
+    action === "SUBMIT_ORDER" ||
     Boolean(safeFormValues && (safeFormValues.checkout_complete || safeFormValues.confirmed));
   const nextChannelOwner = isCompletionScreen ? "WHATSAPP" : (session.channel_owner || "SURVYA");
   const nextGoalStatus = isCompletionScreen ? "COMPLETED" : (session.goal_status || "PENDING");

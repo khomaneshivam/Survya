@@ -150,32 +150,35 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
       const headers = { Authorization: `Bearer ${token}` };
+      const entityParam = selectedEntityId ? `?entityId=${selectedEntityId}` : '';
       const [grpRes, ruleRes, itemRes] = await Promise.all([
-        fetch(`/api/v1/universal/addon-groups?entityId=${selectedEntityId || ''}`, { headers }),
-        fetch(`/api/v1/universal/pricing-rules`, { headers }),
-        fetch(`/api/v1/universal/items?entityId=${selectedEntityId || ''}`, { headers })
+        fetch(`/api/v1/universal/addon-groups${entityParam}`, { headers, signal: controller.signal }),
+        fetch(`/api/v1/universal/pricing-rules${entityParam}`, { headers, signal: controller.signal }),
+        fetch(`/api/v1/universal/items${entityParam}`, { headers, signal: controller.signal })
       ]);
 
-      const grpData = await grpRes.json();
-      const ruleData = await ruleRes.json();
-      const itemData = await itemRes.json();
+      const grpData = grpRes.ok ? await grpRes.json().catch(() => ({})) : {};
+      const ruleData = ruleRes.ok ? await ruleRes.json().catch(() => ({})) : {};
+      const itemData = itemRes.ok ? await itemRes.json().catch(() => ({})) : {};
 
       if (grpData.success) setAddonGroups(grpData.addonGroups || []);
       if (ruleData.success) setPricingRules(ruleData.pricingRules || []);
       if (itemData.success) {
-        setItems(itemData.items || []);
-        if (itemData.items?.length > 0 && !sandboxItem) {
-          setSandboxItem(itemData.items[0].id);
-        }
+        const list = itemData.items || [];
+        setItems(list);
+        setSandboxItem((prev) => prev || (list[0]?.id || ''));
       }
     } catch (err) {
       console.warn('Failed to fetch addons/pricing data:', err.message);
     } finally {
+      clearTimeout(timer);
       setLoading(false);
     }
-  }, [token, selectedEntityId, sandboxItem]);
+  }, [token, selectedEntityId]);
 
   useEffect(() => {
     fetchData();
@@ -264,7 +267,7 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Sub-view Navigation */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #E5E7EB', paddingBottom: '12px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', borderBottom: '1px solid #E5E7EB', paddingBottom: '12px' }}>
         <button
           type="button"
           onClick={() => setSubView('addons')}
@@ -317,9 +320,9 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
 
       {/* 1. ADD-ON GROUPS VIEW */}
       {subView === 'addons' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div style={{ minWidth: 0, flex: '1 1 260px' }}>
               <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#111827' }}>
                 Add-On Groups & Upsell Packages
               </h3>
@@ -330,7 +333,7 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
             <button
               type="button"
               onClick={() => setShowGroupModal(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#16A34A', color: '#fff', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#16A34A', color: '#fff', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}
             >
               <Plus size={14} />
               <span>Create Add-On Group</span>
@@ -388,9 +391,9 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
 
       {/* 2. DYNAMIC PRICING RULES VIEW */}
       {subView === 'pricing' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div style={{ minWidth: 0, flex: '1 1 260px' }}>
               <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: '#111827' }}>
                 Dynamic Pricing Rules, Surges & Promos
               </h3>
@@ -401,7 +404,7 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
             <button
               type="button"
               onClick={() => setShowRuleModal(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#16A34A', color: '#fff', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer' }}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 14px', borderRadius: '6px', border: 'none', background: '#16A34A', color: '#fff', fontSize: '0.82rem', fontWeight: 600, cursor: 'pointer', flexShrink: 0, whiteSpace: 'nowrap' }}
             >
               <Plus size={14} />
               <span>Create Pricing Rule</span>

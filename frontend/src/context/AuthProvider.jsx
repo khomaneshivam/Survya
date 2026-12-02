@@ -121,6 +121,14 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('orig_admin_token');
+    localStorage.removeItem('sarvya_active_tab');
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#login`);
+      } catch (_) {
+        window.location.hash = '#login';
+      }
+    }
   }
 
   const resolvedTenantId = Number(user?.tenant_id || 1);

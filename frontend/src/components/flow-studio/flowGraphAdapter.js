@@ -13,9 +13,9 @@ function estimateNodeDimensions(node) {
   const type = node.data?.type || node.type;
   const def = getNodeDefinition(type);
   const handles = def.getOutputHandles ? def.getOutputHandles(node.data || node) : [];
-  const multiHandleExtra = handles.length > 1 ? (handles.length - 1) * 32 : 0;
-  const isRichNode = ['CATALOG_BROWSER', 'ADDON_UPSELL_AND_QUOTE', 'SEND_MESSAGE', 'BUTTON_MENU', 'OPEN_INAPP_EXPERIENCE', 'COLLECT_INPUT', 'CONDITION'].includes(type);
-  const baseH = isRichNode ? 205 : NODE_HEIGHT;
+  const multiHandleExtra = handles.length > 1 ? (handles.length - 1) * 40 : 0;
+  const isRichNode = ['CATALOG_BROWSER', 'ADDON_UPSELL_AND_QUOTE', 'SEND_MESSAGE', 'OPEN_INAPP_EXPERIENCE', 'COLLECT_INPUT', 'CONDITION', 'MASTER_PICKER', 'CATALOG_BOOKING'].includes(type);
+  const baseH = isRichNode ? 245 : 205;
   return {
     width: measuredW || NODE_WIDTH,
     height: measuredH || (baseH + multiHandleExtra)
@@ -35,8 +35,8 @@ export function applyDagreLayout(nodes = [], edges = [], direction = 'TB') {
   dagreGraph.setDefaultEdgeLabel(() => ({}));
   dagreGraph.setGraph({
     rankdir: direction,
-    nodesep: 75,
-    ranksep: 115,
+    nodesep: 85,
+    ranksep: 155,
     marginx: 40,
     marginy: 40
   });
@@ -130,10 +130,13 @@ export function toReactFlowGraph(sarvyaNodes = [], sarvyaTransitions = [], optio
       ? { x: node.position.x, y: node.position.y }
       : { x: 100, y: 100 + index * 150 };
 
+    const estDims = estimateNodeDimensions({ ...node, data: { ...node, config: normalizedConfig } });
     return {
       id: String(node.id),
       type: 'customFlowNode',
       position: pos,
+      initialWidth: 270,
+      initialHeight: estDims.height,
       data: {
         ...node,
         id: String(node.id),

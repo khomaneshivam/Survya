@@ -68,6 +68,8 @@ function safeDeepClone(val) {
 }
 
 function FlowCanvasInner({
+  flowId = null,
+  loading = false,
   nodes: sarvyaNodes = EMPTY_ARRAY,
   transitions: sarvyaTransitions = EMPTY_ARRAY,
   selectedNodeId,
@@ -79,6 +81,7 @@ function FlowCanvasInner({
 }) {
   const reactFlow = useReactFlow();
   const reactFlowWrapper = useRef(null);
+  const lastFitFlowKeyRef = useRef('');
 
   // React Flow state
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState([]);
@@ -99,10 +102,13 @@ function FlowCanvasInner({
   const [canRedo, setCanRedo] = useState(false);
   const isSyncingRef = useRef(false);
 
-  // Compute validation report deterministically
+  // Compute validation report deterministically (suppress errors while flow JSON is hydrating)
   const validationReport = useMemo(() => {
+    if (loading) {
+      return { isValid: true, errors: [], warnings: [], allIssues: [] };
+    }
     return validateFlowGraph(sarvyaNodes, sarvyaTransitions);
-  }, [sarvyaNodes, sarvyaTransitions]);
+  }, [loading, sarvyaNodes, sarvyaTransitions]);
 
   // Push snapshot to undo stack
   const recordHistory = useCallback((nodes, transitions) => {
@@ -243,11 +249,16 @@ function FlowCanvasInner({
     const issues = validationReport?.allIssues || [];
     const metrics = nodeMetricsRef.current || EMPTY_OBJECT;
 
-    // Attach callbacks, simulation highlights, and validation issues to node data
+    const liveNodes = reactFlow?.getNodes ? reactFlow.getNodes() : rfNodes;
+    const measuredById = new Map((liveNodes || []).filter((n) => n.measured).map((n) => [String(n.id), n.measured]));
+
+    // Attach callbacks, simulation highlights, and validation issues to node data (preserving live measured dims for MiniMap)
     const enrichedNodes = convertedNodes.map((n) => {
       const nodeIssues = issues.filter((i) => i.nodeId === n.id);
+      const existingMeasured = measuredById.get(String(n.id));
       return {
         ...n,
+        ...(existingMeasured ? { measured: existingMeasured } : {}),
         selected: n.id === selectedNodeId,
         data: {
           ...n.data,
@@ -272,6 +283,20 @@ function FlowCanvasInner({
     setRfNodes(enrichedNodes);
     setRfEdges(enrichedEdges);
   }, [sarvyaNodes, sarvyaTransitions, selectedNodeId, activeSimulatedNodeId, showAnalyticsOverlay, metricsHash, validationReport]);
+
+  // Fit viewport smoothly once each flow hydrates with nodes
+  useEffect(() => {
+    if (loading || !sarvyaNodes.length || !reactFlow?.fitView) return;
+    const key = `${flowId || 'default'}:${sarvyaNodes.length}`;
+    if (lastFitFlowKeyRef.current === key) return;
+    lastFitFlowKeyRef.current = key;
+    const timer = setTimeout(() => {
+      try {
+        reactFlow.fitView({ padding: 0.22, duration: 250 });
+      } catch (_) {}
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [loading, flowId, sarvyaNodes.length, reactFlow]);
 
   // Auto-pan / center on simulated active node
   useEffect(() => {
@@ -678,22 +703,26 @@ function FlowCanvasInner({
           <Background variant="dots" gap={16} size={1.5} color="#CBD5E1" />
 
           {/* MiniMap */}
-          {showMiniMap && (
+          {showMiniMap && !loading && sarvyaNodes.length > 0 && (
             <MiniMap
-              nodeStrokeColor="#94A3B8"
+              pannable
+              zoomable
+              nodeStrokeColor="#64748B"
+              nodeStrokeWidth={2}
               nodeColor={(n) => {
                 const def = getNodeDefinition(n.data?.type);
-                return def.color || '#CBD5E1';
+                return def.color || '#94A3B8';
               }}
               nodeBorderRadius={4}
-              maskColor="rgba(241, 245, 249, 0.75)"
+              bgColor="#F8FAFC"
+              maskColor="rgba(226, 232, 240, 0.65)"
               style={{
-                width: 140,
-                height: 95,
-                background: '#FFFFFF',
-                border: '1px solid #E2E8F0',
+                width: 164,
+                height: 108,
+                background: '#F8FAFC',
+                border: '1px solid #CBD5E1',
                 borderRadius: '8px',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.06)'
+                boxShadow: '0 4px 12px rgba(15,23,42,0.08)'
               }}
             />
           )}
@@ -920,15 +949,17 @@ function FlowCanvasInner({
                   padding: '6px 12px',
                   borderRadius: '20px',
                   background: '#FFFFFF',
-                  border: `1.5px solid ${validationReport.errors.length > 0 ? '#EF4444' : validationReport.warnings.length > 0 ? '#F59E0B' : '#16A34A'}`,
+                  border: `1.5px solid ${loading ? '#CBD5E1' : validationReport.errors.length > 0 ? '#EF4444' : validationReport.warnings.length > 0 ? '#F59E0B' : '#16A34A'}`,
                   boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
                   cursor: 'pointer',
                   fontSize: '0.74rem',
                   fontWeight: 600,
-                  color: validationReport.errors.length > 0 ? '#DC2626' : validationReport.warnings.length > 0 ? '#D97706' : '#16A34A'
+                  color: loading ? '#475569' : validationReport.errors.length > 0 ? '#DC2626' : validationReport.warnings.length > 0 ? '#D97706' : '#16A34A'
                 }}
               >
-                {validationReport.errors.length > 0 ? (
+                {loading ? (
+                  <Sparkles size={14} />
+                ) : validationReport.errors.length > 0 ? (
                   <AlertCircle size={14} />
                 ) : validationReport.warnings.length > 0 ? (
                   <AlertTriangle size={14} />
@@ -936,7 +967,9 @@ function FlowCanvasInner({
                   <CheckCircle2 size={14} />
                 )}
                 <span>
-                  {validationReport.errors.length > 0
+                  {loading
+                    ? 'Loading Flow...'
+                    : validationReport.errors.length > 0
                     ? `${validationReport.errors.length} Error${validationReport.errors.length > 1 ? 's' : ''}`
                     : validationReport.warnings.length > 0
                     ? `${validationReport.warnings.length} Warning${validationReport.warnings.length > 1 ? 's' : ''}`
@@ -1017,8 +1050,40 @@ function FlowCanvasInner({
           </Panel>
         </ReactFlow>
 
+        {/* Loading Skeleton Overlay (prevents empty-canvas + 1 Error flash during async flow load) */}
+        {loading && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'rgba(248, 250, 252, 0.85)',
+              backdropFilter: 'blur(2px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 25
+            }}
+          >
+            <div style={{
+              background: '#FFFFFF',
+              border: '1px solid #E2E8F0',
+              borderRadius: '12px',
+              padding: '24px 32px',
+              textAlign: 'center',
+              boxShadow: '0 8px 24px rgba(15,23,42,0.06)'
+            }}>
+              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0F172A', marginBottom: '6px' }}>
+                Loading Flow Graph...
+              </div>
+              <div style={{ fontSize: '0.78rem', color: '#64748B' }}>
+                Hydrating workflow steps and transitions
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Zero-Crash Empty State */}
-        {sarvyaNodes.length === 0 && (
+        {!loading && sarvyaNodes.length === 0 && (
           <div
             style={{
               position: 'absolute',
