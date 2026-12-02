@@ -10,17 +10,33 @@ function resolveWhatsAppContext(phoneNumberId, { simulation = false, database = 
 
   const db = database || require('../../config/database').db;
   const accounts = db.prepare(`
-    SELECT id, tenant_id, phone_number_id FROM waba_phone_numbers
+    SELECT id, tenant_id, phone_number_id, status FROM waba_phone_numbers
     WHERE phone_number_id = ?
       AND COALESCE(delete_status, 0) = 0
       AND deleted_at IS NULL
       AND COALESCE(is_active, 1) = 1
       AND COALESCE(active_status, 1) = 1
-      AND status IN ('VERIFIED', 'ACTIVE', 'CONNECTED', 'REGISTERED')
+      AND UPPER(COALESCE(status, '')) IN ('VERIFIED', 'ACTIVE', 'CONNECTED', 'REGISTERED')
     ORDER BY is_default DESC, id ASC
     LIMIT 5
   `).all(id);
-  if (!accounts || accounts.length === 0) return null;
+  if (!accounts || accounts.length === 0) {
+    try {
+      const rawRows = db.prepare(`
+        SELECT id, tenant_id, status, is_active, active_status, delete_status, deleted_at
+        FROM waba_phone_numbers
+        WHERE phone_number_id = ?
+        LIMIT 5
+      `).all(id);
+      if (rawRows && rawRows.length > 0) {
+        const diag = rawRows.map((r) => `id=${r.id} tenant=${r.tenant_id} status=${r.status} is_active=${r.is_active} delete_status=${r.delete_status}`).join("; ");
+        console.warn(`[Webhook Context] Phone number ID '${id}' rejected because matching registry row(s) are not active: [${diag}]`);
+      } else {
+        console.warn(`[Webhook Context] Phone number ID '${id}' not found in waba_phone_numbers.`);
+      }
+    } catch (_) {}
+    return null;
+  }
 
   // Reject genuine cross-tenant conflicts while allowing redundant legacy rows belonging to ONE tenant
   const distinctTenants = [...new Set(

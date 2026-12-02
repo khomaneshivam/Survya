@@ -274,7 +274,11 @@ export default function SettingsPage() {
         latency,
         message: data.message || `Connected to ${line.display_name} in ${latency}ms.`
       });
-      flashSuccess(`✓ Verified with Meta: '${line.display_name}' (${data.data?.phone_number || line.phone_number}) is CONNECTED (${latency}ms)!`);
+      flashSuccess(`✓ Verified with Meta: '${line.display_name}' (${data.data?.phone_number || line.phone_number}) is ${data.data?.status || 'ACTIVE'} (${latency}ms)!`);
+      if (data.data && typeof data.data === 'object') {
+        setPhoneNumbers((prev) => prev.map((p) => (p.id === line.id ? { ...p, ...data.data } : p)));
+      }
+      dispatchWhatsAppLinesChanged({ action: 'verified', lineId: line.id });
       loadPhoneNumbers();
     } catch (err) {
       setTestResult({
@@ -344,6 +348,10 @@ export default function SettingsPage() {
         throw new Error(data.message || 'Meta rejected the token. Please check token permissions.');
       }
       flashSuccess(data.message || 'Permanent token verified and saved successfully!');
+      if (data.data && typeof data.data === 'object') {
+        setPhoneNumbers((prev) => prev.map((p) => (p.id === tokenModalPhone.id ? { ...p, ...data.data } : p)));
+      }
+      dispatchWhatsAppLinesChanged({ action: 'token_updated', lineId: tokenModalPhone.id });
       setTokenModalOpen(false);
       setTokenModalPhone(null);
       setTokenInput('');
@@ -976,9 +984,15 @@ export default function SettingsPage() {
                         </div>
 
                         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-                          <Badge variant="success">
-                            {line.status || 'CONNECTED'}
-                          </Badge>
+                          {(() => {
+                            const stUpper = String(line.status || 'ACTIVE').toUpperCase();
+                            const isHealthy = isLineActive(line) && !['EXPIRED', 'RESTRICTED', 'FLAGGED', 'BANNED'].includes(stUpper);
+                            return (
+                              <Badge variant={isHealthy ? 'success' : 'warning'}>
+                                {stUpper || 'ACTIVE'}
+                              </Badge>
+                            );
+                          })()}
                           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                             Quality: <strong>{line.quality_rating || 'GREEN'}</strong>
                           </span>

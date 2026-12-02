@@ -285,7 +285,10 @@ async function changeOrReplaceLine(lineIdOrPhoneId, payload = {}, actorUser, { t
   }
 
   let qualityRating = line.quality_rating || "GREEN";
-  let metaStatus = isLineStatusActive(line) ? (line.status || "VERIFIED") : "VERIFIED";
+  const currentStatusUpper = String(line.status || "").toUpperCase();
+  let metaStatus = (cleanToken || currentStatusUpper === "EXPIRED" || !isLineStatusActive(line))
+    ? "ACTIVE"
+    : (line.status || "ACTIVE");
 
   if (verifyWithMeta) {
     const tokenForCheck = cleanToken || metaWhatsAppService.resolveLineAccessToken(line, { tenantId });
@@ -305,7 +308,9 @@ async function changeOrReplaceLine(lineIdOrPhoneId, payload = {}, actorUser, { t
       throw err;
     }
     qualityRating = metaData.quality_rating || qualityRating;
-    metaStatus = metaData.code_verification_status || metaData.status || "VERIFIED";
+    const rawMetaState = String(metaData.status || "").toUpperCase();
+    // Ignore stale code_verification_status === 'EXPIRED' when Meta returns 200 OK
+    metaStatus = ["RESTRICTED", "FLAGGED", "BANNED"].includes(rawMetaState) ? rawMetaState : "ACTIVE";
     if (!payload.verified_name && !payload.display_name && !payload.displayName && metaData.verified_name) {
       nextVerifiedName = metaData.verified_name;
     }
@@ -343,6 +348,8 @@ async function changeOrReplaceLine(lineIdOrPhoneId, payload = {}, actorUser, { t
            is_default = ?,
            disconnected_at = NULL,
            disconnect_reason = NULL,
+           token_expired_at = NULL,
+           last_error = NULL,
            access_token = CASE WHEN ? IS NOT NULL THEN NULL ELSE access_token END,
            access_token_enc = COALESCE(?, access_token_enc),
            last_verified_at = CASE WHEN ? = 1 THEN UTC_TIMESTAMP() ELSE last_verified_at END,
@@ -474,12 +481,14 @@ async function reconnectLine(lineIdOrPhoneId, actorUser, { targetTenantId = null
     await conn.beginTransaction();
     await conn.query(
       `UPDATE waba_phone_numbers
-       SET status = 'VERIFIED',
+       SET status = 'ACTIVE',
            is_active = 1,
            active_status = 1,
            is_default = ?,
            disconnected_at = NULL,
            disconnect_reason = NULL,
+           token_expired_at = NULL,
+           last_error = NULL,
            access_token = CASE WHEN ? IS NOT NULL THEN NULL ELSE access_token END,
            access_token_enc = COALESCE(?, access_token_enc),
            updated_at = UTC_TIMESTAMP()

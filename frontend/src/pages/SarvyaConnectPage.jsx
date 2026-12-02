@@ -626,7 +626,9 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
                       header: 'Status',
                       render: (_, r) => {
                         const active = isLineActive(r);
-                        return <Badge tone={active ? 'green' : 'coral'}>{active ? (r.status || 'ACTIVE') : 'DISCONNECTED'}</Badge>;
+                        const st = String(r.status || 'ACTIVE').toUpperCase();
+                        const healthy = active && !['EXPIRED', 'RESTRICTED', 'FLAGGED', 'BANNED'].includes(st);
+                        return <Badge tone={healthy ? 'green' : 'coral'}>{active ? st : 'DISCONNECTED'}</Badge>;
                       }
                     },
                     {

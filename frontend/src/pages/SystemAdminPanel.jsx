@@ -425,6 +425,10 @@ export default function SystemAdminPanel({ onNavigate }) {
       const data = await res.json();
       if (data.success) {
         flashSuccess(data.message || 'Line verified with Meta Graph API!');
+        if (data.data && typeof data.data === 'object') {
+          setPhoneNumbers((prev) => prev.map((p) => (p.id === id ? { ...p, ...data.data } : p)));
+        }
+        dispatchWhatsAppLinesChanged({ action: 'verified', lineId: id });
         loadAdminData();
       } else {
         flashError(data.message || 'Meta line verification failed.');
@@ -650,8 +654,9 @@ export default function SystemAdminPanel({ onNavigate }) {
       sortable: true,
       render: (v, phoneRow) => {
         const active = isLineActive(phoneRow || { status: v });
-        const st = (v || 'VERIFIED').toUpperCase();
-        return <Badge variant={active ? 'success' : 'warning'}>{active ? st : 'DISCONNECTED'}</Badge>;
+        const st = (v || 'ACTIVE').toUpperCase();
+        const healthy = active && !['EXPIRED', 'RESTRICTED', 'FLAGGED', 'BANNED'].includes(st);
+        return <Badge variant={healthy ? 'success' : 'warning'}>{active ? st : 'DISCONNECTED'}</Badge>;
       }
     },
     {

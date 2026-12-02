@@ -190,7 +190,10 @@ async function connectWhatsAppAccount(req, res) {
           phoneNumberId: cleanPhoneId
         });
         if (metaInfo?.qualityRating) qualityRating = metaInfo.qualityRating;
-        if (metaInfo?.status) accountStatus = String(metaInfo.status).toUpperCase();
+        if (metaInfo?.status) {
+          const rawMetaState = String(metaInfo.status).toUpperCase();
+          accountStatus = ["RESTRICTED", "FLAGGED", "BANNED"].includes(rawMetaState) ? rawMetaState : "ACTIVE";
+        }
       } catch (verifyErr) {
         // Store account metadata cleanly while noting verification status
         accountStatus = "PENDING_VERIFICATION";
