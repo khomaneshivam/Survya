@@ -30,6 +30,48 @@ const getPhoneCandidates = (phone) => {
   return [raw, cleanDigits || raw, withPlus || raw];
 };
 
+const hasPriorOutboundAutoReply = ({
+  tenantId = 1,
+  cleanPhone,
+  excludeReplyId = null,
+  excludeWamid = null,
+  withinHours = null,
+  withinSeconds = null
+} = {}) => {
+  if (!cleanPhone) return false;
+  const [cand1, cand2, cand3] = getPhoneCandidates(cleanPhone);
+  const safeExcludeId = Number(excludeReplyId) || -1;
+  const safeExcludeWamid = String(excludeWamid || "").trim();
+  const timeClauses = [];
+  if (withinHours) {
+    timeClauses.push(`AND COALESCE(reply_sent_at, received_at) > DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${Number(withinHours)} HOUR)`);
+  }
+  if (withinSeconds) {
+    timeClauses.push(`AND COALESCE(reply_sent_at, received_at) > DATE_SUB(UTC_TIMESTAMP(), INTERVAL ${Number(withinSeconds)} SECOND)`);
+  }
+  const wamidClause = safeExcludeWamid ? "AND (wa_message_id IS NULL OR wa_message_id != ?)" : "";
+  const queryParams = [Number(tenantId) || 1, cand1, cand2, cand3, safeExcludeId];
+  if (safeExcludeWamid) queryParams.push(safeExcludeWamid);
+  try {
+    const prior = db.prepare(`
+      SELECT id
+      FROM customer_replies
+      WHERE tenant_id = ?
+        AND deleted_at IS NULL
+        AND (from_phone = ? OR from_phone = ? OR from_phone = ?)
+        AND reply_status = 'AUTO_REPLIED'
+        AND id != ?
+        ${wamidClause}
+        AND (message_type = 'outbound' OR reply_sent_at IS NOT NULL)
+        ${timeClauses.join("\n")}
+      LIMIT 1
+    `).get(...queryParams);
+    return Boolean(prior);
+  } catch (_) {
+    return false;
+  }
+};
+
 const parseUtcMs = (val) => {
   const d = parseMysqlUtcTimestamp(val);
   return d ? d.getTime() : 0;
@@ -2070,25 +2112,29 @@ class WebhookService {
     } catch (_) {}
     const effectiveSimulation = Boolean(isSimulation || isSandboxTenant);
 
-    // Deduplication lock: prevent concurrent dispatch for the same message ID or phone turn
-    const dispatchKey = `${incomingPhoneId || "simulation"}:${cleanPhone}:${replyRecord.id || replyRecord.wa_message_id || "unknown"}`;
+    // Deduplication lock: prevent duplicate dispatch ONLY for the same Meta wamid / message record
+    const incomingWamid = String(replyRecord.wa_message_id || rawMsg?.id || "").trim();
+    const msgDedupToken = incomingWamid || (replyRecord.id ? `row_${replyRecord.id}` : "unknown");
+    const dispatchKey = `${incomingPhoneId || "simulation"}:${tenantId}:${cleanPhone}:${msgDedupToken}`;
     if (this.activeDispatchKeys.has(dispatchKey)) {
       console.log(`[Webhook Flow] Deduplication: Dispatch key ${dispatchKey} is currently active. Skipping duplicate.`);
       return null;
     }
     if (this.answeredMessageKeys && this.answeredMessageKeys.has(dispatchKey)) {
-      console.log(`[Webhook Flow] Deduplication: Message ${dispatchKey} was already answered. Suppressing duplicate execution.`);
+      console.log(`[Webhook Flow] Deduplication: Meta wamid '${msgDedupToken}' was already answered. Suppressing duplicate webhook retry.`);
       return null;
     }
     this.activeDispatchKeys.add(dispatchKey);
     this.inFlightAutoReplies.add(cleanPhone);
 
     try {
-      // Re-verify from DB that this record hasn't already been replied to
-      if (replyRecord.id) {
-        const curRec = db.prepare("SELECT reply_status FROM customer_replies WHERE id = ?").get(replyRecord.id);
-        if (curRec && (curRec.reply_status === 'AUTO_REPLIED' || curRec.reply_status === 'SENT')) {
-          console.log(`[Webhook Flow] Reply record #${replyRecord.id} already answered with status ${curRec.reply_status}. Skipping.`);
+      // Re-verify from DB that this exact inbound message/wamid hasn't already been processed
+      if (replyRecord.id || incomingWamid) {
+        const curRec = replyRecord.id
+          ? db.prepare("SELECT id, reply_status FROM customer_replies WHERE id = ? LIMIT 1").get(replyRecord.id)
+          : db.prepare("SELECT id, reply_status FROM customer_replies WHERE tenant_id = ? AND wa_message_id = ? AND deleted_at IS NULL LIMIT 1").get(tenantId, incomingWamid);
+        if (curRec && ["AUTO_REPLIED", "SENT", "ACKNOWLEDGED"].includes(curRec.reply_status)) {
+          console.log(`[Webhook Flow] Deduplication: duplicate wamid '${incomingWamid || curRec.id}' already processed (${curRec.reply_status}). Skipping.`);
           return null;
         }
       }
@@ -2368,35 +2414,8 @@ class WebhookService {
       const shouldRunFlowEngine = !isStandaloneNfmReply && !isExplicitHandoffRequest && autoReplySettings.engineMode !== "SIMPLE_GREETING" && Boolean(activeFlowSession || matchedTrigger || defaultPublishedFlow);
 
       if (shouldRunFlowEngine) {
-        // Universal Deduplication check for initial or repeated generic greeting:
-        // Applies if there's no active session, OR if the contact is at the start node/menu and sends another generic greeting
-        const isAtStartMenu = !activeFlowSession || activeFlowSession.current_node_id === "node_enquiry_type" || activeFlowSession.current_node_id === "node_start" || activeFlowSession.current_node_id === "msg_welcome";
-        const isGenericGreeting = /^(hi|hello|hey|greetings|namaste|hello again|hi again|resort)\b/i.test(effectiveText.trim());
-
-        if ((!activeFlowSession || (isAtStartMenu && isGenericGreeting)) && !isInteractiveAction && !isResumeKeyword) {
-          if (autoReplySettings.mode === "ONCE_PER_CONTACT") {
-            const prior = db.prepare(`
-              SELECT id FROM customer_replies 
-              WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-              LIMIT 1
-            `).get(cleanPhone, replyRecord.id);
-            if (prior) {
-              console.log(`[Webhook Flow] Deduplication: contact ${cleanPhone} already replied once. Skipping.`);
-              return null;
-            }
-          } else if (autoReplySettings.mode === "ONCE_PER_24_HOURS") {
-            const prior = db.prepare(`
-              SELECT id FROM customer_replies 
-              WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-                AND received_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)
-              LIMIT 1
-            `).get(cleanPhone, replyRecord.id);
-            if (prior) {
-              console.log(`[Webhook Flow] Deduplication: contact ${cleanPhone} already replied in last 24h. Skipping.`);
-              return null;
-            }
-          }
-        }
+        // WhatsApp Flows (TRIGGER_WHATSAPP, active sessions, or default flows) execute for every
+        // unique inbound Meta wamid and are never suppressed by "Once Per Customer" auto-reply frequency.
         try {
           const targetFlowId = activeFlowSession ? activeFlowSession.flow_id : (matchedTrigger?.flowId || defaultPublishedFlow?.id || null);
           const targetNodeId = activeFlowSession ? null : (matchedTrigger?.nodeId || null);
@@ -2546,11 +2565,13 @@ class WebhookService {
               `).run(botReplyId, cleanPhone, replyRecord.customer_name || "Guest", flowResult.replyText, flowResult.replyText, nowIso, replyRecord.link_id || null, nowIso, botTenantId, botChannelId);
             } catch (e) {}
 
-            db.prepare(`
-              UPDATE customer_replies 
-              SET reply_text = ?, reply_sent_at = ?, reply_status = 'AUTO_REPLIED' 
-              WHERE id = ?
-            `).run(flowResult.replyText, nowIso, replyRecord.id);
+            if (replyRecord.id) {
+              db.prepare(`
+                UPDATE customer_replies 
+                SET reply_text = ?, reply_sent_at = ?, reply_status = 'AUTO_REPLIED' 
+                WHERE id = ?
+              `).run(flowResult.replyText, nowIso, replyRecord.id);
+            }
 
             const updatedRecord = {
               ...replyRecord,
@@ -2666,28 +2687,28 @@ class WebhookService {
       // Legacy fallback depends on global hospitality settings; it is not multi-tenant safe.
       if (tenantId !== 1) return null;
 
-      // 7. Simple Greeting Engine Mode (if business client configured simple greeting instead of interactive flow)
+      // 7. Static Inbound Auto-Reply Fallback (only when no WhatsApp Flow matched and no active flow session exists)
       if (autoReplySettings.engineMode === "SIMPLE_GREETING") {
         if (!isInteractiveAction && !isResumeKeyword) {
           if (autoReplySettings.mode === "ONCE_PER_CONTACT") {
-            const prior = db.prepare(`
-              SELECT id FROM customer_replies 
-              WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-              LIMIT 1
-            `).get(cleanPhone, replyRecord.id);
-            if (prior) {
-              console.log(`[Webhook Flow] Simple Greeting: contact ${cleanPhone} already replied once. Skipping.`);
+            if (hasPriorOutboundAutoReply({
+              tenantId,
+              cleanPhone,
+              excludeReplyId: replyRecord.id,
+              excludeWamid: incomingWamid
+            })) {
+              console.log(`[Webhook Flow] Simple Greeting: contact ${cleanPhone} already received an outbound auto-reply once. Skipping.`);
               return null;
             }
           } else if (autoReplySettings.mode === "ONCE_PER_24_HOURS") {
-            const prior = db.prepare(`
-              SELECT id FROM customer_replies 
-              WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-                AND received_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)
-              LIMIT 1
-            `).get(cleanPhone, replyRecord.id);
-            if (prior) {
-              console.log(`[Webhook Flow] Simple Greeting: contact ${cleanPhone} already replied in last 24h. Skipping.`);
+            if (hasPriorOutboundAutoReply({
+              tenantId,
+              cleanPhone,
+              excludeReplyId: replyRecord.id,
+              excludeWamid: incomingWamid,
+              withinHours: 24
+            })) {
+              console.log(`[Webhook Flow] Simple Greeting: contact ${cleanPhone} already received an outbound auto-reply in last 24h. Skipping.`);
               return null;
             }
           }
@@ -2709,11 +2730,26 @@ class WebhookService {
         } catch (e) {}
 
         const nowIso = new Date().toISOString().replace("T", " ").substring(0, 19);
-        db.prepare(`
-          UPDATE customer_replies 
-          SET reply_text = ?, reply_sent_at = ?, reply_status = 'AUTO_REPLIED' 
-          WHERE id = ?
-        `).run(finalMsg, nowIso, replyRecord.id);
+        const botReplyId = sentRes?.messageId || `bot_greeting_${Date.now()}`;
+        const botTenantId = Number(replyRecord.tenant_id || tenantId || 1);
+        const botChannelId = replyRecord.channel_account_id || incomingPhoneId || null;
+        try {
+          db.prepare(`
+            INSERT INTO customer_replies (
+              wa_message_id, from_phone, customer_name, message_type,
+              message_body, reply_text, reply_sent_at, reply_status,
+              link_id, source, is_read, user_id, received_at, tenant_id, channel_account_id
+            ) VALUES (?, ?, ?, 'outbound', ?, ?, ?, 'AUTO_REPLIED', ?, 'SIMPLE_GREETING', 1, 'bot', ?, ?, ?)
+          `).run(botReplyId, cleanPhone, replyRecord.customer_name || "Guest", finalMsg, finalMsg, nowIso, replyRecord.link_id || null, nowIso, botTenantId, botChannelId);
+        } catch (_) {}
+
+        if (replyRecord.id) {
+          db.prepare(`
+            UPDATE customer_replies 
+            SET reply_text = ?, reply_sent_at = ?, reply_status = 'AUTO_REPLIED' 
+            WHERE id = ?
+          `).run(finalMsg, nowIso, replyRecord.id);
+        }
 
         const updatedRecord = {
           ...replyRecord,
@@ -2723,6 +2759,9 @@ class WebhookService {
         };
 
         broadcastEngine.emit("webhook:reply_updated", updatedRecord);
+        if (this.answeredMessageKeys) {
+          this.answeredMessageKeys.set(dispatchKey, Date.now());
+        }
         return {
           success: true,
           messageId: sentRes?.messageId,
@@ -3184,36 +3223,36 @@ class WebhookService {
       // Only apply frequency deduplication to repeat generic inquiries without specific dates/rates/room intent
       if (!isInteractiveAction && !isResumeKeyword && !hasSpecificInquiry) {
         if (autoReplySettings.mode === "ONCE_PER_CONTACT") {
-          const prior = db.prepare(`
-            SELECT id FROM customer_replies 
-            WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-            LIMIT 1
-          `).get(cleanPhone, replyRecord.id);
-          if (prior) {
-            console.log(`[Webhook Flow] Universal Deduplication: contact ${cleanPhone} already received automated flow greeting. Skipping repeat generic greeting.`);
+          if (hasPriorOutboundAutoReply({
+            tenantId,
+            cleanPhone,
+            excludeReplyId: replyRecord.id,
+            excludeWamid: incomingWamid
+          })) {
+            console.log(`[Webhook Flow] Universal Deduplication: contact ${cleanPhone} already received automated fallback greeting. Skipping repeat generic greeting.`);
             return null;
           }
         } else if (autoReplySettings.mode === "ONCE_PER_24_HOURS") {
-          const prior = db.prepare(`
-            SELECT id FROM customer_replies 
-            WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-              AND received_at > DATE_SUB(NOW(), INTERVAL 24 HOUR)
-            LIMIT 1
-          `).get(cleanPhone, replyRecord.id);
-          if (prior) {
-            console.log(`[Webhook Flow] Universal Deduplication: contact ${cleanPhone} already received automated flow greeting in last 24h. Skipping repeat generic greeting.`);
+          if (hasPriorOutboundAutoReply({
+            tenantId,
+            cleanPhone,
+            excludeReplyId: replyRecord.id,
+            excludeWamid: incomingWamid,
+            withinHours: 24
+          })) {
+            console.log(`[Webhook Flow] Universal Deduplication: contact ${cleanPhone} already received automated fallback greeting in last 24h. Skipping repeat generic greeting.`);
             return null;
           }
         }
 
         // Rapid duplicate cooldown (30 seconds) for repeated identical generic greetings
-        const recentBot = db.prepare(`
-          SELECT id FROM customer_replies 
-          WHERE from_phone = ? AND id != ? AND reply_status = 'AUTO_REPLIED'
-            AND received_at > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 30 SECOND)
-          LIMIT 1
-        `).get(cleanPhone, replyRecord.id);
-        if (recentBot) {
+        if (hasPriorOutboundAutoReply({
+          tenantId,
+          cleanPhone,
+          excludeReplyId: replyRecord.id,
+          excludeWamid: incomingWamid,
+          withinSeconds: 30
+        })) {
           console.log(`[Webhook Flow] Rapid greeting cooldown active for ${cleanPhone}. Skipping repeat.`);
           return null;
         }

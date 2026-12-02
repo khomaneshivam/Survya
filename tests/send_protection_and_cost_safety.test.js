@@ -74,45 +74,49 @@ describe("SARVYA WhatsApp Send Architecture & Cost Protection Test Suite", { con
     }
   });
 
-  test("4. Universal Deduplication: Generic inquiry is answered once, duplicate subsequent generic texts are suppressed", async () => {
+  test("4. Static Auto-Reply Deduplication: Once-per-contact applies only to static Inbound Auto-Reply fallback (without self-counting)", async () => {
     const freshPhone = `919911${Date.now().toString().slice(-6)}`;
     webhookService.resumeBotForPhone(freshPhone);
 
-    // Save auto-reply mode to ONCE_PER_CONTACT
+    // Static Inbound Auto-Reply fallback uses SIMPLE_GREETING when no WhatsApp Flow handles the message
     setSetting("AUTO_REPLY_MODE", "ONCE_PER_CONTACT");
-    setSetting("AUTO_REPLY_ENGINE_MODE", "HOSPITALITY_FLOW");
+    setSetting("AUTO_REPLY_ENGINE_MODE", "SIMPLE_GREETING");
 
-    const rawMsg1 = {
-      from: freshPhone,
-      id: `wamid_msg1_${Date.now()}`,
-      timestamp: String(Math.floor(Date.now() / 1000)),
-      type: "text",
-      text: { body: "Hello resort" }
-    };
+    try {
+      const rawMsg1 = {
+        from: freshPhone,
+        id: `wamid_msg1_${Date.now()}`,
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        type: "text",
+        text: { body: "Hello resort" }
+      };
 
-    const saved1 = webhookService.saveCustomerReply(rawMsg1, [{ wa_id: freshPhone, profile: { name: "Deepak" } }]);
-    const result1 = await webhookService.processConversationalFlow(saved1.reply, rawMsg1, {});
+      const saved1 = webhookService.saveCustomerReply(rawMsg1, [{ wa_id: freshPhone, profile: { name: "Deepak" } }]);
+      const result1 = await webhookService.processConversationalFlow(saved1.reply, rawMsg1, {});
 
-    assert.ok(result1, "First generic greeting should receive welcome/intake flow");
-    assert.equal(result1.success, true);
+      assert.ok(result1, "First inbound greeting must NOT self-count and skip itself");
+      assert.equal(result1.success, true);
 
-    // Verify DB record is marked AUTO_REPLIED
-    const rec1 = db.prepare("SELECT * FROM customer_replies WHERE id = ?").get(saved1.reply.id);
-    assert.equal(rec1.reply_status, "AUTO_REPLIED");
+      // Verify DB record is marked AUTO_REPLIED
+      const rec1 = db.prepare("SELECT * FROM customer_replies WHERE id = ?").get(saved1.reply.id);
+      assert.equal(rec1.reply_status, "AUTO_REPLIED");
 
-    // Second generic message from same contact without dates or buttons
-    const rawMsg2 = {
-      from: freshPhone,
-      id: `wamid_msg2_${Date.now()}`,
-      timestamp: String(Math.floor(Date.now() / 1000)),
-      type: "text",
-      text: { body: "hello again" }
-    };
+      // Second generic message from same contact is suppressed by static Once-Per-Contact check
+      const rawMsg2 = {
+        from: freshPhone,
+        id: `wamid_msg2_${Date.now()}`,
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        type: "text",
+        text: { body: "hello again" }
+      };
 
-    const saved2 = webhookService.saveCustomerReply(rawMsg2, [{ wa_id: freshPhone, profile: { name: "Deepak" } }]);
-    const result2 = await webhookService.processConversationalFlow(saved2.reply, rawMsg2, {});
+      const saved2 = webhookService.saveCustomerReply(rawMsg2, [{ wa_id: freshPhone, profile: { name: "Deepak" } }]);
+      const result2 = await webhookService.processConversationalFlow(saved2.reply, rawMsg2, {});
 
-    assert.equal(result2, null, "Second generic message must be suppressed by Universal Deduplication");
+      assert.equal(result2, null, "Second static greeting must be suppressed under ONCE_PER_CONTACT");
+    } finally {
+      setSetting("AUTO_REPLY_ENGINE_MODE", "HOSPITALITY_FLOW");
+    }
   });
 
   test("5. Webhook Retry Protection: Webhook retries on already processed message ID do not re-send", async () => {
