@@ -1574,6 +1574,17 @@ function seedDefaults(db, config) {
 
     // Idempotent Unified Hospitality Catalog cleanup & KonkanTrip Flow Book a Stay -> Survya CTA_URL wiring
     try {
+      const propTenants = db.prepare(`
+        SELECT DISTINCT tenant_id FROM properties
+        WHERE COALESCE(delete_status, 0) = 0 AND COALESCE(active_status, 1) = 1
+      `).all();
+      if (propTenants.length > 0) {
+        const catalogService = require("../services/catalogService");
+        for (const pt of propTenants) {
+          catalogService.syncPropertiesToEntities(pt.tenant_id);
+        }
+      }
+
       const hospTenants = db.prepare(`
         SELECT DISTINCT tenant_id FROM room_types
         WHERE active = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'

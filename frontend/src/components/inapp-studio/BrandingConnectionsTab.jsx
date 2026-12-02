@@ -66,7 +66,13 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
 
     // Fetch business entities (including synced hospitality properties)
     fetch('/api/commerce/entities', { headers })
-      .then(res => res.json())
+      .then(async (res) => {
+        if (!res.ok) {
+          const fb = await fetch('/api/v1/entities', { headers });
+          return fb.json();
+        }
+        return res.json();
+      })
       .then(d => {
         const list = Array.isArray(d?.data) ? d.data : (Array.isArray(d?.entities) ? d.entities : []);
         setEntities(list);

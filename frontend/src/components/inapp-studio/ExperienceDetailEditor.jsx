@@ -53,8 +53,8 @@ export default function ExperienceDetailEditor({
       });
       const data = await res.json();
       if (data.success) {
+        if (onRefresh) await onRefresh();
         if (toast) toast('Branding & connections updated successfully');
-        if (onRefresh) onRefresh();
       } else {
         alert(data.message || 'Failed to update experience');
       }

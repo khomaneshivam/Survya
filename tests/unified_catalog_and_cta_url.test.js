@@ -5,6 +5,8 @@ const { db, initializeDatabase } = require("../src/config/database");
 const unifiedCatalogService = require("../src/services/universal/unifiedCatalogService");
 const universalCatalogService = require("../src/services/universal/universalCatalogService");
 const catalogService = require("../src/services/catalogService");
+const catalogController = require("../src/controllers/catalogController");
+const inappExperienceController = require("../src/controllers/inappExperienceController");
 const hospitalityConfigService = require("../src/services/hospitalityConfigService");
 const metaWhatsAppService = require("../src/services/metaWhatsAppService");
 const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
@@ -584,5 +586,105 @@ describe("Unified Catalog Single Source of Truth & WhatsApp CTA URL Studio Sync"
     assert.ok(inboxRow, "Outbound CTA_URL reply should be recorded in #inbox");
     assert.ok(inboxRow.reply_text.includes("[View Rooms]"));
     assert.ok(inboxRow.reply_text.includes("https://konkantripbeachresort.com/visitors-gallery/"));
+  });
+
+  test("A4: Hospitality tenant with 0 pre-existing business_entities rows auto-populates #catalog & Studio dropdowns and surfaces all rooms", async () => {
+    const mockRes = () => ({
+      statusCode: 200,
+      body: null,
+      status(code) { this.statusCode = code; return this; },
+      json(payload) { this.body = payload; return this; }
+    });
+
+    // Provision a fresh hospitality tenant (no manual business_entities rows)
+    const t4Res = db.prepare(`
+      INSERT INTO tenants (name, slug, status, plan_code, primary_domain, allowed_domains_json)
+      VALUES ('KonkanTrip Tenant 4', ?, 'ACTIVE', 'ENTERPRISE', 'HOSPITALITY', '["HOSPITALITY"]')
+    `).run(`konkantrip_t4_${suffix}`);
+    const t4Id = Number(t4Res.lastInsertRowid);
+
+    const p4 = hospitalityConfigService.createProperty({
+      name: "KonkanTrip Beach Resort",
+      city: "Dapoli",
+      phone: "919307382030",
+      publication_status: "DRAFT"
+    }, t4Id, "owner_t4");
+
+    // Delete any synced entity temporarily to simulate an un-synced legacy tenant row
+    db.prepare("DELETE FROM business_entities WHERE tenant_id = ?").run(t4Id);
+
+    const couple = hospitalityConfigService.createRoomCategory(p4.id, {
+      name: "Couple Room",
+      base_rate: 3000,
+      max_adults: 2,
+      primary_image_url: "https://cdn.example/t4-couple.jpg"
+    }, t4Id, "owner_t4");
+    hospitalityConfigService.createRoomCategory(p4.id, {
+      name: "Family Rooms",
+      base_rate: 4000,
+      max_adults: 4,
+      primary_image_url: "https://cdn.example/t4-family.jpg"
+    }, t4Id, "owner_t4");
+    hospitalityConfigService.createRoomCategory(p4.id, {
+      name: "Luxury Rooms",
+      base_rate: 5000,
+      max_adults: 3,
+      primary_image_url: "https://cdn.example/t4-luxury.jpg"
+    }, t4Id, "owner_t4");
+    void couple;
+
+    hospitalityConfigService.publishProperty(p4.id, t4Id, "owner_t4", true);
+
+    // 1. /api/v1/entities & /api/commerce/entities both populate KonkanTrip Beach Resort
+    const ownerUser = { id: "owner_t4", tenant_id: t4Id, role: "ADMIN", workspace_role: "OWNER" };
+    const entRes = mockRes();
+    await catalogController.listEntities({ user: ownerUser, query: {} }, entRes);
+    assert.equal(entRes.statusCode, 200);
+    assert.equal(entRes.body.success, true);
+    assert.ok(entRes.body.entities.length >= 1);
+    const linkedEntity = entRes.body.entities.find(e => e.name === "KonkanTrip Beach Resort");
+    assert.ok(linkedEntity, "KonkanTrip Beach Resort must appear in entities dropdown");
+    assert.equal(linkedEntity.property_id, p4.id);
+
+    // 2. #catalog /api/v1/entities/:id/items surfaces all 3 Hospitality room categories
+    const itemsRes = mockRes();
+    await catalogController.listItems({ user: ownerUser, params: { id: linkedEntity.id }, query: {} }, itemsRes);
+    assert.equal(itemsRes.statusCode, 200);
+    assert.equal(itemsRes.body.success, true);
+    assert.equal(itemsRes.body.items.length, 3);
+    assert.deepEqual(
+      itemsRes.body.items.map(i => ({ title: i.title, price: i.base_price })),
+      [
+        { title: "Couple Room", price: 3000 },
+        { title: "Family Rooms", price: 4000 },
+        { title: "Luxury Rooms", price: 5000 }
+      ]
+    );
+
+    // 3. Survya Studio Branding & Connections saves & retains business_entity_id across reloads
+    const createExpRes = mockRes();
+    await inappExperienceController.createExperience({
+      user: ownerUser,
+      body: { name: "KonkanTrip Beach Resort Concierge", domain_type: "HOSPITALITY", slug: `kt4-concierge-${suffix}` }
+    }, createExpRes);
+    assert.equal(createExpRes.statusCode, 201);
+    const createdExpId = createExpRes.body.data.id;
+
+    const updRes = mockRes();
+    await inappExperienceController.updateExperience({
+      user: ownerUser,
+      params: { id: createdExpId },
+      body: { business_entity_id: linkedEntity.id }
+    }, updRes);
+    assert.equal(updRes.statusCode, 200);
+    assert.equal(updRes.body.data.business_entity_id, linkedEntity.id);
+
+    const getExpRes = mockRes();
+    await inappExperienceController.getExperience({
+      user: ownerUser,
+      params: { id: createdExpId }
+    }, getExpRes);
+    assert.equal(getExpRes.statusCode, 200);
+    assert.equal(getExpRes.body.data.business_entity_id, linkedEntity.id);
   });
 });
