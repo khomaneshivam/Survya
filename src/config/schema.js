@@ -1586,21 +1586,15 @@ function seedDefaults(db, config) {
       }
 
       const hospFlows = db.prepare(`
-        SELECT cf.id, cf.tenant_id, cf.published_version_id
+        SELECT cf.id, cf.tenant_id, cf.published_version_id, cf.current_draft_version_id
         FROM conversation_flows cf
         WHERE COALESCE(cf.delete_status, 0) = 0
-          AND (cf.category = 'HOSPITALITY' OR cf.name LIKE '%KonkanTrip%')
-          AND cf.published_version_id IS NOT NULL
+          AND (cf.id = 28 OR cf.category = 'HOSPITALITY' OR LOWER(cf.name) LIKE '%konkantrip%')
       `).all();
 
       for (const hf of hospFlows) {
-        const ver = db.prepare("SELECT id, nodes_json, transitions_json FROM conversation_flow_versions WHERE id = ?").get(hf.published_version_id);
-        if (!ver) continue;
-        let nodes = [];
-        let transitions = [];
-        try { nodes = JSON.parse(ver.nodes_json || "[]"); } catch (_) {}
-        try { transitions = JSON.parse(ver.transitions_json || "[]"); } catch (_) {}
-        if (!Array.isArray(nodes) || nodes.length === 0) continue;
+        const versionIds = [...new Set([hf.published_version_id, hf.current_draft_version_id].filter(Boolean))];
+        if (versionIds.length === 0) continue;
 
         const targetExp = db.prepare(`
           SELECT slug FROM inapp_experiences
@@ -1608,45 +1602,95 @@ function seedDefaults(db, config) {
           ORDER BY CASE WHEN slug = 'konkantrip-beach-resort-concierge' THEN 0 ELSE 1 END, id ASC
           LIMIT 1
         `).get(hf.tenant_id);
-        if (!targetExp?.slug) continue;
 
-        let changed = false;
-        const welcomeNode = nodes.find(n => n.id === "node_welcome" || String(n.title || "").includes("Welcome & Options"));
-        const bridgeNode = nodes.find(n => n.type === "OPEN_INAPP_EXPERIENCE" || n.type === "INAPP_BRIDGE" || n.id === "node_open_survya");
+        for (const vid of versionIds) {
+          const ver = db.prepare("SELECT id, nodes_json, transitions_json FROM conversation_flow_versions WHERE id = ?").get(vid);
+          if (!ver) continue;
+          let nodes = [];
+          let transitions = [];
+          try { nodes = JSON.parse(ver.nodes_json || "[]"); } catch (_) {}
+          try { transitions = JSON.parse(ver.transitions_json || "[]"); } catch (_) {}
+          if (!Array.isArray(nodes) || nodes.length === 0) continue;
 
-        if (welcomeNode && welcomeNode.config && Array.isArray(welcomeNode.config.options)) {
-          const stayOpt = welcomeNode.config.options.find(o => o.id === "opt_survya" || o.id === "opt_booking" || /book a stay|book stay/i.test(String(o.title || "")));
-          if (stayOpt && stayOpt.title !== "Book a Stay") {
-            stayOpt.title = "Book a Stay";
-            changed = true;
-          }
-          if (bridgeNode && stayOpt) {
-            const edge = transitions.find(t => t.source === welcomeNode.id && (t.sourceHandle === stayOpt.id || t.optionId === stayOpt.id));
-            if (edge && edge.target !== bridgeNode.id) {
-              edge.target = bridgeNode.id;
-              changed = true;
-            } else if (!edge) {
-              transitions.push({ id: `t_bp_stay_${hf.id}`, source: welcomeNode.id, target: bridgeNode.id, sourceHandle: stayOpt.id, optionId: stayOpt.id });
-              changed = true;
+          let changed = false;
+
+          // Upgrade "View Rooms Gallery" and "Guest Reviews Link" nodes in Konkantrip Flow (#28) to native CTA_URL WebView cards
+          for (const node of nodes) {
+            const cfg = node.config || node.data || {};
+            const haystack = `${node.title || ""} ${cfg.text || ""} ${cfg.messageText || ""} ${cfg.bodyText || ""} ${cfg.url || ""}`.toLowerCase();
+
+            if (/view rooms gallery|visitors-gallery/.test(haystack)) {
+              const targetUrl = "https://konkantripbeachresort.com/visitors-gallery/";
+              if (node.type !== "CTA_URL" || cfg.buttonLabel !== "View Rooms" || cfg.url !== targetUrl) {
+                node.type = "CTA_URL";
+                node.config = {
+                  ...cfg,
+                  messageType: "CTA_URL",
+                  bodyText: (cfg.bodyText || cfg.text || cfg.messageText || "Explore our rooms & resort photo gallery inside WhatsApp:").slice(0, 1024),
+                  footerText: (cfg.footerText || "Konkantrip Beach Resort").slice(0, 60),
+                  buttonLabel: "View Rooms",
+                  url: targetUrl
+                };
+                delete node.config.options;
+                changed = true;
+              }
+            } else if (/guest reviews|review-of-konkantrip_beach_resort/.test(haystack)) {
+              const targetUrl = "https://www.makemytrip.com/hotels/review-of-konkantrip_beach_resort-details-dapoli.html";
+              if (node.type !== "CTA_URL" || cfg.buttonLabel !== "Read Reviews" || cfg.url !== targetUrl) {
+                node.type = "CTA_URL";
+                node.config = {
+                  ...cfg,
+                  messageType: "CTA_URL",
+                  bodyText: (cfg.bodyText || cfg.text || cfg.messageText || "Read verified guest reviews & ratings for Konkantrip Beach Resort:").slice(0, 1024),
+                  footerText: (cfg.footerText || "Konkantrip Beach Resort").slice(0, 60),
+                  buttonLabel: "Read Reviews",
+                  url: targetUrl
+                };
+                delete node.config.options;
+                changed = true;
+              }
             }
           }
-        }
 
-        if (bridgeNode) {
-          bridgeNode.config = bridgeNode.config || {};
-          if (!bridgeNode.config.experienceSlug || bridgeNode.config.buttonLabel === "Open Survya Experience") {
-            bridgeNode.config.experienceSlug = targetExp.slug;
-            bridgeNode.config.buttonLabel = "Book a Stay";
-            changed = true;
+          if (targetExp?.slug) {
+            const welcomeNode = nodes.find(n => n.id === "node_welcome" || String(n.title || "").includes("Welcome & Options"));
+            const bridgeNode = nodes.find(n => n.type === "OPEN_INAPP_EXPERIENCE" || n.type === "INAPP_BRIDGE" || n.id === "node_open_survya");
+
+            if (welcomeNode && welcomeNode.config && Array.isArray(welcomeNode.config.options)) {
+              const stayOpt = welcomeNode.config.options.find(o => o.id === "opt_survya" || o.id === "opt_booking" || /book a stay|book stay|make enquiry/i.test(String(o.title || "")));
+              if (stayOpt && !/book a stay|make enquiry/i.test(String(stayOpt.title || ""))) {
+                stayOpt.title = "Book a Stay";
+                changed = true;
+              }
+              if (bridgeNode && stayOpt) {
+                const edge = transitions.find(t => t.source === welcomeNode.id && (t.sourceHandle === stayOpt.id || t.optionId === stayOpt.id));
+                if (edge && edge.target !== bridgeNode.id) {
+                  edge.target = bridgeNode.id;
+                  changed = true;
+                } else if (!edge) {
+                  transitions.push({ id: `t_bp_stay_${hf.id}`, source: welcomeNode.id, target: bridgeNode.id, sourceHandle: stayOpt.id, optionId: stayOpt.id });
+                  changed = true;
+                }
+              }
+            }
+
+            if (bridgeNode) {
+              bridgeNode.config = bridgeNode.config || {};
+              if (!bridgeNode.config.experienceSlug || bridgeNode.config.buttonLabel === "Open Survya Experience") {
+                bridgeNode.config.experienceSlug = targetExp.slug;
+                bridgeNode.config.buttonLabel = "Book a Stay";
+                changed = true;
+              }
+            }
           }
-        }
 
-        if (changed) {
-          db.prepare(`
-            UPDATE conversation_flow_versions
-            SET nodes_json = ?, transitions_json = ?
-            WHERE id = ?
-          `).run(JSON.stringify(nodes), JSON.stringify(transitions), ver.id);
+          if (changed) {
+            db.prepare(`
+              UPDATE conversation_flow_versions
+              SET nodes_json = ?, transitions_json = ?
+              WHERE id = ?
+            `).run(JSON.stringify(nodes), JSON.stringify(transitions), ver.id);
+          }
         }
       }
     } catch (_) {}

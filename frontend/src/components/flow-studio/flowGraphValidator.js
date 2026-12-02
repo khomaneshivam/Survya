@@ -103,8 +103,34 @@ export function validateFlowGraph(nodes = [], transitions = []) {
     const config = node.config || {};
     const type = node.type;
 
+    // Native CTA URL Button (CTA_URL node or SEND_MESSAGE in CTA_URL mode)
+    const msgType = String(config.messageType || '').toUpperCase();
+    if (type === 'CTA_URL' || type === 'SEND_CTA_URL' || ((type === 'SEND_MESSAGE' || type === 'MESSAGE') && msgType === 'CTA_URL')) {
+      const bodyStr = String(config.bodyText || config.text || config.messageText || '').trim();
+      const labelStr = String(config.buttonLabel || config.displayText || '').trim();
+      const footerStr = String(config.footerText || '').trim();
+      const urlStr = String(config.url || '').trim();
+
+      if (!bodyStr) {
+        errors.push({ nodeId: node.id, severity: 'error', message: `CTA URL step '${node.title || node.id}' requires bodyText.` });
+      } else if (bodyStr.length > 1024) {
+        errors.push({ nodeId: node.id, severity: 'error', message: `CTA URL bodyText exceeds 1024 chars (${bodyStr.length}).` });
+      }
+      if (!labelStr) {
+        errors.push({ nodeId: node.id, severity: 'error', message: `CTA URL step '${node.title || node.id}' requires a button label (display_text).` });
+      } else if (labelStr.length > 20) {
+        errors.push({ nodeId: node.id, severity: 'error', message: `CTA URL button label "${labelStr}" exceeds 20 chars (${labelStr.length}).` });
+      }
+      if (footerStr.length > 60) {
+        errors.push({ nodeId: node.id, severity: 'error', message: `CTA URL footerText exceeds 60 chars (${footerStr.length}).` });
+      }
+      if (!urlStr || !/^https:\/\//i.test(urlStr)) {
+        errors.push({ nodeId: node.id, severity: 'error', message: `CTA URL step '${node.title || node.id}' requires a valid https:// URL.` });
+      }
+    }
+
     // Send Message / Message / Button Menu
-    if (type === 'SEND_MESSAGE' || type === 'MESSAGE' || type === 'BUTTON_MENU' || type === 'SELECTION') {
+    if ((type === 'SEND_MESSAGE' || type === 'MESSAGE' || type === 'BUTTON_MENU' || type === 'SELECTION') && msgType !== 'CTA_URL') {
       const text = config.text || '';
       const options = config.options || [];
       const mediaUrl = config.mediaUrl || '';

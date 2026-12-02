@@ -2602,14 +2602,21 @@ class WebhookService {
             const botReplyId = sentMsgId || `bot_flow_${Date.now()}`;
             const botTenantId = Number(replyRecord.tenant_id || tenantId || 1);
             const botChannelId = replyRecord.channel_account_id || incomingPhoneId || null;
+            const isCtaInteractive = flowResult.replyInteractive?.type === "CTA_URL" && flowResult.replyInteractive?.url;
+            const loggedReplyText = isCtaInteractive
+              ? `${flowResult.replyInteractive.bodyText || flowResult.replyText || ""}\n\n🔗 [${flowResult.replyInteractive.displayText || "Open Link"}] ${flowResult.replyInteractive.url}`.trim()
+              : flowResult.replyText;
+            const loggedMediaUrl = isCtaInteractive ? (flowResult.replyInteractive.headerMediaUrl || null) : (flowResult.replyInteractive?.mediaUrl || null);
+            const loggedMediaType = loggedMediaUrl ? "image" : null;
             try {
               db.prepare(`
                 INSERT INTO customer_replies (
                   wa_message_id, from_phone, customer_name, message_type,
                   message_body, reply_text, reply_sent_at, reply_status,
+                  media_url, media_type,
                   link_id, source, is_read, user_id, received_at, tenant_id, channel_account_id
-                ) VALUES (?, ?, ?, 'outbound', ?, ?, ?, 'AUTO_REPLIED', ?, 'CONVERSATION_FLOW', 1, 'bot', ?, ?, ?)
-              `).run(botReplyId, cleanPhone, replyRecord.customer_name || "Guest", flowResult.replyText, flowResult.replyText, nowIso, replyRecord.link_id || null, nowIso, botTenantId, botChannelId);
+                ) VALUES (?, ?, ?, 'outbound', ?, ?, ?, 'AUTO_REPLIED', ?, ?, ?, 'CONVERSATION_FLOW', 1, 'bot', ?, ?, ?)
+              `).run(botReplyId, cleanPhone, replyRecord.customer_name || "Guest", loggedReplyText, loggedReplyText, nowIso, loggedMediaUrl, loggedMediaType, replyRecord.link_id || null, nowIso, botTenantId, botChannelId);
             } catch (e) {}
 
             if (replyRecord.id) {
@@ -2617,12 +2624,12 @@ class WebhookService {
                 UPDATE customer_replies 
                 SET reply_text = ?, reply_sent_at = ?, reply_status = 'AUTO_REPLIED' 
                 WHERE id = ?
-              `).run(flowResult.replyText, nowIso, replyRecord.id);
+              `).run(loggedReplyText, nowIso, replyRecord.id);
             }
 
             const updatedRecord = {
               ...replyRecord,
-              reply_text: flowResult.replyText,
+              reply_text: loggedReplyText,
               reply_sent_at: nowIso,
               reply_status: "AUTO_REPLIED"
             };

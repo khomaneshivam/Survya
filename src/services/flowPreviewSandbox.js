@@ -15,9 +15,10 @@ const MAX_HOPS = 30;
 const TOKEN_LIKE_VALUE = /(?:bearer\s+|api[ _-]?key|secret|password|authorization|token\s*[:=]|sk-[a-z0-9_-]{8,}|xox[baprs]-)/i;
 const SENSITIVE_URL = /:\/\/[^/\s:@]+:[^/\s@]+@/;
 const SAFE_CONFIG_TEXT_KEYS = [
-  "text", "messageText", "prompt", "caption", "farewellMessage", "retryMessage",
+  "text", "messageText", "bodyText", "prompt", "caption", "farewellMessage", "retryMessage",
   "errorMessage", "variable", "saveAs", "inputType", "validationType", "messageType",
   "listButtonText", "listTitle", "flowTitle", "flowCta", "placeholder", "label",
+  "buttonLabel", "displayText", "footerText", "headerImageUrl", "url",
   "operator", "value", "matchMode", "conditionMatch", "defaultTargetNodeId",
   "targetNodeId", "queryVariable", "action", "description"
 ];
@@ -348,7 +349,7 @@ function isInputNode(type) {
 }
 
 function isMessageNode(type) {
-  return ["SEND_MESSAGE", "MESSAGE", "TEXT", "BUTTON_MENU", "CONFIRMATION", "PAYMENT"].includes(type);
+  return ["SEND_MESSAGE", "MESSAGE", "TEXT", "BUTTON_MENU", "CONFIRMATION", "PAYMENT", "CTA_URL", "SEND_CTA_URL"].includes(type);
 }
 
 function isExternalActionNode(type) {
@@ -421,6 +422,33 @@ function simulateBrowserPreview(graph, { input = "", selectedOptionId = "", stat
     }
 
     if (isMessageNode(node.type)) {
+      if (node.type === "CTA_URL" || node.type === "SEND_CTA_URL" || String(config.messageType || "").toUpperCase() === "CTA_URL") {
+        const bodyText = interpolate(config.bodyText || config.text || config.messageText || "Tap the button below:", state.collectedData);
+        const buttonLabel = interpolate(config.buttonLabel || config.displayText || "Open Link", state.collectedData).slice(0, 20);
+        const ctaUrl = interpolate(config.url || "", state.collectedData);
+        if (bodyText) messages.push(bodyText);
+        if (/^https:\/\//i.test(ctaUrl)) {
+          return reply({
+            graph: safeGraph,
+            state,
+            currentNodeId: node.id,
+            messages,
+            interactive: {
+              type: "CTA_URL",
+              displayText: buttonLabel,
+              url: ctaUrl,
+              headerMediaUrl: config.headerImageUrl || "",
+              footerText: config.footerText || "",
+              bodyText
+            },
+            trace
+          });
+        }
+        currentNodeId = chooseTransition(safeGraph, node.id, "default");
+        resumed = false;
+        continue;
+      }
+
       const options = Array.isArray(config.options) ? config.options : [];
       if (resumed && options.length > 0 && !inputConsumed) {
         const selection = matchOption(options, cleanInput, cleanSelectedOptionId);

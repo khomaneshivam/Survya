@@ -18,6 +18,7 @@ const aiHybridExecutor = require('./aiHybridExecutor');
 const masterPickerExecutor = require('./masterPickerExecutor');
 const inappBridgeExecutor = require('./inappBridgeExecutor');
 const subflowExecutor = require('./subflowExecutor');
+const ctaUrlExecutor = require('./ctaUrlExecutor');
 
 const EXECUTORS = {
   // Triggers
@@ -28,6 +29,8 @@ const EXECUTORS = {
   // Messaging & Browsing
   SEND_MESSAGE: messageExecutor,
   MESSAGE: messageExecutor,
+  CTA_URL: ctaUrlExecutor,
+  SEND_CTA_URL: ctaUrlExecutor,
   BUTTON_MENU: messageExecutor,
   INTERACTIVE_MENU: messageExecutor,
   SELECTION: messageExecutor,
