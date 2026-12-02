@@ -380,8 +380,12 @@ async function getOverviewAnalytics(req, res) {
       ${joinClause}
     `).get(...joinParams);
 
-    // Customer direct reply counts (connected to campaigns)
-    const replyConditions = [];
+    // Customer genuine inbound reply counts (exclude outbound bot dispatches, soft-deleted rows & in-app turns)
+    const replyConditions = [
+      "cr.deleted_at IS NULL",
+      "COALESCE(cr.message_type, 'inbound') != 'outbound'",
+      "COALESCE(cr.source, '') NOT IN ('IN_APP', 'INAPP_CHAT')"
+    ];
     const replyParams = [];
     if (!platformAdmin) {
       replyConditions.push("COALESCE(cr.tenant_id, 1) = ?");
@@ -394,7 +398,7 @@ async function getOverviewAnalytics(req, res) {
       replyConditions.push("cr.user_id = ?");
       replyParams.push(String(targetUserId).trim());
     }
-    const replyClause = replyConditions.length > 0 ? `WHERE ${replyConditions.join(" AND ")}` : "";
+    const replyClause = `WHERE ${replyConditions.join(" AND ")}`;
 
     const replyStats = db.prepare(`
       SELECT 
@@ -403,6 +407,17 @@ async function getOverviewAnalytics(req, res) {
       FROM customer_replies cr
       ${replyClause}
     `).get(...replyParams);
+
+    let totalSavedContacts = 0;
+    try {
+      const contactSql = platformAdmin
+        ? "SELECT COUNT(*) as c FROM contacts WHERE COALESCE(delete_status, 0) = 0"
+        : "SELECT COUNT(*) as c FROM contacts WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0";
+      const contactRow = platformAdmin
+        ? db.prepare(contactSql).get()
+        : db.prepare(contactSql).get(activeTenantId);
+      totalSavedContacts = Number(contactRow?.c || 0);
+    } catch (_) {}
 
     const totalSent = Number(campStats.total_sent || 0) + Number(autoStats.sent_success || 0);
     const totalFailed = Number(campStats.total_failed || 0) + Number(autoStats.sent_failed || 0);
@@ -526,6 +541,7 @@ async function getOverviewAnalytics(req, res) {
         // Top-level telemetry for UI metrics cards
         totalBroadcasts: Number(campStats.total_campaigns || 0),
         totalRecipients: Number(campStats.total_contacts || 0),
+        totalSavedContacts: Number(totalSavedContacts || 0),
         totalDelivered: Number(totalDelivered || 0),
         actualDelivered: Number(recipientStats.count_delivered || 0),
         totalRead: Number(totalRead || 0),

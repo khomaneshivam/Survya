@@ -102,11 +102,14 @@ export default function DashboardPage({ setActiveTab }) {
   const deliveryRate = totalRecipients > 0 ? ((totalDelivered / totalRecipients) * 100).toFixed(1) : '0.0';
   const readRate = totalDelivered > 0 ? ((totalRead / totalDelivered) * 100).toFixed(1) : '0.0';
 
+  const wonTotalCount = resortSummary?.counts?.WON_COMBINED ?? ((resortSummary?.counts?.WON || 0) + (resortSummary?.counts?.CONFIRMED || 0));
+
   const pipelineBreakdown = resortSummary
     ? [
         { label: 'New Enquiries', value: resortSummary.counts?.NEW || 0, color: '#B0DBF6' },
+        { label: 'Qualified', value: resortSummary.counts?.QUALIFIED || 0, color: '#93C5FD' },
         { label: 'Quoted', value: resortSummary.counts?.QUOTED || 0, color: '#EFB0F6' },
-        { label: 'Confirmed Won', value: resortSummary.counts?.WON || 0, color: '#C3D1AC' },
+        { label: 'Confirmed Won', value: wonTotalCount, color: '#C3D1AC' },
         { label: 'Closed Lost', value: resortSummary.counts?.LOST || 0, color: '#FDB1AF' }
       ]
     : [];
@@ -194,7 +197,7 @@ export default function DashboardPage({ setActiveTab }) {
         <KpiCard
           label="Confirmed Revenue"
           value={`₹${(resortSummary?.financial?.won_revenue || 0).toLocaleString('en-IN')}`}
-          meta={`${resortSummary?.conversion_rate || 0}% win rate • ${resortSummary?.counts?.WON || 0} won`}
+          meta={`${resortSummary?.conversion_rate || 0}% win rate • ${wonTotalCount} won`}
           icon={BedDouble}
           accentTone="green"
           onClick={() => setActiveTab('enquiries')}
@@ -298,7 +301,7 @@ export default function DashboardPage({ setActiveTab }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {resortSummary.upcoming_checkins.slice(0, 4).map((guest) => (
                     <div
-                      key={guest.id}
+                      key={`${guest.source_type || 'row'}-${guest.id}`}
                       style={{
                         padding: '10px 12px',
                         borderRadius: 'var(--radius-md)',
@@ -310,14 +313,19 @@ export default function DashboardPage({ setActiveTab }) {
                         fontSize: '13px'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, flexWrap: 'wrap' }}>
                         <Calendar size={14} color="var(--sarvya-blue)" style={{ flexShrink: 0 }} />
                         <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {guest.guest_name}
                         </span>
                         <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                          {guest.room_type_name || 'Standard'}
+                          {guest.room_type_name || 'Standard Stay'}
                         </span>
+                        {guest.ref_code && (
+                          <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--text-secondary)' }}>
+                            #{guest.ref_code}
+                          </span>
+                        )}
                       </div>
                       <Badge tone="blue">{guest.check_in}</Badge>
                     </div>

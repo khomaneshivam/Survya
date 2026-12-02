@@ -309,6 +309,20 @@ function ChatImageBubble({
 }
 
 /**
+ * Preserves virtual In-App session keys (e.g. "inapp_27") while stripping formatting from real phone numbers.
+ */
+function normalizeInboxPhoneKey(phone) {
+  const raw = String(phone || '').trim();
+  if (/^inapp_\d+$/i.test(raw)) return raw.toLowerCase();
+  return raw.replace(/\D/g, '') || raw;
+}
+
+function inboxPhonesMatch(a, b) {
+  if (!a || !b) return false;
+  return normalizeInboxPhoneKey(a) === normalizeInboxPhoneKey(b);
+}
+
+/**
  * Classifies a conversation into one of the 3 channels:
  * 'whatsapp' | 'in_app' | 'website'
  */
@@ -319,14 +333,13 @@ function getConversationChannelType(convo) {
   const linkSlug = String(convo.linkSlug || '').toLowerCase();
   const linkTitle = String(convo.linkTitle || '').toLowerCase();
 
-  // In-App Chat: Virtual visitors starting with 919000 / inapp_ or explicit IN_APP / INAPP_CHAT source or slug/title with app/mobile
+  // In-App Chat: Explicit IN_APP / INAPP_* sources, inapp_ virtual IDs, or in-app links
   if (
     source === 'IN_APP' || 
     source === 'INAPP_CHAT' ||
     source === 'INAPP_COMMERCE' ||
     source === 'SURVYA_INAPP_CONFIRMATION' ||
     convo.channel === 'IN_APP' ||
-    phone.startsWith('919000') || 
     phone.startsWith('inapp_') ||
     linkSlug.includes('inapp') || 
     linkSlug.includes('in-app') || 
@@ -336,17 +349,23 @@ function getConversationChannelType(convo) {
     return 'in_app';
   }
 
-  // Website Chat: Direct website concierge live widget
+  // Website Chat: Direct website concierge live widget & web chat links
   if (
     source === 'WEBSITE' || 
     source === 'WEB' || 
+    source === 'CHAT_LINK' ||
     convo.channel === 'WEBSITE' || 
-    convo.channel === 'WEB'
+    convo.channel === 'WEB' ||
+    (phone.startsWith('919000') && (Boolean(convo.linkId) || Boolean(linkSlug)))
   ) {
     return 'website';
   }
 
-  // Default: WhatsApp Cloud API & Click-to-Chat WhatsApp links
+  if (phone.startsWith('919000')) {
+    return 'in_app';
+  }
+
+  // Default: WhatsApp Cloud API
   return 'whatsapp';
 }
 
@@ -460,9 +479,9 @@ function formatInboxMessage(r, allRecords = []) {
 
     if (r.reply_text && r.reply_text.trim()) {
       const trimmedReply = r.reply_text.trim();
-      const phoneDigits = String(r.from_phone || '').replace(/\D/g, '');
+      const phoneKey = normalizeInboxPhoneKey(r.from_phone);
       const hasMatchingOutbound = (allRecords || []).some(other =>
-        String(other.from_phone || other.clean_phone || '').replace(/\D/g, '') === phoneDigits &&
+        normalizeInboxPhoneKey(other.from_phone || other.clean_phone) === phoneKey &&
         other.message_type === 'outbound' &&
         ((other.message_body && other.message_body.trim() === trimmedReply) ||
          (other.reply_text && other.reply_text.trim() === trimmedReply) ||
@@ -655,7 +674,7 @@ export default function InboxPage({ onNavigate }) {
       return;
     }
     try {
-      const cleanPhone = String(phone).replace(/\D/g, '');
+      const cleanPhone = normalizeInboxPhoneKey(phone);
       const authHeader = token ? { Authorization: `Bearer ${token}` } : {};
       const [negRes, callRes] = await Promise.all([
         fetch(`/api/v1/inapp/negotiations?phone=${encodeURIComponent(cleanPhone)}&limit=5`, { headers: authHeader, credentials: 'include' }),
@@ -819,8 +838,8 @@ export default function InboxPage({ onNavigate }) {
     if (!phone) return;
     if (!silent) setLoadingHistory(true);
     try {
-      const cleanPhone = String(phone).replace(/\D/g, '');
-      const res = await fetch(`/api/inbox/conversation/${encodeURIComponent(cleanPhone || phone)}?limit=100`, {
+      const targetKey = normalizeInboxPhoneKey(phone);
+      const res = await fetch(`/api/inbox/conversation/${encodeURIComponent(targetKey)}?limit=100`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
@@ -854,9 +873,7 @@ export default function InboxPage({ onNavigate }) {
 
         setSelectedConvo(prev => {
           if (!prev) return prev;
-          const prevDigits = String(prev.phone || '').replace(/\D/g, '');
-          const targetDigits = String(phone || '').replace(/\D/g, '');
-          if (prevDigits !== targetDigits && prev.phone !== phone) return prev;
+          if (!inboxPhonesMatch(prev.phone, phone)) return prev;
           return {
             ...prev,
             messages: deduped
@@ -885,8 +902,8 @@ export default function InboxPage({ onNavigate }) {
 
     setLoadingPrevious(true);
     try {
-      const cleanPhone = String(selectedConvo.phone).replace(/\D/g, '');
-      let url = `/api/inbox/conversation/${encodeURIComponent(cleanPhone || selectedConvo.phone)}?limit=100`;
+      const targetKey = normalizeInboxPhoneKey(selectedConvo.phone);
+      let url = `/api/inbox/conversation/${encodeURIComponent(targetKey)}?limit=100`;
       if (beforeTime) {
         url += `&before=${encodeURIComponent(beforeTime)}`;
       }
@@ -1646,8 +1663,7 @@ export default function InboxPage({ onNavigate }) {
           }
 
           const isCurrentlyActive = Boolean(
-            selectedConvo?.phone &&
-            (selectedConvo.phone === phoneKey || String(selectedConvo.phone).replace(/\D/g, '') === String(phoneKey).replace(/\D/g, ''))
+            selectedConvo?.phone && inboxPhonesMatch(selectedConvo.phone, phoneKey)
           );
 
           if (r.is_read === 0 && !isCurrentlyActive) {
@@ -1720,10 +1736,9 @@ export default function InboxPage({ onNavigate }) {
           }
 
           if (targetPhone) {
-            const targetDigits = String(targetPhone).replace(/\D/g, '');
-            const updated = sortedConvos.find(c => c.phone === targetPhone || String(c.phone).replace(/\D/g, '') === targetDigits);
+            const updated = sortedConvos.find(c => inboxPhonesMatch(c.phone, targetPhone));
             if (updated) {
-              if (prev && (prev.phone === targetPhone || String(prev.phone).replace(/\D/g, '') === targetDigits) && prev.messages && prev.messages.length > 0) {
+              if (prev && inboxPhonesMatch(prev.phone, targetPhone) && prev.messages && prev.messages.length > 0) {
                 const existingIds = new Set(prev.messages.map(m => String(m.id)));
                 const incomingNew = updated.messages.filter(m => !existingIds.has(String(m.id)));
                 if (incomingNew.length > 0) {
@@ -1745,20 +1760,15 @@ export default function InboxPage({ onNavigate }) {
             }
           }
 
-          // Initial load auto-select ONLY on wider desktop screens (window width >= 1024px)
+          // Initial load auto-select ONLY on wider desktop screens without silently wiping unread badges before click
           if (!initialSelectionDone.current && typeof window !== 'undefined' && window.innerWidth >= 1024 && sortedConvos.length > 0) {
             initialSelectionDone.current = true;
             const topConvo = sortedConvos[0];
             try {
               sessionStorage.setItem('inbox_selected_phone', topConvo.phone);
             } catch (e) {}
-            // Mark as read and fetch full history for initial selection
-            fetch(`/api/inbox/conversation/${encodeURIComponent(topConvo.phone)}/mark-read`, {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${token}` }
-            }).catch(() => {});
-            fetchFullConversation(topConvo.phone, true);
-            return { ...topConvo, unreadCount: 0 };
+            fetchFullConversation(normalizeInboxPhoneKey(topConvo.phone), true);
+            return topConvo;
           }
 
           return prev || null;
@@ -1773,7 +1783,7 @@ export default function InboxPage({ onNavigate }) {
 
   function handleSelectConversation(convo) {
     if (!convo) return;
-    const cleanPhone = String(convo.phone).replace(/\D/g, '');
+    const targetKey = normalizeInboxPhoneKey(convo.phone);
     setSelectedConvo({ ...convo, unreadCount: 0 });
     initialSelectionDone.current = true;
     try {
@@ -1782,11 +1792,11 @@ export default function InboxPage({ onNavigate }) {
 
     // Clear unread badge locally
     setConversations(prev => 
-      prev.map(c => (c.phone === convo.phone || (cleanPhone && String(c.phone).replace(/\D/g, '') === cleanPhone)) ? { ...c, unreadCount: 0 } : c)
+      prev.map(c => inboxPhonesMatch(c.phone, convo.phone) ? { ...c, unreadCount: 0 } : c)
     );
 
     // Mark as read in backend atomically for this phone
-    fetch(`/api/inbox/conversation/${encodeURIComponent(cleanPhone || convo.phone)}/mark-read`, {
+    fetch(`/api/inbox/conversation/${encodeURIComponent(targetKey)}/mark-read`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` }
     }).catch(() => {});
@@ -2571,19 +2581,21 @@ export default function InboxPage({ onNavigate }) {
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
+                flexWrap: 'wrap',
                 background: '#FFFFFF',
-                gap: '12px',
+                gap: '10px 12px',
                 flexShrink: 0,
                 position: 'sticky',
                 top: 0,
                 zIndex: 5
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 220px' }}>
                   {/* Dedicated Back Button */}
                   <button
                     type="button"
                     onClick={handleBackToList}
                     className="inbox-back-btn"
+                    style={{ flexShrink: 0, whiteSpace: 'nowrap' }}
                     title="Back to conversation list"
                   >
                     <ArrowLeft size={16} />
@@ -2607,17 +2619,17 @@ export default function InboxPage({ onNavigate }) {
                     {(selectedConvo.name || selectedConvo.phone || 'G').substring(0, 2).toUpperCase()}
                   </div>
 
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <h3 style={{ fontSize: '0.95rem', fontWeight: 800, color: '#171719', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {selectedConvo.name}
                     </h3>
-                    <div style={{ fontSize: '0.74rem', color: '#67676B', fontFamily: 'var(--font-mono)' }}>
-                      +{selectedConvo.phone}
+                    <div style={{ fontSize: '0.74rem', color: '#67676B', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {/^inapp_/i.test(String(selectedConvo.phone || '')) ? selectedConvo.phone : `+${selectedConvo.phone}`}
                     </div>
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end', minWidth: 0 }}>
                   {(selectedConvo.linkTitle || selectedConvo.source === 'CHAT_LINK') && (
                     <span style={{
                       display: 'inline-flex',
@@ -2629,7 +2641,9 @@ export default function InboxPage({ onNavigate }) {
                       borderRadius: '6px',
                       background: '#EDF4E6',
                       color: '#2F5219',
-                      border: '1px solid #C3D1AC'
+                      border: '1px solid #C3D1AC',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0
                     }}>
                       <Link2 size={11} /> {selectedConvo.linkTitle ? `Link: ${selectedConvo.linkTitle}` : 'via Chat Link'}
                     </span>
@@ -2648,7 +2662,9 @@ export default function InboxPage({ onNavigate }) {
                           borderRadius: '6px',
                           background: '#EFF6FF',
                           color: '#2876B8',
-                          border: '1px solid #BFDBFE'
+                          border: '1px solid #BFDBFE',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
                         }}>
                           <Smartphone size={12} /> In-App Session
                         </span>
@@ -2666,14 +2682,16 @@ export default function InboxPage({ onNavigate }) {
                           borderRadius: '6px',
                           background: '#F5F3FF',
                           color: '#7C3AED',
-                          border: '1px solid #DDD6FE'
+                          border: '1px solid #DDD6FE',
+                          whiteSpace: 'nowrap',
+                          flexShrink: 0
                         }}>
                           <Globe size={12} /> Website Concierge
                         </span>
                       );
                     }
                     return (
-                      <span className="badge badge-success" style={{ fontSize: '0.7rem', gap: '4px' }}>
+                      <span className="badge badge-success" style={{ fontSize: '0.7rem', gap: '4px', whiteSpace: 'nowrap', flexShrink: 0 }}>
                         <ShieldCheck size={12} /> WhatsApp Verified
                       </span>
                     );
@@ -3804,21 +3822,21 @@ export default function InboxPage({ onNavigate }) {
                 </button>
 
                 {/* Multi-line Auto-Expanding Textarea with Shift+Enter Support */}
-                <div style={{ flex: 1, position: 'relative' }}>
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px', position: 'relative' }}>
                   <textarea
                     ref={textareaRef}
                     rows={1}
                     placeholder={
                       selectedMediaFile 
-                        ? `Add caption for this ${mediaType}... (Enter to send, Shift+Enter for newline)`
-                        : `Type a reply to ${selectedConvo.name}... (Enter to send, Shift+Enter for newline)`
+                        ? `Add caption for this ${mediaType}...`
+                        : `Type a reply to ${selectedConvo.name}...`
                     }
                     className="saas-input"
                     value={replyText}
                     onChange={e => {
                       setReplyText(e.target.value);
                       e.target.style.height = 'auto';
-                      e.target.style.height = `${Math.min(Math.max(e.target.scrollHeight, 42), 140)}px`;
+                      e.target.style.height = `${Math.min(Math.max(e.target.scrollHeight, 44), 140)}px`;
                     }}
                     onKeyDown={e => {
                       if (e.key === 'Enter' && !e.shiftKey) {
@@ -3828,7 +3846,7 @@ export default function InboxPage({ onNavigate }) {
                     }}
                     style={{
                       width: '100%',
-                      minHeight: '42px',
+                      minHeight: '44px',
                       maxHeight: '140px',
                       resize: 'none',
                       fontSize: '0.875rem',
@@ -3841,6 +3859,9 @@ export default function InboxPage({ onNavigate }) {
                       boxSizing: 'border-box'
                     }}
                   />
+                  <div style={{ fontSize: '0.68rem', color: '#86868B', paddingLeft: '2px', lineHeight: 1.25 }}>
+                    Enter to send, Shift+Enter for newline
+                  </div>
                 </div>
 
                 {/* Send Button */}
@@ -3851,7 +3872,8 @@ export default function InboxPage({ onNavigate }) {
                   style={{
                     gap: '6px',
                     padding: '10px 18px',
-                    height: '42px',
+                    height: '44px',
+                    alignSelf: 'flex-start',
                     flexShrink: 0,
                     display: 'flex',
                     alignItems: 'center',

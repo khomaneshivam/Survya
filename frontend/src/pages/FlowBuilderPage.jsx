@@ -162,6 +162,8 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   const fetchFlowGraphIntoState = useCallback(async (flowId) => {
     if (!flowId) return;
     setLoadingCanvasFlow(true);
+    setCanvasNodes([]);
+    setCanvasTransitions([]);
     try {
       const res = await automationApi.getFlow(flowId);
       if (res && res.success) {
@@ -185,15 +187,19 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
     }
   }, []);
 
-  // Load single flow for Canvas
+  // Load single flow for Canvas (only when selectedFlowId or activeTab changes, avoiding re-fetch loops on flows array refresh)
+  useEffect(() => {
+    if (!selectedFlowId || activeTab !== 'canvas') return;
+    fetchFlowGraphIntoState(selectedFlowId);
+  }, [selectedFlowId, activeTab, fetchFlowGraphIntoState]);
+
   useEffect(() => {
     if (!selectedFlowId || activeTab !== 'canvas') return;
     const summaryMatch = flows.find((f) => String(f.id) === String(selectedFlowId));
     if (summaryMatch) {
       setSelectedFlow((prev) => (prev && String(prev.id) === String(selectedFlowId) ? prev : summaryMatch));
     }
-    fetchFlowGraphIntoState(selectedFlowId);
-  }, [selectedFlowId, activeTab, flows, fetchFlowGraphIntoState]);
+  }, [selectedFlowId, activeTab, flows]);
 
   // Handle open Canvas for a flow
   const handleOpenFlowInCanvas = useCallback((flowId) => {
@@ -1184,6 +1190,8 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
           <div style={{ flex: 1, minHeight: '400px', display: 'flex', alignItems: 'stretch', position: 'relative', overflow: 'hidden' }}>
             <div style={{ flex: 1, minWidth: 0, minHeight: '400px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
               <FlowCanvas
+                flowId={selectedFlowId}
+                loading={loadingCanvasFlow}
                 nodes={canvasNodes}
                 transitions={canvasTransitions}
                 onUpdateNodes={setCanvasNodes}

@@ -38,6 +38,7 @@ import {
   Kanban
 } from 'lucide-react';
 import { formatIndianDateTime } from '../utils/indianTime';
+import { getAuthHeaders } from '../utils/apiAuth';
 
 const STATUS_BADGE = {
   NEW: { label: 'New', tone: 'blue' },
@@ -107,11 +108,7 @@ export default function EnquiriesPage() {
   });
 
   const getHeaders = useCallback(() => {
-    const t = token || localStorage.getItem('token');
-    return {
-      'Content-Type': 'application/json',
-      Authorization: t ? `Bearer ${t}` : ''
-    };
+    return getAuthHeaders(token, { 'Content-Type': 'application/json' });
   }, [token]);
 
   const loadEnquiries = useCallback(async () => {
@@ -174,15 +171,22 @@ export default function EnquiriesPage() {
       const res = await fetch('/api/v1/crm/pipelines', { headers: getHeaders() });
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
-        setPipelines(data.data);
-        if (data.data.length > 0 && !activePipelineId) {
-          setActivePipelineId(data.data[0].id);
+        const list = data.data;
+        setPipelines(list);
+        if (list.length > 0) {
+          setActivePipelineId((prev) => {
+            if (prev && list.some((p) => String(p.id) === String(prev))) return prev;
+            const preferred = isHospitality
+              ? (list.find((p) => p.industry_type === 'BOOKING' || p.industry === 'BOOKING') || list[0])
+              : list[0];
+            return preferred.id;
+          });
         }
       }
     } catch (err) {
       console.warn('Error loading CRM pipelines:', err.message);
     }
-  }, [activePipelineId, getHeaders]);
+  }, [getHeaders, isHospitality]);
 
   const loadCrmRecords = useCallback(async (pipelineId) => {
     if (!pipelineId) return;
@@ -205,10 +209,8 @@ export default function EnquiriesPage() {
   }, [crmSearch, getHeaders]);
 
   useEffect(() => {
-    if (crmTab === 'dynamic_crm') {
-      loadPipelines();
-    }
-  }, [crmTab, loadPipelines]);
+    loadPipelines();
+  }, [loadPipelines]);
 
   useEffect(() => {
     if (crmTab === 'dynamic_crm' && activePipelineId) {
@@ -490,7 +492,7 @@ export default function EnquiriesPage() {
         <KpiCard label="Visible Enquiries" value={enquiries.length} meta="Active pipeline records" icon={Users} accentTone="blue" />
         <KpiCard label="New Leads" value={countsByStatus.NEW} meta="Awaiting quotation" icon={Calendar} accentTone="blue" />
         <KpiCard label="Quoted" value={countsByStatus.QUOTED} meta="Proposals sent" icon={FileText} accentTone="purple" />
-        <KpiCard label="Confirmed Won" value={countsByStatus.WON} meta="Converted bookings" icon={CheckCircle2} accentTone="green" />
+        <KpiCard label="Confirmed Won" value={(countsByStatus.WON || 0) + (countsByStatus.CONFIRMED || 0)} meta="Converted bookings" icon={CheckCircle2} accentTone="green" />
       </div>
 
       {/* Horizontal CRM Module Tabs */}
@@ -513,8 +515,8 @@ export default function EnquiriesPage() {
                 <SearchInput
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search guest name, phone, or room..."
-                  style={{ width: 'min(290px, 100%)' }}
+                  placeholder="Search guest, phone, room..."
+                  style={{ width: 'min(310px, 100%)' }}
                 />
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   {['ALL', 'NEW', 'QUOTED', 'WON', 'LOST'].map((st) => (
@@ -623,21 +625,25 @@ export default function EnquiriesPage() {
                   </label>
                   <select
                     className="form-input"
-                    value={activePipelineId || ''}
+                    value={activePipelineId || pipelines[0]?.id || ''}
                     onChange={(e) => setActivePipelineId(Number(e.target.value))}
                     style={{ minWidth: '220px', padding: '6px 10px', fontSize: '0.82rem' }}
                   >
-                    {pipelines.map(p => (
-                      <option key={p.id} value={p.id}>{p.name} ({p.industry})</option>
-                    ))}
+                    {pipelines.length === 0 ? (
+                      <option value="">Loading pipelines...</option>
+                    ) : (
+                      pipelines.map(p => (
+                        <option key={p.id} value={p.id}>{p.name} ({p.industry || p.industry_type})</option>
+                      ))
+                    )}
                   </select>
                 </div>
 
                 <SearchInput
                   value={crmSearch}
                   onChange={(e) => setCrmSearch(e.target.value)}
-                  placeholder="Search deals, company, or phone..."
-                  style={{ width: 'min(260px, 100%)' }}
+                  placeholder="Search deals or phone..."
+                  style={{ width: 'min(290px, 100%)' }}
                 />
               </div>
             }
@@ -766,8 +772,11 @@ export default function EnquiriesPage() {
           {/* Kanban Board View */}
           {crmView === 'kanban' && (
             <div style={{
+              width: '100%',
+              maxWidth: '100%',
+              minWidth: 0,
               display: 'flex',
-              gap: '14px',
+              gap: '12px',
               overflowX: 'auto',
               paddingBottom: '16px',
               minHeight: '480px'
@@ -795,8 +804,9 @@ export default function EnquiriesPage() {
                     <div
                       key={stgKey}
                       style={{
-                        width: '280px',
-                        minWidth: '280px',
+                        width: '256px',
+                        minWidth: '256px',
+                        flexShrink: 0,
                         background: 'var(--bg-secondary, #F8FAFC)',
                         borderRadius: 'var(--radius-lg, 12px)',
                         border: '1px solid var(--border-color)',

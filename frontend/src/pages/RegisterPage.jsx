@@ -233,7 +233,11 @@ export default function RegisterPage({ onSwitchToLogin, onBackToLanding }) {
                   className="sarvya-input"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder={selectedDomainMeta?.sampleBusinessName || 'Optional brand name'}
+                  placeholder={
+                    selectedDomainMeta?.sampleBusinessName && selectedDomainMeta.sampleBusinessName.length <= 24
+                      ? selectedDomainMeta.sampleBusinessName
+                      : 'e.g. Azure Bay Resort'
+                  }
                 />
               </div>
             </div>

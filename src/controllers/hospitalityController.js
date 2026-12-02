@@ -109,7 +109,7 @@ async function unpublishProperty(req, res) {
 async function getSetupOverview(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
-    const overview = await configService.getSetupOverview(tenantId, req.params.id);
+    const overview = await configService.getSetupOverview(req.params.id, tenantId);
     res.json({ success: true, overview });
   } catch (err) {
     res.status(err.statusCode || 500).json({ success: false, message: err.message });

@@ -110,7 +110,7 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* Live Funnel KPI Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '12px' }}>
+      <div className="sarvya-grid-6">
         <Stat label="WA Link Clicks" value={f.waLinkClicks ?? 0} />
         <Stat label="Chat Launches (Live)" value={f.chatLaunches ?? 0} />
         <Stat label="Goals Completed" value={f.goalsCompleted ?? 0} />

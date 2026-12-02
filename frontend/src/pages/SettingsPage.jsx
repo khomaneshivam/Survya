@@ -38,6 +38,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { formatIndianDate } from '../utils/indianTime';
+import { getAuthHeaders } from '../utils/apiAuth';
 import AddPhoneNumberModal from '../components/AddPhoneNumberModal';
 
 export default function SettingsPage() {
@@ -118,22 +119,36 @@ export default function SettingsPage() {
     setTimeout(() => setErrorMsg(null), 5000);
   }
 
+  const [billingError, setBillingError] = useState(null);
+
   const loadBillingData = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      setLoadingBilling(false);
+      return;
+    }
     setLoadingBilling(true);
+    setBillingError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
+      const headers = getAuthHeaders(token);
       const [subRes, invRes] = await Promise.all([
-        fetch('/api/v1/billing/subscription', { headers }),
-        fetch('/api/v1/billing/invoices', { headers })
+        fetch('/api/v1/billing/subscription', { headers, signal: controller.signal }),
+        fetch('/api/v1/billing/invoices', { headers, signal: controller.signal })
       ]);
-      const subData = await subRes.json();
-      const invData = await invRes.json();
-      if (subData.success) setBillingData(subData.data);
+      const subData = subRes.ok ? await subRes.json().catch(() => ({})) : {};
+      const invData = invRes.ok ? await invRes.json().catch(() => ({})) : {};
+      if (subData.success && subData.data) {
+        setBillingData(subData.data);
+      } else {
+        setBillingError(subData.message || `Subscription status unavailable (${subRes.status})`);
+      }
       if (invData.success) setInvoices(invData.data || []);
     } catch (err) {
       console.warn('[Billing] Failed to load billing telemetry:', err);
+      setBillingError(err.name === 'AbortError' ? 'Billing telemetry timed out. Showing workspace defaults.' : 'Unable to reach billing service.');
     } finally {
+      clearTimeout(timer);
       setLoadingBilling(false);
     }
   }, [token]);
@@ -1087,6 +1102,14 @@ export default function SettingsPage() {
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  {billingError && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '10px 14px', borderRadius: '8px', background: '#FFFBEB', border: '1px solid #FDE68A', fontSize: '12.5px', color: '#92400E', flexWrap: 'wrap' }}>
+                      <span>{billingError}</span>
+                      <Button type="button" variant="secondary" size="sm" onClick={loadBillingData}>
+                        <RefreshCw size={13} /> Retry
+                      </Button>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', paddingBottom: '14px', borderBottom: '1px solid var(--border-subtle)' }}>
                     <div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>Current Plan</div>

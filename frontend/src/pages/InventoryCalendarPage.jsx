@@ -231,6 +231,22 @@ export default function InventoryCalendarPage() {
     notes: ''
   });
 
+  // Policies & Taxes Editor State
+  const [taxForm, setTaxForm] = useState({
+    id: null,
+    tax_name: 'GST 12% (Standard Slab <= ₹7,500)',
+    percentage: 12,
+    min_slab_rate: 0,
+    max_slab_rate: 7500,
+    is_active: true
+  });
+  const [showTaxForm, setShowTaxForm] = useState(false);
+  const [policyForm, setPolicyForm] = useState({
+    policy_type: 'CHECK_IN_OUT',
+    title: 'Check-In & Check-Out Timings',
+    content: 'Standard Check-in: 2:00 PM | Standard Check-out: 11:00 AM. Early check-in and late check-out subject to availability.'
+  });
+
   // Simulator Form State
   const [simForm, setSimForm] = useState({
     room_type_id: '',
@@ -963,6 +979,142 @@ export default function InventoryCalendarPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  // -------------------------------------------------------------------------
+  // GST TAX RULES & PROPERTY POLICIES CRUD
+  // -------------------------------------------------------------------------
+  const handleSaveTaxRule = async (e) => {
+    e.preventDefault();
+    if (!selectedPropertyId) return;
+    setSaving(true);
+    try {
+      const payload = {
+        ...(taxForm.id ? { id: taxForm.id } : {}),
+        tax_name: String(taxForm.tax_name || '').trim(),
+        percentage: Number(taxForm.percentage) || 0,
+        min_slab_rate: Number(taxForm.min_slab_rate) || 0,
+        max_slab_rate: Number(taxForm.max_slab_rate) || 999999,
+        is_active: taxForm.is_active ? 1 : 0
+      };
+      const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/tax-rules`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save GST tax rule');
+      showNotification(taxForm.id ? 'GST tax slab updated.' : 'GST tax slab saved.');
+      setShowTaxForm(false);
+      setTaxForm({ id: null, tax_name: '', percentage: 12, min_slab_rate: 0, max_slab_rate: 7500, is_active: true });
+      loadHospitalityData();
+    } catch (err) {
+      showNotification(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSeedStandardGstSlabs = async () => {
+    if (!selectedPropertyId) return;
+    setSaving(true);
+    try {
+      const presets = [
+        { tax_name: 'GST 12% (Rooms <= ₹7,500)', percentage: 12, min_slab_rate: 0, max_slab_rate: 7500, is_active: 1 },
+        { tax_name: 'GST 18% (Rooms > ₹7,500)', percentage: 18, min_slab_rate: 7501, max_slab_rate: 999999, is_active: 1 }
+      ];
+      for (const preset of presets) {
+        const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/tax-rules`, {
+          method: 'POST',
+          headers: getHeaders(),
+          body: JSON.stringify(preset)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) throw new Error(data.message || 'Failed to seed GST slabs');
+      }
+      showNotification('Standard Indian GST 12% / 18% slabs added.');
+      loadHospitalityData();
+    } catch (err) {
+      showNotification(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteTaxRule = async (ruleId) => {
+    if (!selectedPropertyId || !ruleId) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/tax-rules/${ruleId}`, {
+        method: 'DELETE',
+        headers: getHeaders()
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to delete GST rule');
+      showNotification('GST tax slab removed.');
+      loadHospitalityData();
+    } catch (err) {
+      showNotification(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const POLICY_PRESETS = {
+    CHECK_IN_OUT: {
+      title: 'Check-In & Check-Out Timings',
+      placeholder: 'e.g. Check-in 2:00 PM, Check-out 11:00 AM. Early check-in subject to availability.'
+    },
+    CANCELLATION: {
+      title: 'Cancellation & Refund Policy',
+      placeholder: 'e.g. Free cancellation up to 48 hours before check-in; 1 night charge within 48 hours.'
+    },
+    ID_PROOF: {
+      title: 'Government ID Proof Requirement',
+      placeholder: 'e.g. Valid government photo ID (Aadhaar, Passport, Driving License) mandatory at check-in for all adult guests.'
+    },
+    PET: {
+      title: 'Pet Policy',
+      placeholder: 'e.g. Pets allowed in designated villas with ₹1,000 cleaning fee / No pets permitted.'
+    },
+    FAMILY_COUPLE: {
+      title: 'Family & Couple Guest Rules',
+      placeholder: 'e.g. Unmarried couples and local ID guests welcome with valid government ID / Quiet hours after 10 PM.'
+    },
+    CHILD: {
+      title: 'Child & Extra Bed Policy',
+      placeholder: 'e.g. Children under 5 stay complimentary using existing bedding; extra mattress charges apply for 6+ years.'
+    },
+    DIRECTIONS: {
+      title: 'Arrival Directions & Parking',
+      placeholder: 'e.g. Complimentary valet parking available on premises.'
+    }
+  };
+
+  const handleSavePolicy = async (e) => {
+    e.preventDefault();
+    if (!selectedPropertyId) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/policies`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify({
+          policy_type: policyForm.policy_type,
+          title: policyForm.title,
+          content: policyForm.content
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to save property policy');
+      showNotification('Property policy saved & setup readiness updated.');
+      loadHospitalityData();
+    } catch (err) {
+      showNotification(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
   };
 
   const handleSaveSeasonalRate = async (e) => {
@@ -2132,15 +2284,15 @@ export default function InventoryCalendarPage() {
           {/* Interactive Daily Inventory Matrix */}
           <Card>
             <CardHeader title="Authoritative Daily Availability Matrix" />
-            <CardBody style={{ overflowX: 'auto', padding: '0' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+            <CardBody style={{ overflowX: 'auto', padding: '0', maxWidth: '100%' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
                 <thead>
                   <tr style={{ backgroundColor: 'var(--bg-subtle, #f9fafb)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '0.75rem', textAlign: 'left', minWidth: '160px', position: 'sticky', left: 0, backgroundColor: '#f9fafb', zIndex: 10 }}>
+                    <th style={{ padding: '0.65rem 0.75rem', textAlign: 'left', minWidth: '140px', position: 'sticky', left: 0, backgroundColor: '#f9fafb', boxShadow: '2px 0 6px rgba(15,23,42,0.05)', zIndex: 10 }}>
                       Category / Metric
                     </th>
                     {inventoryGrid?.dates?.map(d => (
-                      <th key={d} style={{ padding: '0.5rem', textAlign: 'center', minWidth: '70px' }}>
+                      <th key={d} style={{ padding: '0.45rem 0.35rem', textAlign: 'center', minWidth: '58px', whiteSpace: 'nowrap' }}>
                         <div>{new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short' })}</div>
                         <div style={{ fontWeight: 700 }}>{d.slice(5)}</div>
                       </th>
@@ -2381,38 +2533,294 @@ export default function InventoryCalendarPage() {
       {/* TAB 10: POLICIES & TAXES */}
       {/* ----------------------------------------------------------------- */}
       {activeSubTab === 'policies' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.5rem', alignItems: 'start' }}>
           {/* Tax Slabs */}
           <Card>
-            <CardHeader title="Indian GST Tax Rules" />
+            <CardHeader
+              title="Indian GST Tax Rules"
+              subtitle="Per-night tariff slabs used for automatic WhatsApp & In-App GST quotes"
+              action={
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setTaxForm({ id: null, tax_name: '', percentage: 12, min_slab_rate: 0, max_slab_rate: 7500, is_active: true });
+                    setShowTaxForm((prev) => !prev);
+                  }}
+                >
+                  <Plus size={15} /> {showTaxForm ? 'Cancel' : 'Add GST Slab'}
+                </Button>
+              }
+            />
             <CardBody>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                {taxRules.map(tax => (
-                  <div key={tax.id} style={{ padding: '0.75rem', border: '1px solid var(--border-color)', borderRadius: '0.375rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                {showTaxForm && (
+                  <form
+                    onSubmit={handleSaveTaxRule}
+                    style={{
+                      padding: '0.875rem',
+                      borderRadius: '0.5rem',
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #CBD5E1',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '0.75rem'
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#0F172A' }}>
+                      {taxForm.id ? 'Edit GST Tax Slab' : 'New GST Tax Slab'}
+                    </div>
                     <div>
-                      <div style={{ fontWeight: 600 }}>{tax.tax_name}</div>
-                      <div style={{ fontSize: '0.8rem', color: '#6b7280' }}>
-                        Slab: ₹{tax.min_slab_rate} - ₹{tax.max_slab_rate} / night
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>Tax Rule Label</label>
+                      <input
+                        type="text"
+                        required
+                        className="sarvya-input"
+                        value={taxForm.tax_name}
+                        onChange={(e) => setTaxForm((p) => ({ ...p, tax_name: e.target.value }))}
+                        placeholder="e.g. GST 12% (Standard Rooms <= ₹7,500)"
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.6rem' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>GST %</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="50"
+                          step="0.5"
+                          required
+                          className="sarvya-input"
+                          value={taxForm.percentage}
+                          onChange={(e) => setTaxForm((p) => ({ ...p, percentage: e.target.value }))}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>Min Rate (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          className="sarvya-input"
+                          value={taxForm.min_slab_rate}
+                          onChange={(e) => setTaxForm((p) => ({ ...p, min_slab_rate: e.target.value }))}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>Max Rate (₹)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          required
+                          className="sarvya-input"
+                          value={taxForm.max_slab_rate}
+                          onChange={(e) => setTaxForm((p) => ({ ...p, max_slab_rate: e.target.value }))}
+                        />
                       </div>
                     </div>
-                    <Badge variant="primary">{tax.percentage}%</Badge>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(taxForm.is_active)}
+                        onChange={(e) => setTaxForm((p) => ({ ...p, is_active: e.target.checked }))}
+                      />
+                      Active tax slab
+                    </label>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setShowTaxForm(false)}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" variant="primary" size="sm" disabled={saving}>
+                        <Save size={14} /> {saving ? 'Saving...' : 'Save Tax Slab'}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+
+                {taxRules.length === 0 ? (
+                  <div style={{ padding: '1rem', borderRadius: '0.5rem', background: '#FAFAFB', border: '1px dashed #D4D4D9', textAlign: 'center' }}>
+                    <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#374151', marginBottom: '0.5rem' }}>
+                      No custom GST tax slabs configured for this property yet.
+                    </div>
+                    <Button type="button" variant="secondary" size="sm" onClick={handleSeedStandardGstSlabs} disabled={saving}>
+                      <Sparkles size={14} /> Apply Standard Indian GST Slabs (12% / 18%)
+                    </Button>
                   </div>
-                ))}
+                ) : (
+                  taxRules.map(tax => (
+                    <div
+                      key={tax.id}
+                      style={{
+                        padding: '0.75rem',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: '0.375rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        flexWrap: 'wrap'
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                        <div style={{ fontWeight: 600 }}>{tax.tax_name}</div>
+                        <div style={{ fontSize: '0.8rem', color: '#6b7280' }}>
+                          Slab: ₹{Number(tax.min_slab_rate || 0).toLocaleString('en-IN')} – ₹{Number(tax.max_slab_rate || 999999).toLocaleString('en-IN')} / night
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        <Badge tone={tax.is_active ? 'blue' : 'neutral'}>{tax.percentage}%</Badge>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setTaxForm({
+                              id: tax.id,
+                              tax_name: tax.tax_name || '',
+                              percentage: tax.percentage ?? 12,
+                              min_slab_rate: tax.min_slab_rate ?? 0,
+                              max_slab_rate: tax.max_slab_rate ?? 999999,
+                              is_active: tax.is_active !== 0
+                            });
+                            setShowTaxForm(true);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={saving}
+                          onClick={() => handleDeleteTaxRule(tax.id)}
+                          title="Delete GST Slab"
+                        >
+                          <Trash2 size={14} color="#DC2626" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </CardBody>
           </Card>
 
           {/* Structured Policies */}
           <Card>
-            <CardHeader title="Property Rules & Policies" />
+            <CardHeader
+              title="Property Rules & Policies"
+              subtitle="Add at least 2 property policies (Check-in, ID Proof, Cancellation, Pet, Family/Couple) to pass readiness checks"
+            />
             <CardBody>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {policies.map(pol => (
-                  <div key={pol.id} style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '0.75rem' }}>
-                    <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.25rem' }}>{pol.title || pol.policy_type}</div>
-                    <div style={{ fontSize: '0.85rem', color: '#4b5563', lineHeight: 1.4 }}>{pol.content}</div>
+                <form
+                  onSubmit={handleSavePolicy}
+                  style={{
+                    padding: '0.875rem',
+                    borderRadius: '0.5rem',
+                    backgroundColor: '#F8FAFC',
+                    border: '1px solid #CBD5E1',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.75rem'
+                  }}
+                >
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.6rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>Policy Category</label>
+                      <select
+                        className="sarvya-select"
+                        value={policyForm.policy_type}
+                        onChange={(e) => {
+                          const nextType = e.target.value;
+                          const existing = policies.find((p) => p.policy_type === nextType);
+                          const preset = POLICY_PRESETS[nextType] || {};
+                          setPolicyForm({
+                            policy_type: nextType,
+                            title: existing?.title || preset.title || nextType,
+                            content: existing?.content || ''
+                          });
+                        }}
+                      >
+                        <option value="CHECK_IN_OUT">Check-In & Check-Out</option>
+                        <option value="CANCELLATION">Cancellation Policy</option>
+                        <option value="ID_PROOF">ID Proof Requirement</option>
+                        <option value="PET">Pet Policy</option>
+                        <option value="FAMILY_COUPLE">Family & Couple Rules</option>
+                        <option value="CHILD">Child & Extra Bed</option>
+                        <option value="DIRECTIONS">Directions & Parking</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>Policy Heading</label>
+                      <input
+                        type="text"
+                        required
+                        className="sarvya-input"
+                        value={policyForm.title}
+                        onChange={(e) => setPolicyForm((p) => ({ ...p, title: e.target.value }))}
+                        placeholder="Policy heading"
+                      />
+                    </div>
                   </div>
-                ))}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '4px' }}>Rule / Policy Details</label>
+                    <textarea
+                      required
+                      rows={3}
+                      className="sarvya-textarea"
+                      value={policyForm.content}
+                      onChange={(e) => setPolicyForm((p) => ({ ...p, content: e.target.value }))}
+                      placeholder={POLICY_PRESETS[policyForm.policy_type]?.placeholder || 'Enter full guest policy details...'}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <Button type="submit" variant="primary" size="sm" disabled={saving}>
+                      <Save size={14} /> {saving ? 'Saving...' : 'Save Policy'}
+                    </Button>
+                  </div>
+                </form>
+
+                {policies.length === 0 ? (
+                  <div style={{ padding: '0.875rem', borderRadius: '0.5rem', background: '#FAFAFB', border: '1px dashed #D4D4D9', fontSize: '0.84rem', color: '#4b5563', textAlign: 'center' }}>
+                    No property policies saved yet. Use the form above to add Check-in, ID Proof, Cancellation, Pet, or Family/Couple rules.
+                  </div>
+                ) : (
+                  policies.map(pol => (
+                    <div
+                      key={pol.id}
+                      style={{
+                        borderBottom: '1px solid var(--border-color)',
+                        paddingBottom: '0.75rem',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: '10px'
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.25rem', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span>{pol.title || pol.policy_type}</span>
+                          <Badge tone="neutral">{pol.policy_type}</Badge>
+                        </div>
+                        <div style={{ fontSize: '0.85rem', color: '#4b5563', lineHeight: 1.4 }}>{pol.content}</div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setPolicyForm({
+                          policy_type: pol.policy_type,
+                          title: pol.title || POLICY_PRESETS[pol.policy_type]?.title || pol.policy_type,
+                          content: pol.content || ''
+                        })}
+                      >
+                        Edit
+                      </Button>
+                    </div>
+                  ))
+                )}
               </div>
             </CardBody>
           </Card>

@@ -113,28 +113,6 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
   const { checkIn, checkOut, nights } = resolveStayDates(stateData);
 
   if (itemId > 0) {
-    try {
-      const quote = universalPricingService.calculateCartQuote(tenantId, {
-        items: [{
-          itemId,
-          quantity: qty
-        }],
-        addOns: Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : [],
-        checkIn: checkIn || null,
-        checkOut: checkOut || null,
-        promoCode: stateData.promo_code || null
-      });
-      if (quote && Number(quote.grandTotal) > 0) {
-        return {
-          grandTotal: Number(quote.grandTotal) || 0,
-          currency: quote.currency || "INR",
-          breakdown: quote
-        };
-      }
-    } catch (_) {
-      // Fallback to direct DB lookup below if universal catalog item isn't matched
-    }
-
     if (experience?.domain_type === "HOSPITALITY") {
       const room = db.prepare("SELECT id, property_id, base_rate FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
       if (room) {
@@ -172,14 +150,53 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
           breakdown: { subtotal: sub, taxAmount: tax, grandTotal: sub + tax, nights }
         };
       }
-    } else {
-      const item = db.prepare("SELECT base_price, tax_rate FROM catalog_items WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
-      if (item) {
-        const sub = Number(item.base_price || 0) * qty;
-        const tax = Number(((sub * Number(item.tax_rate || 0)) / 100).toFixed(2));
-        return { grandTotal: sub + tax, currency: "INR", breakdown: { subtotal: sub, taxAmount: tax, grandTotal: sub + tax } };
-      }
     }
+
+    try {
+      const quote = universalPricingService.calculateCartQuote(tenantId, {
+        items: [{
+          itemId,
+          quantity: qty
+        }],
+        addOns: Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : [],
+        checkIn: checkIn || null,
+        checkOut: checkOut || null,
+        promoCode: stateData.promo_code || null
+      });
+      if (quote && Number(quote.grandTotal) > 0) {
+        return {
+          grandTotal: Number(quote.grandTotal) || 0,
+          currency: quote.currency || "INR",
+          breakdown: quote
+        };
+      }
+    } catch (_) {
+      // Fallback to direct DB lookup below if universal catalog item isn't matched
+    }
+
+    const item = db.prepare("SELECT base_price, tax_rate FROM catalog_items WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
+    if (item) {
+      const sub = Number(item.base_price || 0) * qty;
+      const tax = Number(((sub * Number(item.tax_rate || 0)) / 100).toFixed(2));
+      return { grandTotal: sub + tax, currency: "INR", breakdown: { subtotal: sub, taxAmount: tax, grandTotal: sub + tax } };
+    }
+  }
+
+  // Fallback for negotiated / quote-based experiences without an explicit catalog item ID
+  const stateDealAmount = Number(
+    stateData.negotiatedPrice ??
+    stateData.quote_total ??
+    stateData.dealValue ??
+    stateData.deal_value ??
+    stateData.budget ??
+    0
+  );
+  if (Number.isFinite(stateDealAmount) && stateDealAmount > 0) {
+    return {
+      grandTotal: Number(stateDealAmount.toFixed(2)),
+      currency: "INR",
+      breakdown: { subtotal: Number(stateDealAmount.toFixed(2)), taxAmount: 0, grandTotal: Number(stateDealAmount.toFixed(2)), nights }
+    };
   }
 
   return { grandTotal: 0, currency: "INR", breakdown: null };

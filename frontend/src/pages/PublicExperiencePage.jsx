@@ -133,10 +133,11 @@ export default function PublicExperiencePage({
         return;
       }
 
-      // 4. Otherwise start or resume standard customer session
+      // 4. Otherwise start or resume standard customer session (isolate demo sessions from live storage)
+      const sessionStorageKey = demoMode ? `sarvya_inapp_demo_session_${slug}` : `sarvya_inapp_session_${slug}`;
       let existingToken = null;
       try {
-        existingToken = sessionStorage.getItem(`sarvya_inapp_session_${slug}`);
+        existingToken = demoMode ? null : sessionStorage.getItem(sessionStorageKey);
       } catch (_) {}
 
       const sessRes = await fetch(`/api/v1/public/x/${slug}/session`, {
@@ -146,7 +147,7 @@ export default function PublicExperiencePage({
       });
       const sessData = await sessRes.json();
 
-      if (sessData.success && sessData.data) {
+      if (sessRes.ok && sessData.success && sessData.data) {
         setLastNetworkOkAt(Date.now());
         const s = sessData.data;
         setSessionToken(s.sessionToken);
@@ -157,15 +158,32 @@ export default function PublicExperiencePage({
         setChannelOwner(s.channelOwner || 'SURVYA');
         setOptimisticLockVersion(s.optimisticLockVersion || 1);
         try {
-          sessionStorage.setItem(`sarvya_inapp_session_${slug}`, s.sessionToken);
+          if (!demoMode) sessionStorage.setItem(sessionStorageKey, s.sessionToken);
         } catch (_) {}
+      } else if (isPreview) {
+        // Fallback cleanly to local preview stepping when backend session creation isn't available
+        const loadedScreens = expData.screens || [];
+        const entryKey = expData.experience?.entryScreenKey || loadedScreens[0]?.screenKey || 'welcome';
+        const entryScr = loadedScreens.find((sc) => sc.screenKey === entryKey) || loadedScreens[0];
+        setCurrentScreenKey(entryKey);
+        setNavigationStack([entryKey]);
+        setTranscript(entryScr ? [{
+          id: 'preview_init',
+          role: 'assistant',
+          screenKey: entryScr.screenKey,
+          title: entryScr.title,
+          message: entryScr.subtitle || entryScr.title
+        }] : []);
+      } else {
+        setErrorCode(sessRes.status);
+        setError(sessData.message || 'Unable to start conversational session.');
       }
     } catch (err) {
       setError(err.message || 'Network error loading conversational experience');
     } finally {
       setLoading(false);
     }
-  }, [slug, demoMode, previewExperience, previewScreens, previewFields]);
+  }, [slug, demoMode, isPreview, previewExperience, previewScreens, previewFields]);
 
   useEffect(() => {
     loadExperienceData();
@@ -183,10 +201,21 @@ export default function PublicExperiencePage({
           setNavigationStack(newStack);
           setCurrentScreenKey(nextKey);
         }
-        return;
+        return { ok: true };
       }
       const curIdx = screens.findIndex((s) => s.screenKey === currentScreenKey);
-      const nextKey = payload.targetScreenKey || screens[Math.min(curIdx + 1, screens.length - 1)]?.screenKey || currentScreenKey;
+      const curScr = curIdx >= 0 ? screens[curIdx] : null;
+      const rules = curScr?.navigationRules || {};
+      let resolvedNext = payload.targetScreenKey;
+      if (!resolvedNext && payload.formValues && rules.branches) {
+        for (const [, val] of Object.entries(payload.formValues)) {
+          if (rules.branches[val]) {
+            resolvedNext = rules.branches[val];
+            break;
+          }
+        }
+      }
+      const nextKey = resolvedNext || rules.next || screens[Math.min(curIdx + 1, screens.length - 1)]?.screenKey || currentScreenKey;
       const nextScr = screens.find((s) => s.screenKey === nextKey);
 
       if (payload.formValues) setStateData((prev) => ({ ...prev, ...payload.formValues }));
@@ -194,14 +223,17 @@ export default function PublicExperiencePage({
         const item = catalogItems.find((i) => String(i.id) === String(payload.selectedItemId));
         setStateData((prev) => ({ ...prev, selectedItemId: payload.selectedItemId, selectedItem: item, selectedItemTitle: item?.title }));
       }
+      const formSummary = payload.formValues
+        ? Object.values(payload.formValues).filter((v) => v !== undefined && v !== null && String(v).trim() !== '').join(', ')
+        : '';
       setTranscript((prev) => [
         ...prev,
-        { id: `p_u_${Date.now()}`, role: 'customer', summary: payload.selectedItemId ? 'Selected item' : 'Submitted step' },
+        { id: `p_u_${Date.now()}`, role: 'customer', summary: formSummary || (payload.selectedItemId ? 'Selected option' : 'Submitted step') },
         ...(nextScr && nextScr.screenKey !== currentScreenKey ? [{ id: `p_a_${Date.now()}`, role: 'assistant', screenKey: nextScr.screenKey, title: nextScr.title, message: nextScr.subtitle || nextScr.title }] : [])
       ]);
       setNavigationStack((prev) => [...prev, nextKey]);
       setCurrentScreenKey(nextKey);
-      return;
+      return { ok: true };
     }
 
     try {
@@ -219,6 +251,9 @@ export default function PublicExperiencePage({
           targetScreenKey: payload.targetScreenKey,
           formValues: payload.formValues,
           selectedItemId: payload.selectedItemId,
+          negotiatedPrice: payload.negotiatedPrice,
+          dealValue: payload.dealValue,
+          negotiationId: payload.negotiationId,
           expectedLockVersion: optimisticLockVersion
         })
       });

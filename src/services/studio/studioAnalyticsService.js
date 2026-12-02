@@ -43,6 +43,22 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
     ORDER BY count DESC
   `).all(numericTenantId, safeDays);
 
+  // Reconcile In-App attributed revenue with confirmed universal_transactions linked by inapp_session_id
+  let txnRevenueRow = { completed_goals_from_txns: 0, txn_revenue: 0 };
+  try {
+    txnRevenueRow = db.prepare(`
+      SELECT
+        COUNT(DISTINCT ut.inapp_session_id) as completed_goals_from_txns,
+        COALESCE(SUM(COALESCE(ut.grand_total, 0)), 0) as txn_revenue
+      FROM universal_transactions ut
+      JOIN inapp_sessions s ON CAST(s.id AS CHAR) = CAST(ut.inapp_session_id AS CHAR)
+      WHERE ut.tenant_id = ? AND COALESCE(ut.delete_status, 0) = 0
+        AND s.tenant_id = ? AND s.demo_mode = 0 AND s.delete_status = 0
+        AND ut.fulfillment_status NOT IN ('CANCELLED')
+        AND ut.created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL ? DAY)
+    `).get(numericTenantId, numericTenantId, safeDays) || txnRevenueRow;
+  } catch (_) {}
+
   const emailSummary = db.prepare(`
     SELECT
       status,
@@ -57,8 +73,21 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
     SELECT
       e.id, e.name, e.slug, e.domain_type, e.goal_type, e.status, e.published_version_number,
       (SELECT COUNT(*) FROM inapp_sessions s WHERE s.experience_id = e.id AND s.demo_mode = 0 AND s.delete_status = 0) as launches,
-      (SELECT COUNT(*) FROM business_goal_outcomes b WHERE b.experience_id = e.id) as goals_completed,
-      (SELECT COALESCE(SUM(b.monetary_value), 0) FROM business_goal_outcomes b WHERE b.experience_id = e.id) as total_value
+      GREATEST(
+        (SELECT COUNT(*) FROM business_goal_outcomes b WHERE b.experience_id = e.id),
+        (SELECT COUNT(*) FROM inapp_sessions s2 WHERE s2.experience_id = e.id AND s2.demo_mode = 0 AND s2.goal_status = 'COMPLETED' AND s2.delete_status = 0)
+      ) as goals_completed,
+      GREATEST(
+        (SELECT COALESCE(SUM(b.monetary_value), 0) FROM business_goal_outcomes b WHERE b.experience_id = e.id),
+        (
+          SELECT COALESCE(SUM(ut.grand_total), 0)
+          FROM universal_transactions ut
+          JOIN inapp_sessions s3 ON CAST(s3.id AS CHAR) = CAST(ut.inapp_session_id AS CHAR)
+          WHERE s3.experience_id = e.id AND s3.demo_mode = 0 AND s3.delete_status = 0
+            AND ut.tenant_id = e.tenant_id AND COALESCE(ut.delete_status, 0) = 0
+            AND ut.fulfillment_status NOT IN ('CANCELLED')
+        )
+      ) as total_value
     FROM inapp_experiences e
     WHERE e.tenant_id = ? AND e.delete_status = 0
     ORDER BY goals_completed DESC, launches DESC
@@ -66,10 +95,16 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
   `).all(numericTenantId);
 
   const liveLaunches = Math.max(0, Number(sessionStats.total_launches || 0) - Number(sessionStats.demo_sessions || 0));
-  const completedCount = Number(sessionStats.completed_sessions || 0);
+  const goalOutcomeCount = goalsByType.reduce((acc, g) => acc + Number(g.count || 0), 0);
+  const completedCount = Math.max(
+    Number(sessionStats.completed_sessions || 0),
+    goalOutcomeCount,
+    Number(txnRevenueRow.completed_goals_from_txns || 0)
+  );
   const abandonedCount = Number(sessionStats.expired_sessions || 0);
   const conversionRate = liveLaunches > 0 ? Number(((completedCount / liveLaunches) * 100).toFixed(1)) : 0;
-  const totalRevenue = goalsByType.reduce((acc, g) => acc + Number(g.revenue || 0), 0);
+  const outcomeRevenue = goalsByType.reduce((acc, g) => acc + Number(g.revenue || 0), 0);
+  const totalRevenue = Math.max(outcomeRevenue, Number(txnRevenueRow.txn_revenue || 0));
 
   return {
     windowDays: safeDays,

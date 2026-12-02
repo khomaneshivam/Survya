@@ -199,13 +199,13 @@ export default function PhoneMockup({ template, sampleData, mediaUrl, customBody
             )}
 
             {/* Body Text */}
-            <div style={{ whiteSpace: 'pre-wrap', color: '#d1d7db', fontSize: '0.8rem' }}>
+            <div style={{ whiteSpace: 'pre-wrap', color: '#E9EDEF', fontSize: '0.8rem', lineHeight: 1.45 }}>
               {finalBody}
             </div>
 
             {/* Footer Text */}
             {footerText && (
-              <div style={{ fontSize: '0.7rem', color: '#8696a0', marginTop: '6px', fontStyle: 'italic' }}>
+              <div style={{ fontSize: '0.7rem', color: '#CBD5E1', marginTop: '6px', fontStyle: 'italic' }}>
                 {renderResolvedText(footerText)}
               </div>
             )}
@@ -217,7 +217,7 @@ export default function PhoneMockup({ template, sampleData, mediaUrl, customBody
               justifyContent: 'flex-end',
               gap: '4px',
               fontSize: '0.65rem',
-              color: '#8696a0',
+              color: '#B8C4CC',
               marginTop: '4px'
             }}>
               <span>12:00 PM</span>

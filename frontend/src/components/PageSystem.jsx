@@ -473,13 +473,21 @@ export default function PageSystem({ activeTab, setActiveTab }) {
           badge: activeDomainProfile.shortLabel || page.badge
         };
       }
+      if (page.id === 'settings') {
+        return {
+          ...page,
+          title: isWorkspaceAdmin ? 'Team & Settings' : 'My Account & Preferences',
+          badge: isWorkspaceAdmin ? 'Admin' : 'Personal',
+          badgeTone: isWorkspaceAdmin ? 'blue' : 'neutral'
+        };
+      }
       return page;
     }
     if (page && Array.isArray(page.requiredDomains) && !isPlatformAdmin) {
       return PAGE_REGISTRY.domain_hub;
     }
     return PAGE_REGISTRY.dashboard;
-  }, [activeTab, isPageAllowed, activeDomainProfile, isPlatformAdmin]);
+  }, [activeTab, isPageAllowed, activeDomainProfile, isPlatformAdmin, isWorkspaceAdmin]);
 
   // Update document metadata & noindex for authenticated app tabs
   usePageMeta({
@@ -509,7 +517,7 @@ export default function PageSystem({ activeTab, setActiveTab }) {
   const PageIcon = activePage.icon;
 
   return (
-    <div className="sarvya-page-system" style={{ minHeight: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div className="sarvya-page-system" style={{ minHeight: '100%', width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Universal Page System Contextual Header / Breadcrumb Strip */}
       <div style={{
         background: '#FFFFFF',
@@ -609,7 +617,7 @@ export default function PageSystem({ activeTab, setActiveTab }) {
       </div>
 
       {/* Main Viewport Wrapped in Per-Page Error Boundary */}
-      <div style={{ flex: 1, position: 'relative' }}>
+      <div style={{ flex: 1, minWidth: 0, width: '100%', position: 'relative' }}>
         <PageErrorBoundary key={activePage.id} tabId={activePage.id} pageTitle={activePage.title} onNavigate={handleNavigate}>
           <Suspense fallback={<PageSkeleton title={activePage.title} />}>
             <ActiveComponent
