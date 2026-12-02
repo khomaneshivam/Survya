@@ -97,9 +97,9 @@ export default function PublicExperiencePage({
         }
       } catch (_) {}
 
-      // 3. Redeem opaque ?ct= continuation token if present in URL, then strip query param from URL
+      // 3. Redeem opaque/signed ?token= or ?ct= continuation token if present in URL, then strip query param from URL
       const urlParams = new URLSearchParams(window.location.search || '');
-      const continuationToken = urlParams.get('ct');
+      const continuationToken = urlParams.get('token') || urlParams.get('ct');
 
       if (continuationToken) {
         try {
@@ -109,7 +109,7 @@ export default function PublicExperiencePage({
         const redeemRes = await fetch(`/api/v1/public/x/${slug}/continuation/redeem`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ct: continuationToken })
+          body: JSON.stringify({ token: continuationToken, ct: continuationToken })
         });
         const redeemData = await redeemRes.json();
 
@@ -343,6 +343,16 @@ export default function PublicExperiencePage({
           if (supportScreen) {
             await handleAction('JUMP', { targetScreenKey: supportScreen.screenKey });
           }
+        } else if (targetChannel === 'WHATSAPP') {
+          const returnUrl = data?.data?.whatsappReturnUrl;
+          try {
+            if (typeof window !== 'undefined') {
+              window.close();
+              if (returnUrl) {
+                window.location.href = returnUrl;
+              }
+            }
+          } catch (_) {}
         }
       }
     } catch (_) {}

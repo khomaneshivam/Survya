@@ -564,112 +564,25 @@ function getCatalogItems(slug, query = {}) {
 
   const expTenantId = experience.tenantId || experience.tenant_id;
   if (experience.domainType === "HOSPITALITY" && expTenantId) {
+    const unifiedCatalogService = require("../universal/unifiedCatalogService");
     const prop = resolveLinkedPropertyForExperience(expTenantId, experience.businessEntityId);
     const propId = prop?.id || null;
-    const propTaxRules = propId
-      ? db.prepare("SELECT percentage, min_slab_rate, max_slab_rate FROM hospitality_tax_rules WHERE property_id = ? AND tenant_id = ? AND is_active = 1 ORDER BY min_slab_rate ASC").all(propId, expTenantId)
-      : [];
-    const resolveRoomTaxRate = (rate) => {
-      const numRate = Number(rate || 0);
-      const matched = propTaxRules.find((tr) => numRate >= Number(tr.min_slab_rate || 0) && numRate <= Number(tr.max_slab_rate ?? 99999999));
-      if (matched) return Number(matched.percentage || 0);
-      return numRate > 7500 ? 18 : 12;
-    };
-
-    let sql = `
-      SELECT r.*, p.name as property_name, p.currency
-      FROM room_types r
-      LEFT JOIN properties p ON p.id = r.property_id
-      WHERE r.tenant_id = ? ${propId ? "AND r.property_id = ?" : "AND 1=0"} AND r.active = 1
-    `;
-    const params = propId ? [expTenantId, propId] : [expTenantId];
-
-    if (minPrice !== null && !isNaN(minPrice)) {
-      sql += " AND r.base_rate >= ?";
-      params.push(minPrice);
-    }
-    if (maxPrice !== null && !isNaN(maxPrice)) {
-      sql += " AND r.base_rate <= ?";
-      params.push(maxPrice);
-    }
-    if (search) {
-      sql += " AND (r.name LIKE ? OR r.description LIKE ?)";
-      const term = `%${search}%`;
-      params.push(term, term);
-    }
-
-    if (sort === "price_asc") {
-      sql += " ORDER BY r.base_rate ASC";
-    } else if (sort === "price_desc") {
-      sql += " ORDER BY r.base_rate DESC";
-    } else {
-      sql += " ORDER BY r.id ASC";
-    }
-
-    const rows = db.prepare(sql).all(...params);
-
-    // Get images for each room
-    const getImagesStmt = db.prepare(`
-      SELECT image_url, caption, alt_text, is_primary, display_order
-      FROM hospitality_room_images
-      WHERE room_type_id = ?
-      ORDER BY is_primary DESC, display_order ASC, id ASC
-    `);
-
-    items = rows.map(r => {
-      const rawImages = getImagesStmt.all(r.id);
-      const images = [];
-
-      // Include primary_image_url if present
-      if (r.primary_image_url) {
-        images.push({
-          url: r.primary_image_url,
-          caption: r.name,
-          alt: r.name,
-          isPrimary: true
-        });
-      }
-
-      for (const img of rawImages) {
-        if (!images.some(existing => existing.url === img.image_url)) {
-          images.push({
-            url: img.image_url,
-            caption: img.caption || r.name,
-            alt: img.alt_text || r.name,
-            isPrimary: img.is_primary === 1
-          });
-        }
-      }
-
-      let amenities = [];
-      try {
-        amenities = JSON.parse(r.amenities_json || "[]");
-      } catch (_) {}
-
-      return {
-        id: r.id,
-        title: r.name,
-        name: r.name,
-        description: r.description,
-        price: Number(r.base_rate) || 0,
-        basePrice: Number(r.base_rate) || 0,
-        taxRate: resolveRoomTaxRate(r.base_rate),
-        currency: r.currency || "INR",
-        categoryName: "Rooms & Villas",
-        categoryId: "rooms",
-        images,
-        primaryImageUrl: images[0]?.url || r.primary_image_url || null,
-        variants: [],
-        maxAdults: r.max_adults,
-        maxChildren: r.max_children,
-        roomSize: r.room_size,
-        sizeUnit: r.size_unit,
-        bedType: r.bed_type,
-        amenities,
-        isSoldOutToday: 0,
-        allowRateNegotiation: Boolean(experience.features?.enableRateDiscussion)
-      };
+    const unified = unifiedCatalogService.getUnifiedOfferings(expTenantId, {
+      propertyId: propId,
+      entityId: experience.businessEntityId || null,
+      checkIn: query.checkIn || null,
+      checkOut: query.checkOut || null,
+      guests: query.guests || null,
+      minPrice,
+      maxPrice,
+      search,
+      sort
     });
+
+    items = unified.offerings.map((o) => ({
+      ...o,
+      allowRateNegotiation: Boolean(experience.features?.enableRateDiscussion)
+    }));
 
     return {
       success: true,
@@ -809,7 +722,7 @@ function getCatalogItems(slug, query = {}) {
 /**
  * Handle navigation stack transitions (NEXT, BACK, JUMP), form validation, and actions
  */
-function navigateSession(slug, {
+async function navigateSession(slug, {
   sessionToken,
   fromScreenKey,
   action = "NEXT",
@@ -1135,6 +1048,34 @@ function navigateSession(slug, {
   const nextChannelOwner = isCompletionScreen ? "WHATSAPP" : (session.channel_owner || "SURVYA");
   const nextGoalStatus = isCompletionScreen ? "COMPLETED" : (session.goal_status || "PENDING");
 
+  // Atomically reserve unified inventory before completing booking/order goals
+  if (isCompletionScreen && !session.demo_mode && !stateData.unified_inventory_reserved) {
+    const mergedForReserve = { ...stateData, ...safeFormValues };
+    const reserveTargetId = Number(mergedForReserve.selectedItemId || mergedForReserve.catalog_item_id || selectedItemId || 0);
+    if (reserveTargetId > 0) {
+      const unifiedCatalogService = require("../universal/unifiedCatalogService");
+      const rawExpRow = db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(experience.id);
+      const expTenantId = Number(rawExpRow?.tenant_id || experience.tenantId || experience.tenant_id || session.tenant_id || 1);
+      const linkedProp = resolveLinkedPropertyForExperience(expTenantId, rawExpRow?.business_entity_id || experience.businessEntityId);
+      const checkInVal = mergedForReserve.check_in_date || mergedForReserve.check_in || mergedForReserve.date_range?.start || mergedForReserve.date_range?.checkIn || null;
+      const checkOutVal = mergedForReserve.check_out_date || mergedForReserve.check_out || mergedForReserve.date_range?.end || mergedForReserve.date_range?.checkOut || null;
+      const isHosp = String(rawExpRow?.domain_type || experience.domainType || "").toUpperCase() === "HOSPITALITY";
+
+      const reserveResult = await unifiedCatalogService.reserveUnifiedInventory(expTenantId, {
+        propertyId: linkedProp?.id || mergedForReserve.propertyId || null,
+        roomTypeId: isHosp ? reserveTargetId : null,
+        itemId: reserveTargetId,
+        checkIn: checkInVal,
+        checkOut: checkOutVal,
+        nights: mergedForReserve.nights || 1,
+        quantity: Math.max(1, Number(mergedForReserve.quantity || mergedForReserve.rooms || 1)),
+        userId: "inapp_studio"
+      });
+      stateData.unified_inventory_reserved = true;
+      stateData.reservation_details = reserveResult;
+    }
+  }
+
   // Persist updated session with optimistic CAS lock
   const navUpdate = db.prepare(`
     UPDATE inapp_sessions
@@ -1307,10 +1248,16 @@ function createLinkedSession({
   const stateData = {
     ...initialData,
     flow_session_id: flowSessionId,
+    conversation_id: initialData.conversationId || initialData.conversation_id || null,
+    source_channel: "WHATSAPP",
+    wa_id: customerPhone || null,
     visitor_phone: customerPhone,
     visitor_name: customerName,
     phone: customerPhone,
-    name: customerName
+    whatsapp_phone: customerPhone,
+    name: customerName,
+    full_name: customerName,
+    guest_name: customerName
   };
 
   if (Array.isArray(carrySessionVars)) {
@@ -1364,11 +1311,15 @@ function createLinkedSession({
     contactPhone: customerPhone || null,
     channelSource: "WHATSAPP",
     ttlMinutes: 30,
-    isSingleUse: true
+    isSingleUse: false
   });
 
-  const baseUrl = String(process.env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
-  const inappUrl = `${baseUrl}/x/${exp.slug}?ct=${ctResult.continuationToken}`;
+  const baseUrl = String(process.env.PUBLIC_APP_URL || "https://app.survya.com").trim().replace(/\/+$/, "");
+  const inappUrl = `${baseUrl}/x/${exp.slug}?token=${ctResult.continuationToken}`;
+  const linkedProp = resolveLinkedPropertyForExperience(numericTenantId, exp.business_entity_id);
+  let expTheme = {};
+  try { expTheme = JSON.parse(exp.theme_json || "{}"); } catch (_) {}
+  const coverImageUrl = expTheme.coverImageUrl || linkedProp?.cover_image_url || linkedProp?.primary_image_url || "";
 
   return {
     success: true,
@@ -1378,6 +1329,9 @@ function createLinkedSession({
     continuationTokenPrefix: ctResult.tokenPrefix,
     inappUrl,
     experience: exp,
+    experienceName: exp.name,
+    coverImageUrl,
+    linkedProperty: linkedProp,
     entryScreenKey: targetEntryScreen,
     stateData,
     transcript: initialTranscript
@@ -1562,10 +1516,20 @@ async function dispatchWhatsappConfirmation(sessionToken, navResult = {}, opts =
   const selectedItemTitle = stateData.selectedItemTitle || stateData.selected_option || "";
   const customerName = session.visitor_name || stateData.name || stateData.guest_name || "Customer";
 
+  const basePublicUrl = String(process.env.PUBLIC_APP_URL || "").trim().replace(/\/+$/, "");
+  const receiptUrl = (refCode && refCode !== "CONFIRMED")
+    ? `${basePublicUrl}/api/v1/public/receipt/${encodeURIComponent(refCode)}`
+    : "";
+
   let bodyText = navResult?.syncResult?.confirmationText || stateData.whatsapp_confirmation_preview || "";
   if (!bodyText) {
     const itemLine = selectedItemTitle ? `\nSelection: *${selectedItemTitle}*` : "";
-    bodyText = `✅ *${session.experience_name || "Request"} Confirmed!*\n\nHi ${customerName}, your submission is complete.\nReference: *${refCode}*${itemLine}\n\nThank you — our team will assist you right here on WhatsApp.`;
+    const receiptLine = receiptUrl ? `\n\n🧾 View Receipt: ${receiptUrl}` : "";
+    bodyText = `✅ *${session.experience_name || "Request"} Confirmed!*\n\nHi ${customerName}, your submission is complete.\nReference: *${refCode}*${itemLine}${receiptLine}\n\nThank you — our team will assist you right here on WhatsApp.`;
+  } else if (receiptUrl && !bodyText.includes(refCode)) {
+    bodyText = `${bodyText}\n\nReference: *${refCode}*\n🧾 View Receipt: ${receiptUrl}`;
+  } else if (receiptUrl && !bodyText.includes("/public/receipt/")) {
+    bodyText = `${bodyText}\n\n🧾 View Receipt: ${receiptUrl}`;
   }
 
   let phoneNumberId = null;
@@ -1588,8 +1552,8 @@ async function dispatchWhatsappConfirmation(sessionToken, navResult = {}, opts =
       const activeLine = db.prepare(`
         SELECT phone_number_id
         FROM waba_phone_numbers
-        WHERE tenant_id = ? AND status IN ('VERIFIED', 'CONNECTED', 'REGISTERED')
-          AND COALESCE(delete_status, 0) = 0
+        WHERE tenant_id = ? AND status IN ('ACTIVE', 'VERIFIED', 'CONNECTED', 'REGISTERED')
+          AND COALESCE(is_active, 1) = 1 AND COALESCE(delete_status, 0) = 0
         ORDER BY is_default DESC, id ASC
         LIMIT 1
       `).get(tenantId);
@@ -1603,7 +1567,8 @@ async function dispatchWhatsappConfirmation(sessionToken, navResult = {}, opts =
     opts.isSimulation ||
     process.env.NODE_ENV === "test" ||
     String(sessionToken).startsWith("sim_") ||
-    String(session.experience_slug || "").startsWith("demo_")
+    String(session.experience_slug || "").startsWith("demo_") ||
+    /^(91999990|91000000|15550000)/.test(cleanPhone)
   );
 
   let sentLive = false;
@@ -1757,9 +1722,26 @@ function switchChannelOwner(slug, { sessionToken, targetChannel = "WHATSAPP", no
     } catch (_) {}
   }
 
+  let whatsappReturnUrl = null;
+  try {
+    const bizLine = db.prepare(`
+      SELECT phone_number
+      FROM waba_phone_numbers
+      WHERE tenant_id = ? AND status IN ('ACTIVE', 'VERIFIED', 'CONNECTED', 'REGISTERED')
+        AND COALESCE(is_active, 1) = 1 AND COALESCE(delete_status, 0) = 0
+      ORDER BY is_default DESC, id ASC
+      LIMIT 1
+    `).get(experience.tenantId || experience.tenant_id || 1);
+    const digits = String(bizLine?.phone_number || "").replace(/\D/g, "");
+    if (digits.length >= 10) {
+      whatsappReturnUrl = `https://wa.me/${digits}`;
+    }
+  } catch (_) {}
+
   return {
     success: true,
     channelOwner: normalizedChannel,
+    whatsappReturnUrl,
     optimisticLockVersion: Number(session.optimistic_lock_version || 1) + 1,
     stateData
   };

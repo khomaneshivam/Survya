@@ -22,6 +22,17 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
     console.warn("[studioAnalytics] linksSummary query failed:", err.message);
   }
 
+  let ctaTokenClicks = 0;
+  try {
+    const ctaRow = db.prepare(`
+      SELECT COUNT(*) as cnt
+      FROM experience_continuation_tokens
+      WHERE tenant_id = ? AND channel_source = 'WHATSAPP' AND redeemed_at IS NOT NULL
+        AND created_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL (? + 1) DAY)
+    `).get(numericTenantId, safeDays);
+    ctaTokenClicks = Number(ctaRow?.cnt || 0);
+  } catch (_) {}
+
   let sessionStats = {
     total_launches: 0,
     demo_sessions: 0,
@@ -226,7 +237,7 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
   return {
     windowDays: safeDays,
     funnel: {
-      waLinkClicks: Number(linksSummary.total_clicks || 0),
+      waLinkClicks: Number(linksSummary.total_clicks || 0) + ctaTokenClicks,
       waConversationsStarted: Number(linksSummary.initiated_conversations || 0),
       chatLaunches: liveLaunches,
       demoSessionsExcluded: Number(sessionStats.demo_sessions || 0),

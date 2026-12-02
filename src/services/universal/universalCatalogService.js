@@ -23,6 +23,23 @@ function slugify(text) {
 
 function listItems(tenantId = 1, options = {}) {
   const numericTenantId = Number(tenantId) || 1;
+  if (options.source !== "RAW_CATALOG") {
+    const unifiedCatalogService = require("./unifiedCatalogService");
+    const hospScope = unifiedCatalogService.isHospitalityInventoryActive(numericTenantId, {
+      entityId: options.entityId || null,
+      propertyId: options.propertyId || null
+    });
+    if (hospScope.active && (!options.itemType || String(options.itemType).toUpperCase() === "ROOM")) {
+      const unified = unifiedCatalogService.getUnifiedOfferings(numericTenantId, options);
+      return unified.offerings.map((o) => ({
+        ...o,
+        id: o.catalog_item_id || o.id,
+        room_type_id: o.room_type_id || o.id,
+        catalog_item_id: o.catalog_item_id || null
+      }));
+    }
+  }
+
   let sql = `
     SELECT i.*, e.name as entity_name, e.domain as entity_domain,
            mc.name as master_category_name, mc.category_code as master_category_code,
@@ -108,6 +125,21 @@ function listItems(tenantId = 1, options = {}) {
 
 function getItemById(tenantId = 1, id) {
   const numericTenantId = Number(tenantId) || 1;
+  const unifiedCatalogService = require("./unifiedCatalogService");
+  const hospScope = unifiedCatalogService.isHospitalityInventoryActive(numericTenantId);
+  if (hospScope.active) {
+    const unified = unifiedCatalogService.getUnifiedOfferingById(numericTenantId, id);
+    if (unified) {
+      return {
+        ...unified,
+        media: Array.isArray(unified.images)
+          ? unified.images.map((im) => ({ media_url: im.url, caption: im.caption, is_primary: im.isPrimary ? 1 : 0 }))
+          : [],
+        addon_groups: []
+      };
+    }
+  }
+
   const item = db.prepare(`
     SELECT i.*, e.name as entity_name, e.domain as entity_domain,
            mc.name as master_category_name, mc.category_code as master_category_code,
@@ -393,6 +425,21 @@ function deleteItem(tenantId = 1, id, userId = "system") {
  */
 function searchCatalog(tenantId = 1, params = {}) {
   const numericTenantId = Number(tenantId) || 1;
+  if (params.source !== "RAW_CATALOG") {
+    const unifiedCatalogService = require("./unifiedCatalogService");
+    const hospScope = unifiedCatalogService.isHospitalityInventoryActive(numericTenantId, {
+      entityId: params.entityId || null,
+      propertyId: params.propertyId || null
+    });
+    if (hospScope.active && (!params.itemType || String(params.itemType).toUpperCase() === "ROOM")) {
+      const unified = unifiedCatalogService.getUnifiedOfferings(numericTenantId, {
+        ...params,
+        search: params.query || params.search || ""
+      });
+      return unified.offerings;
+    }
+  }
+
   let sql = `
     SELECT i.id, i.tenant_id, i.entity_id, i.master_location_id, i.master_category_id,
            i.master_unit_id, i.master_tax_slab_id, i.item_type, i.title, i.slug, i.sku,
@@ -1694,7 +1741,7 @@ const SECTOR_BLUEPRINTS = {
 };
 
 const DOMAIN_SURVYA_CTA = Object.freeze({
-  HOSPITALITY: "Book Stay (Survya)",
+  HOSPITALITY: "Book a Stay",
   RESTAURANT_FOOD: "Order Menu (Survya)",
   RETAIL_ECOM: "Shop Now (Survya)",
   CLINIC_HEALTH: "Book Slot (Survya)",
@@ -1772,14 +1819,25 @@ function seedIndustryBlueprint(tenantId = 1, sectorCode = "HOSPITALITY", userId 
     entityId = entRes.lastInsertRowid;
   }
 
-  // 2. Create Items & Gallery Media
+  // 2. Create Items & Gallery Media (for Hospitality with real room_types, sync & archive demo villas instead)
   const createdItems = [];
-  for (const itemDef of blueprint.items) {
-    const item = createItem(numericTenantId, {
-      ...itemDef,
-      entity_id: entityId
-    }, userId);
-    createdItems.push(item);
+  const unifiedCatalogService = require("./unifiedCatalogService");
+  const hospScope = upperSector === "HOSPITALITY"
+    ? unifiedCatalogService.isHospitalityInventoryActive(numericTenantId, { entityId })
+    : { active: false };
+
+  if (hospScope.active) {
+    unifiedCatalogService.archiveStaleHospitalityDemoItems(numericTenantId);
+    const unified = unifiedCatalogService.getUnifiedOfferings(numericTenantId, { entityId });
+    createdItems.push(...(unified.offerings || []));
+  } else {
+    for (const itemDef of blueprint.items) {
+      const item = createItem(numericTenantId, {
+        ...itemDef,
+        entity_id: entityId
+      }, userId);
+      createdItems.push(item);
+    }
   }
 
   // 3. Create Add-On Groups & Add-Ons
@@ -1852,9 +1910,9 @@ function seedIndustryBlueprint(tenantId = 1, sectorCode = "HOSPITALITY", userId 
       title: "Open in Survya Studio",
       position: { x: 40, y: 400 },
       config: {
-        experienceSlug: targetExperienceSlug,
-        messageText: `✨ Tap below to browse *${displayBusinessName}*, choose options & complete your request inside Survya:\n\nOnce submitted, we will send your confirmation right back here on WhatsApp!`,
-        buttonLabel: "Open Survya Experience",
+        experienceSlug: targetExperienceSlug || (upperSector === "HOSPITALITY" ? "konkantrip-beach-resort-concierge" : ""),
+        messageText: `✨ Tap below to browse *${displayBusinessName}*, choose rooms & dates, and complete your stay booking inside Survya:\n\nOnce confirmed, we will send your voucher & receipt right back here on WhatsApp!`,
+        buttonLabel: upperSector === "HOSPITALITY" ? "Book a Stay" : "Open Survya Experience",
         waitForCompletion: true,
         carrySessionVars: ["selected_location_id", "selected_category_id", "guest_name", "phone", "selected_option"]
       }
@@ -1909,6 +1967,7 @@ function seedIndustryBlueprint(tenantId = 1, sectorCode = "HOSPITALITY", userId 
   const transitions = [
     { id: "t_bp_1", source: "node_trigger", target: "node_welcome", sourceHandle: "default" },
     { id: "t_bp_2", source: "node_welcome", target: "node_open_survya", sourceHandle: "opt_survya", optionId: "opt_survya" },
+    { id: "t_bp_2b", source: "node_welcome", target: "node_open_survya", sourceHandle: "opt_booking", optionId: "opt_booking" },
     { id: "t_bp_3", source: "node_welcome", target: "node_catalog", sourceHandle: "opt_browse", optionId: "opt_browse" },
     { id: "t_bp_4", source: "node_welcome", target: "node_handoff", sourceHandle: "opt_human", optionId: "opt_human" },
     { id: "t_bp_5", source: "node_open_survya", target: "node_confirm", sourceHandle: "completed" },

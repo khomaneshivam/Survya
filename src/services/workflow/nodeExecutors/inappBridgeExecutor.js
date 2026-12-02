@@ -15,6 +15,9 @@ module.exports = {
     const flowSessionId = session.id || session.session_id || context.flowSessionId || null;
     const customerPhone = context.recipientPhone || session.sender_phone || session.customerPhone || null;
     const customerName = session.guest_name || session.customerName || "Valued Customer";
+    const conversationId = context.conversationId || session.conversationId || session.conversation_id || null;
+    const buttonLabel = String(cfg.buttonLabel || "Book a Stay").trim().substring(0, 20);
+    const ctaText = cfg.messageText || "Tap below to explore rooms, live tariffs, and complete your stay booking — confirmation & receipt will arrive right here on WhatsApp!";
 
     // 1. Resumption check: If we were waiting for this node to finish in-app
     if (isWaitingForThisNode) {
@@ -63,13 +66,22 @@ module.exports = {
 
     if (context.dryRun || context.isSimulation) {
       const slug = cfg.experienceSlug || cfg.slug || 'interactive-experience';
-      const simUrl = `https://survya.example/x/${slug}?sim=1`;
+      const simUrl = `https://survya.example/x/${slug}?token=sim_preview`;
       return {
         action: cfg.waitForCompletion !== false ? "WAIT_FOR_INPUT" : "CONTINUE",
         nextHandle: "default",
-        replyMessages: [`${cfg.messageText || "Tap the button below:"}\n\n👉 *${cfg.buttonLabel || "Open Interactive App 📱"}:*\n${simUrl}`],
+        replyMessages: [`${ctaText}\n\n👉 *${buttonLabel}:*\n${simUrl}`],
+        replyInteractive: {
+          type: "CTA_URL",
+          displayText: buttonLabel,
+          url: simUrl,
+          headerMediaUrl: cfg.headerMediaUrl || "",
+          headerText: cfg.headerText || "",
+          bodyText: ctaText,
+          footerText: cfg.footerText || "KonkanTrip Concierge"
+        },
         updatedData: { waiting_for_inapp: cfg.waitForCompletion !== false, inapp_session_token: "SIM-TOKEN" },
-        traceNote: "[Simulated] Generated In-App experience preview link without DB write."
+        traceNote: "[Simulated] Generated In-App CTA_URL preview link without DB write."
       };
     }
 
@@ -85,8 +97,12 @@ module.exports = {
         carrySessionVars: carryVars,
         initialData: {
           ...initialData,
+          conversationId,
           guest_name: customerName,
-          phone: customerPhone
+          full_name: customerName,
+          phone: customerPhone,
+          whatsapp_phone: customerPhone,
+          wa_id: customerPhone
         },
         entryScreenKey: cfg.entryScreenKey || null
       });
@@ -100,9 +116,16 @@ module.exports = {
       };
     }
 
-    const ctaText = cfg.messageText || "Tap the button below to view all photos, compare features & customize add-ons:";
-    const buttonLabel = cfg.buttonLabel || "Open Interactive App 📱";
-    const fullMsg = `${ctaText}\n\n👉 *${buttonLabel}:*\n${linkRes.inappUrl}\n\n_(Your preferences and details are already pre-loaded!)_`;
+    const fullMsg = `${ctaText}\n\n👉 *${buttonLabel}:*\n${linkRes.inappUrl}`;
+    const replyInteractive = {
+      type: "CTA_URL",
+      displayText: buttonLabel,
+      url: linkRes.inappUrl,
+      headerMediaUrl: cfg.headerMediaUrl || linkRes.coverImageUrl || "",
+      headerText: cfg.headerText || "",
+      bodyText: ctaText,
+      footerText: cfg.footerText || linkRes.experienceName || "KonkanTrip Concierge"
+    };
 
     const waitForCompletion = cfg.waitForCompletion !== false;
 
@@ -110,13 +133,14 @@ module.exports = {
       return {
         action: "WAIT_FOR_INPUT",
         replyMessages: [fullMsg],
+        replyInteractive,
         updatedData: {
           inapp_session_token: linkRes.sessionToken,
           inapp_url: linkRes.inappUrl,
           continuation_token_prefix: linkRes.continuationTokenPrefix || null,
           waiting_for_inapp: true
         },
-        traceNote: `Generated linked In-App session (token ${linkRes.continuationTokenPrefix || "ct_***"}). Waiting for completion.`
+        traceNote: `Generated linked In-App session (token ${linkRes.continuationTokenPrefix || "ct_***"}) via Meta CTA_URL. Waiting for completion.`
       };
     }
 
@@ -124,12 +148,13 @@ module.exports = {
       action: "CONTINUE",
       nextHandle: "default",
       replyMessages: [fullMsg],
+      replyInteractive,
       updatedData: {
         inapp_session_token: linkRes.sessionToken,
         inapp_url: linkRes.inappUrl,
         continuation_token_prefix: linkRes.continuationTokenPrefix || null
       },
-      traceNote: `Dispatched In-App link (prefix ${linkRes.continuationTokenPrefix || "ct_***"}). Continued without waiting.`
+      traceNote: `Dispatched In-App CTA_URL link (prefix ${linkRes.continuationTokenPrefix || "ct_***"}). Continued without waiting.`
     };
   }
 };

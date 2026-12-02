@@ -161,9 +161,28 @@ export function renderConversationalStep({
   // Dynamic Form or Requirement Collection
   if ((screenType === 'DYNAMIC_FORM' || screenType === 'FORM' || componentType === 'requirement_collection' || componentType === 'dynamic_form') && fields.length > 0) {
     const scopedInitialValues = {};
+    const inferredPhone =
+      stateData?.whatsapp_phone || stateData?.phone || stateData?.visitor_phone || stateData?.mobile || stateData?.contact_phone || stateData?.guest_phone || '';
+    const inferredName =
+      stateData?.full_name || stateData?.guest_name || stateData?.name || stateData?.visitor_name || stateData?.contact_name || '';
+    const inferredEmail =
+      stateData?.email || stateData?.contact_email || stateData?.visitor_email || stateData?.guest_email || '';
+
     fields.forEach((f) => {
-      if (f?.fieldKey && stateData && stateData[f.fieldKey] !== undefined) {
+      if (!f?.fieldKey) return;
+      if (stateData && stateData[f.fieldKey] !== undefined && stateData[f.fieldKey] !== null && String(stateData[f.fieldKey]).trim() !== '') {
         scopedInitialValues[f.fieldKey] = stateData[f.fieldKey];
+        return;
+      }
+      const fk = String(f.fieldKey).toLowerCase();
+      const crmMap = String(f.crmFieldMapping || f.crm_field_mapping || '').toLowerCase();
+      const inType = String(f.inputType || '').toUpperCase();
+      if (inferredPhone && (/phone|whatsapp|mobile/.test(fk) || /phone|whatsapp|mobile/.test(crmMap) || inType === 'PHONE')) {
+        scopedInitialValues[f.fieldKey] = inferredPhone;
+      } else if (inferredName && (/name/.test(fk) || /name/.test(crmMap))) {
+        scopedInitialValues[f.fieldKey] = inferredName;
+      } else if (inferredEmail && (/email/.test(fk) || /email/.test(crmMap) || inType === 'EMAIL')) {
+        scopedInitialValues[f.fieldKey] = inferredEmail;
       }
     });
     return (
