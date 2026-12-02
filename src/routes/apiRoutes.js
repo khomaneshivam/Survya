@@ -334,9 +334,9 @@ router.post("/broadcast/stream-token", authenticateToken, broadcastController.ge
 // =========================================================================
 router.get("/settings", authenticateToken, settingsController.getSettings);
 router.post("/settings", authenticateToken, requireAdmin, settingsController.updateSettings);
-router.post("/settings/test-connection", authenticateToken, requireAdmin, settingsController.handleTestConnection);
-router.get("/settings/verify-meta", authenticateToken, requireAdmin, settingsController.handleTestConnection);
-router.post("/settings/verify-meta", authenticateToken, requireAdmin, settingsController.handleTestConnection);
+router.post("/settings/test-connection", authenticateToken, requireWorkspaceAdmin, settingsController.handleTestConnection);
+router.get("/settings/verify-meta", authenticateToken, settingsController.handleTestConnection);
+router.post("/settings/verify-meta", authenticateToken, requireWorkspaceAdmin, settingsController.handleTestConnection);
 router.post("/settings/register-phone", authenticateToken, requireAdmin, settingsController.registerMetaPhone);
 router.post("/settings/register-meta-phone", authenticateToken, requireAdmin, settingsController.registerMetaPhone);
 router.post("/settings/deregister-phone", authenticateToken, requireAdmin, settingsController.deregisterMetaPhone);
@@ -951,6 +951,22 @@ const sarvyaConnectController = require("../controllers/sarvyaConnectController"
 // Channel & Connected Sender Accounts
 router.post("/v1/channels/whatsapp/connect", authenticateToken, requireWorkspaceAdmin, sarvyaConnectController.connectWhatsAppAccount);
 router.get("/v1/channels/whatsapp/accounts", authenticateToken, sarvyaConnectController.listWhatsAppAccounts);
+
+// Workspace Owner / Admin & Super Admin WhatsApp Line Lifecycle (Change, Disconnect, Reconnect, Remove)
+const whatsappLineController = require("../controllers/whatsappLineController");
+router.get("/v1/whatsapp/lines", authenticateToken, requireWorkspaceAdmin, whatsappLineController.listWorkspaceLines);
+router.get("/v1/whatsapp/lines/:id/impact", authenticateToken, requireWorkspaceAdmin, whatsappLineController.getWorkspaceLineImpact);
+router.patch("/v1/whatsapp/lines/:id", authenticateToken, requireWorkspaceAdmin, whatsappLineController.changeWorkspaceLine);
+router.post("/v1/whatsapp/lines/:id/disconnect", authenticateToken, requireWorkspaceAdmin, whatsappLineController.disconnectWorkspaceLine);
+router.post("/v1/whatsapp/lines/:id/reconnect", authenticateToken, requireWorkspaceAdmin, whatsappLineController.reconnectWorkspaceLine);
+router.delete("/v1/whatsapp/lines/:id", authenticateToken, requireWorkspaceAdmin, whatsappLineController.removeWorkspaceLine);
+
+router.get("/v1/admin/tenants/:tenantId/whatsapp-lines", authenticateToken, requireAdmin, whatsappLineController.listTenantLinesAdmin);
+router.get("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/impact", authenticateToken, requireAdmin, whatsappLineController.getTenantLineImpactAdmin);
+router.patch("/v1/admin/tenants/:tenantId/whatsapp-lines/:id", authenticateToken, requireAdmin, whatsappLineController.changeTenantLineAdmin);
+router.post("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/disconnect", authenticateToken, requireAdmin, whatsappLineController.disconnectTenantLineAdmin);
+router.post("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/reconnect", authenticateToken, requireAdmin, whatsappLineController.reconnectTenantLineAdmin);
+router.delete("/v1/admin/tenants/:tenantId/whatsapp-lines/:id", authenticateToken, requireAdmin, whatsappLineController.removeTenantLineAdmin);
 
 // Custom Visual Template Builder Lifecycle
 router.get("/v1/whatsapp/templates", authenticateToken, sarvyaConnectController.listCustomTemplates);

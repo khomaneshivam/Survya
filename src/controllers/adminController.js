@@ -256,22 +256,34 @@ async function listPhoneNumbers(req, res) {
       }
     }
 
-    const whereClause = scopeTenantId ? "WHERE COALESCE(p.tenant_id, 1) = ?" : "";
-    const params = scopeTenantId ? [scopeTenantId] : [];
+    const conditions = [
+      "COALESCE(p.delete_status, 0) = 0",
+      "p.deleted_at IS NULL",
+      "UPPER(COALESCE(p.status, '')) <> 'REMOVED'"
+    ];
+    const params = [];
+    if (scopeTenantId) {
+      conditions.push("COALESCE(p.tenant_id, 1) = ?");
+      params.push(scopeTenantId);
+    }
+    const whereClause = `WHERE ${conditions.join(" AND ")}`;
     const numbers = db.prepare(`
       SELECT 
         p.*,
         u.name as registered_by_name,
         (SELECT COUNT(*) FROM users u2 WHERE u2.assigned_phone_id = p.id) as assigned_users_count,
-        (SELECT COUNT(*) FROM campaigns c WHERE c.phone_number_id = p.id) as campaigns_count
+        (SELECT COUNT(*) FROM campaigns c WHERE c.phone_number_id = p.id AND COALESCE(c.delete_status, 0) = 0) as campaigns_count
       FROM waba_phone_numbers p
       LEFT JOIN users u ON p.registered_by = u.id
       ${whereClause}
-      ORDER BY p.is_default DESC, p.created_at DESC
+      ORDER BY p.is_default DESC, COALESCE(p.is_active, 1) DESC, p.created_at DESC
     `).all(...params).map(n => {
       const rawToken = metaWhatsAppService.resolveLineAccessToken(n, { tenantId: n.tenant_id }) || null;
+      const st = String(n.status || "").toUpperCase();
+      const isActive = !(Number(n.is_active ?? 1) === 0 || Number(n.active_status ?? 1) === 0 || ["DISCONNECTED", "REMOVED", "INACTIVE"].includes(st));
       return {
         ...n,
+        is_active: isActive ? 1 : 0,
         has_token: !!rawToken,
         access_token_preview: rawToken ? rawToken.substring(0, 8) + "••••••••" + rawToken.slice(-6) : null,
         token_type: n.token_type || "PERMANENT",
@@ -373,8 +385,15 @@ async function registerPhoneNumber(req, res) {
       });
     }
 
-    // Check if Phone Number ID belongs to another tenant before overwriting/PIN-registering
-    const existingPreCheck = db.prepare("SELECT * FROM waba_phone_numbers WHERE phone_number_id = ?").get(cleanPhoneId);
+    // Check if Phone Number ID belongs to another active tenant before overwriting/PIN-registering
+    const existingPreCheck = db.prepare(`
+      SELECT * FROM waba_phone_numbers
+      WHERE phone_number_id = ?
+        AND COALESCE(delete_status, 0) = 0
+        AND deleted_at IS NULL
+        AND UPPER(COALESCE(status, '')) <> 'REMOVED'
+      LIMIT 1
+    `).get(cleanPhoneId);
     if (existingPreCheck && !isPlatformAdmin(req.user) && Number(existingPreCheck.tenant_id || 1) !== targetTenantId) {
       return res.status(403).json({
         success: false,
@@ -411,7 +430,13 @@ async function registerPhoneNumber(req, res) {
 
     // Check if Phone Number ID already exists (UPSERT instead of 409)
     const existing = existingPreCheck;
-    const phoneCount = db.prepare("SELECT COUNT(*) as count FROM waba_phone_numbers WHERE COALESCE(tenant_id, 1) = ? AND COALESCE(delete_status, 0) = 0").get(targetTenantId).count;
+    const phoneCount = db.prepare(`
+      SELECT COUNT(*) as count FROM waba_phone_numbers
+      WHERE COALESCE(tenant_id, 1) = ?
+        AND COALESCE(delete_status, 0) = 0
+        AND deleted_at IS NULL
+        AND UPPER(COALESCE(status, '')) <> 'REMOVED'
+    `).get(targetTenantId).count;
     const shouldBeDefault = isDefault !== undefined ? Boolean(isDefault) : (existing ? existing.is_default === 1 : phoneCount === 0);
 
     if (shouldBeDefault) {
@@ -435,6 +460,10 @@ async function registerPhoneNumber(req, res) {
             waba_id = COALESCE(?, waba_id),
             quality_rating = ?,
             status = ?,
+            is_active = 1,
+            active_status = 1,
+            disconnected_at = NULL,
+            disconnect_reason = NULL,
             is_default = ?,
             access_token = CASE WHEN ? IS NOT NULL THEN NULL ELSE access_token END,
             access_token_enc = COALESCE(?, access_token_enc),
@@ -510,31 +539,22 @@ async function registerPhoneNumber(req, res) {
 async function deletePhoneNumber(req, res) {
   try {
     const { id } = req.params;
+    const { removeLineSafely } = require("../services/whatsappLineLifecycleService");
+    const replacementLineId = req.body?.replacementLineId || req.body?.replacement_line_id || null;
+    const reason = req.body?.reason || null;
 
-    const phone = db.prepare("SELECT * FROM waba_phone_numbers WHERE id = ?").get(id);
-    if (!phone) {
-      return res.status(404).json({ success: false, message: "Phone number not found." });
-    }
-    if (!isPlatformAdmin(req.user) && Number(phone.tenant_id || 1) !== Number(req.user?.tenant_id || 1)) {
-      return res.status(403).json({ success: false, message: "Forbidden: Phone line belongs to another workspace." });
-    }
-
-    if (phone.is_default) {
-      return res.status(400).json({
-        success: false,
-        message: "Cannot delete the default active WhatsApp number. Set another number as default first."
-      });
-    }
-
-    db.prepare("DELETE FROM waba_phone_numbers WHERE id = ? AND COALESCE(tenant_id, 1) = ?").run(id, Number(phone.tenant_id || 1));
+    const result = await removeLineSafely(id, req.user, {
+      replacementLineId,
+      reason
+    });
 
     return res.status(200).json({
-      success: true,
-      message: `Phone number '${phone.display_name}' removed from workspace.`
+      ...result,
+      message: "WhatsApp phone line unbound and removed safely. Historical messages and bookings remain preserved."
     });
   } catch (error) {
     console.error("Admin deletePhoneNumber error:", error);
-    return res.status(500).json({ success: false, message: error.message });
+    return res.status(error.statusCode || 500).json({ success: false, message: error.message });
   }
 }
 

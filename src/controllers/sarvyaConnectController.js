@@ -197,11 +197,24 @@ async function connectWhatsAppAccount(req, res) {
       }
     }
 
-    const existing = db.prepare("SELECT id, tenant_id, is_default FROM waba_phone_numbers WHERE phone_number_id = ?").get(cleanPhoneId);
+    const existing = db.prepare(`
+      SELECT id, tenant_id, is_default FROM waba_phone_numbers
+      WHERE phone_number_id = ?
+        AND COALESCE(delete_status, 0) = 0
+        AND deleted_at IS NULL
+        AND UPPER(COALESCE(status, '')) <> 'REMOVED'
+      LIMIT 1
+    `).get(cleanPhoneId);
     if (existing && Number(existing.tenant_id || 1) !== tenantId) {
       return res.status(403).json({ success: false, message: "Forbidden: Phone line belongs to another workspace." });
     }
-    const totalCount = db.prepare("SELECT COUNT(*) as count FROM waba_phone_numbers WHERE COALESCE(tenant_id, 1) = ? AND COALESCE(delete_status, 0) = 0").get(tenantId)?.count || 0;
+    const totalCount = db.prepare(`
+      SELECT COUNT(*) as count FROM waba_phone_numbers
+      WHERE COALESCE(tenant_id, 1) = ?
+        AND COALESCE(delete_status, 0) = 0
+        AND deleted_at IS NULL
+        AND UPPER(COALESCE(status, '')) <> 'REMOVED'
+    `).get(tenantId)?.count || 0;
     const makeDefault = Boolean(isDefault) || totalCount === 0 || Boolean(existing?.is_default);
 
     if (makeDefault) {
@@ -219,6 +232,10 @@ async function connectWhatsAppAccount(req, res) {
             waba_id = COALESCE(?, waba_id),
             quality_rating = ?,
             status = ?,
+            is_active = 1,
+            active_status = 1,
+            disconnected_at = NULL,
+            disconnect_reason = NULL,
             is_default = ?,
             access_token = COALESCE(?, access_token),
             updated_at = CURRENT_TIMESTAMP
@@ -229,8 +246,8 @@ async function connectWhatsAppAccount(req, res) {
       db.prepare(`
         INSERT INTO waba_phone_numbers (
           id, tenant_id, display_name, phone_number, phone_number_id, waba_id,
-          quality_rating, status, is_default, registered_by, access_token
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          quality_rating, status, is_active, active_status, is_default, registered_by, access_token
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)
       `).run(
         accountId,
         tenantId,
@@ -277,14 +294,24 @@ async function listWhatsAppAccounts(req, res) {
         (SELECT COUNT(*) FROM whatsapp_messages m WHERE m.phone_number_id = p.phone_number_id) as direct_messages_count
       FROM waba_phone_numbers p
       WHERE COALESCE(p.delete_status, 0) = 0
-      ${platformAdmin ? "" : "AND p.tenant_id = ?"}
-      ORDER BY p.is_default DESC, p.created_at DESC
+        AND p.deleted_at IS NULL
+        AND UPPER(COALESCE(p.status, '')) <> 'REMOVED'
+      ${platformAdmin ? "" : "AND COALESCE(p.tenant_id, 1) = ?"}
+      ORDER BY p.is_default DESC, COALESCE(p.is_active, 1) DESC, p.created_at DESC
     `;
     const accounts = platformAdmin
       ? db.prepare(accountSql).all()
       : db.prepare(accountSql).all(tenantId);
 
-    const activeAccount = accounts.find(a => a.is_default === 1) || accounts[0] || null;
+    const isAccountActive = (a) => {
+      if (!a) return false;
+      if (a.is_active !== undefined && a.is_active !== null && Number(a.is_active) === 0) return false;
+      if (a.active_status !== undefined && a.active_status !== null && Number(a.active_status) === 0) return false;
+      const st = String(a.status || "").toUpperCase();
+      return !["DISCONNECTED", "REMOVED", "INACTIVE"].includes(st);
+    };
+    const activeAccounts = accounts.filter(isAccountActive);
+    const activeAccount = activeAccounts.find(a => a.is_default === 1) || activeAccounts[0] || null;
     const templateSummary = getTemplateStatusSummary(req.user);
 
     let campSql = "SELECT COALESCE(SUM(sent_count), 0) as total FROM campaigns WHERE COALESCE(delete_status, 0) = 0";
@@ -312,14 +339,19 @@ async function listWhatsAppAccounts(req, res) {
       ? Boolean(activeAccount.access_token || activeAccount.access_token_enc || (allowGlobalFallback && (getSetting("WHATSAPP_API_TOKEN") || config.WHATSAPP_API_TOKEN)))
       : Boolean(allowGlobalFallback && (getSetting("WHATSAPP_API_TOKEN") || config.WHATSAPP_API_TOKEN));
     const wabaId = activeAccount?.waba_id || (allowGlobalFallback ? metaWhatsAppService.resolveWabaId(null, tenantId) : null);
-    const safeAccounts = accounts.map(sanitizeWabaAccount);
-    const safeActiveAccount = sanitizeWabaAccount(activeAccount);
+    const safeAccounts = accounts.map((a) => ({
+      ...sanitizeWabaAccount(a),
+      is_active: isAccountActive(a) ? 1 : 0
+    }));
+    const safeActiveAccount = activeAccount ? { ...sanitizeWabaAccount(activeAccount), is_active: 1 } : null;
 
     return res.status(200).json({
       success: true,
-      connected: Boolean(activeAccount || (hasToken && allowGlobalFallback && (getSetting("WHATSAPP_PHONE_NUMBER_ID") || config.WHATSAPP_PHONE_NUMBER_ID))),
+      connected: Boolean(activeAccount || (accounts.length === 0 && hasToken && allowGlobalFallback && (getSetting("WHATSAPP_PHONE_NUMBER_ID") || config.WHATSAPP_PHONE_NUMBER_ID))),
       hasToken,
       wabaId,
+      activeLinesCount: activeAccounts.length,
+      connectedNumbersCount: accounts.length,
       activeAccount: safeActiveAccount,
       accounts: safeAccounts,
       data: safeAccounts,

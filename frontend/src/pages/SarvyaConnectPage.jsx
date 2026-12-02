@@ -43,6 +43,13 @@ import {
 import PhoneMockup from '../components/PhoneMockup';
 import TemplateBuilderModal from '../components/TemplateBuilderModal';
 import MetaEmbeddedSignupButton from '../components/MetaEmbeddedSignupButton';
+import {
+  ChangeWhatsAppLineModal,
+  DisconnectWhatsAppLineModal,
+  RemoveWhatsAppLineModal,
+  dispatchWhatsAppLinesChanged,
+  isLineActive
+} from '../components/whatsapp/WhatsAppLineLifecycleModals';
 
 const STATUS_TONE = {
   APPROVED: 'green',
@@ -164,9 +171,47 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
     }
   }, [apiCall, selectedTemplateId]);
 
+  const [changeLineTarget, setChangeLineTarget] = useState(null);
+  const [disconnectLineTarget, setDisconnectLineTarget] = useState(null);
+  const [removeLineTarget, setRemoveLineTarget] = useState(null);
+  const [reconnectingId, setReconnectingId] = useState(null);
+
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    const onLinesChanged = () => {
+      loadAll();
+    };
+    window.addEventListener('survya:whatsapp-lines-changed', onLinesChanged);
+    return () => window.removeEventListener('survya:whatsapp-lines-changed', onLinesChanged);
+  }, [loadAll]);
+
+  const handleReconnectLine = async (line) => {
+    if (!line?.id) return;
+    setReconnectingId(line.id);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+      const res = await fetch(`/api/v1/whatsapp/lines/${encodeURIComponent(line.id)}/reconnect`, {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({})
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        alert(data.message || 'Failed to reconnect WhatsApp line.');
+        return;
+      }
+      dispatchWhatsAppLinesChanged({ action: 'reconnected', lineId: line.id });
+      await loadAll();
+    } catch (err) {
+      alert(err.message || 'Failed to reconnect WhatsApp line.');
+    } finally {
+      setReconnectingId(null);
+    }
+  };
 
   const handleSyncMetaTemplates = async () => {
     setSyncing(true);
@@ -482,7 +527,7 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
       <div className="sarvya-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
         <KpiCard
           label="Connected Numbers"
-          value={accountsData.accounts?.length || (accountsData.connected ? 1 : 0)}
+          value={accountsData.connectedNumbersCount ?? accountsData.accounts?.length ?? (accountsData.connected ? 1 : 0)}
           subtitle={activeSender ? `Active: ${activeSender.display_name}` : 'Setup needed'}
           icon={Phone}
           accentTone="blue"
@@ -490,7 +535,9 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
         />
         <KpiCard
           label="Active WABA Lines"
-          value={accountsData.connected ? 1 : 0}
+          value={accountsData.activeLinesCount ?? (Array.isArray(accountsData.accounts)
+            ? accountsData.accounts.filter((a) => isLineActive(a)).length
+            : (accountsData.connected ? 1 : 0))}
           subtitle={accountsData.connected ? 'Meta Cloud API Live' : 'Not Connected'}
           icon={ShieldCheck}
           accentTone="green"
@@ -567,14 +614,69 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
                       render: (_, r) => (
                         <div className="flex items-center gap-2">
                           <span className="font-semibold text-[var(--text-primary)]">{r.display_name}</span>
-                          {r.is_default === 1 && <Badge tone="blue">Default</Badge>}
+                          {r.is_default === 1 && isLineActive(r) && <Badge tone="blue">Default</Badge>}
                         </div>
                       )
                     },
                     { key: 'phone_number', header: 'Phone Number', render: (_, r) => <span className="font-mono text-xs">{r.phone_number}</span> },
                     { key: 'phone_number_id', header: 'Phone Number ID', render: (_, r) => <span className="font-mono text-xs text-[var(--text-muted)]">{r.phone_number_id}</span> },
                     { key: 'quality_rating', header: 'Quality', render: (_, r) => <Badge tone={r.quality_rating === 'GREEN' ? 'green' : 'coral'}>{r.quality_rating || 'GREEN'}</Badge> },
-                    { key: 'status', header: 'Status', render: (_, r) => <Badge tone="green">{r.status || 'ACTIVE'}</Badge> }
+                    {
+                      key: 'status',
+                      header: 'Status',
+                      render: (_, r) => {
+                        const active = isLineActive(r);
+                        return <Badge tone={active ? 'green' : 'coral'}>{active ? (r.status || 'ACTIVE') : 'DISCONNECTED'}</Badge>;
+                      }
+                    },
+                    {
+                      key: 'actions',
+                      header: 'Lifecycle Actions',
+                      align: 'right',
+                      render: (_, r) => {
+                        const active = isLineActive(r);
+                        return (
+                          <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => setChangeLineTarget(r)}
+                            >
+                              Change Line
+                            </Button>
+                            {active ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => setDisconnectLineTarget(r)}
+                              >
+                                Disconnect
+                              </Button>
+                            ) : (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                loading={reconnectingId === r.id}
+                                onClick={() => handleReconnectLine(r)}
+                              >
+                                Reconnect
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="danger"
+                              onClick={() => setRemoveLineTarget(r)}
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        );
+                      }
+                    }
                   ]}
                   rows={accountsData.accounts}
                   keyField="id"
@@ -1114,6 +1216,30 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
           </div>
         </form>
       </Modal>
+
+      <ChangeWhatsAppLineModal
+        isOpen={Boolean(changeLineTarget)}
+        onClose={() => setChangeLineTarget(null)}
+        line={changeLineTarget}
+        apiPrefix="/api/v1/whatsapp/lines"
+        onSuccess={() => loadAll()}
+      />
+
+      <DisconnectWhatsAppLineModal
+        isOpen={Boolean(disconnectLineTarget)}
+        onClose={() => setDisconnectLineTarget(null)}
+        line={disconnectLineTarget}
+        apiPrefix="/api/v1/whatsapp/lines"
+        onSuccess={() => loadAll()}
+      />
+
+      <RemoveWhatsAppLineModal
+        isOpen={Boolean(removeLineTarget)}
+        onClose={() => setRemoveLineTarget(null)}
+        line={removeLineTarget}
+        apiPrefix="/api/v1/whatsapp/lines"
+        onSuccess={() => loadAll()}
+      />
     </div>
   );
 }

@@ -102,6 +102,22 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
   }, [token]);
 
   useEffect(() => {
+    const reloadPhones = () => {
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      fetch('/api/phone-numbers', { headers })
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => {
+          if (d?.data && Array.isArray(d.data)) {
+            setPhoneNumbers(d.data);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('survya:whatsapp-lines-changed', reloadPhones);
+    return () => window.removeEventListener('survya:whatsapp-lines-changed', reloadPhones);
+  }, [token]);
+
+  useEffect(() => {
     setFormData(prev => ({
       ...prev,
       name: experience.name || '',
@@ -403,11 +419,15 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
                 style={{ width: '100%' }}
               >
                 <option value="">Default System Line</option>
-                {phoneNumbers.map(ph => (
-                  <option key={ph.id || ph.phone_number_id} value={ph.phone_number_id || ph.id}>
-                    {ph.display_name || ph.phone_number} ({ph.phone_number})
-                  </option>
-                ))}
+                {phoneNumbers.map(ph => {
+                  const st = String(ph.status || '').toUpperCase();
+                  const inactive = Number(ph.is_active ?? 1) === 0 || ['DISCONNECTED', 'REMOVED', 'INACTIVE'].includes(st);
+                  return (
+                    <option key={ph.id || ph.phone_number_id} value={ph.phone_number_id || ph.id}>
+                      {ph.display_name || ph.phone_number} ({ph.phone_number}){inactive ? ' [Disconnected]' : ''}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
