@@ -400,8 +400,9 @@ router.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey"],
 // =========================================================================
 const flowController = require("../controllers/flowController");
 
-// Public Meta Dynamic Flow Data-Exchange Endpoint
-router.post("/flows/exchange", flowController.handleDataExchange);
+// Public Meta Dynamic Flow Data-Exchange Endpoint (Data API v4.0 + backward-compatible alias)
+router.post(["/flows/exchange", "/v1/meta/flow-endpoint"], flowController.handleDataExchange);
+router.post("/flows/compile-dynamic", authenticateToken, requireWorkspaceAdmin, flowController.compileDynamicFlow);
 
 // Flows Management & Operations
 router.get("/flows", authenticateToken, flowController.listFlows);
@@ -1007,6 +1008,13 @@ router.use(require("./hospitalityRoutes"));
 
 // Dynamic In-App Experience Studio Module
 router.use("/v1/inapp", require("./inappExperienceRoutes"));
+
+// Dynamic Customer & Staff WhatsApp Commands CRUD (/api/v1/commands)
+const whatsappCommandController = require("../controllers/whatsappCommandController");
+router.get("/v1/commands", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.listCommands);
+router.post("/v1/commands", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.createOrUpdateCommand);
+router.put("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.createOrUpdateCommand);
+router.delete("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.deleteCommand);
 
 // Public Dynamic In-App Experience Runtime
 router.use(["/v1/public/x", "/public/x"], require("./publicInappRoutes"));

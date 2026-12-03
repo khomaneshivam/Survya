@@ -3,6 +3,8 @@ const { db, getSetting, setSetting } = require("../config/database");
 const config = require("../config/env");
 const flowService = require("../services/flowService");
 const flowCryptoService = require("../services/flowCryptoService");
+const metaFlowEndpointService = require("../services/metaFlowEndpointService");
+const metaFlowCompilerService = require("../services/metaFlowCompilerService");
 const metaWhatsAppService = require("../services/metaWhatsAppService");
 const { STARTER_TEMPLATES } = require("../services/flowStarterTemplates");
 const { isPlatformAdmin, isWorkspaceAdmin } = require("../middleware/authMiddleware");
@@ -899,8 +901,8 @@ async function handleDataExchange(req, res) {
       initial_vector
     });
 
-    // 2. Process business logic (action: ping, INIT, data_exchange)
-    const responsePayload = flowCryptoService.processFlowAction(decryptedPayload);
+    // 2. Process business logic (action: ping, INIT, data_exchange via Meta Flow v4.0 Endpoint)
+    const responsePayload = await metaFlowEndpointService.handleFlowAction(decryptedPayload);
 
     // 3. Encrypt response using AES-128-GCM with inverted IV
     const encryptedResponse = flowCryptoService.encryptFlowResponse({
@@ -915,6 +917,47 @@ async function handleDataExchange(req, res) {
     console.error("[FlowController] handleDataExchange error:", error.message);
     const status = error.statusCode || 500;
     return res.status(status).type("text/plain").send(error.message || "Internal Server Error");
+  }
+}
+
+/**
+ * POST /api/flows/compile-dynamic
+ * Dynamically compiles Meta Flow JSON from tenant Unified Offerings, Pricing Mode, & Photos
+ */
+async function compileDynamicFlow(req, res) {
+  try {
+    const access = getFlowAccess(req);
+    const tenantId = Number(req.body?.tenantId || access?.tenantId || 1);
+    const flowJson = metaFlowCompilerService.compileMetaFlowJson(tenantId, req.body || {});
+    let savedFlow = null;
+
+    if (req.body?.saveDraft) {
+      const flowId = `flow_dyn_${Date.now()}`;
+      const name = String(req.body?.flowName || `Dynamic Meta Flow (${req.body?.pricingMode || "AUTO"})`).trim();
+      db.prepare(`
+        INSERT INTO whatsapp_flows (
+          id, user_id, tenant_id, name, description, status, categories,
+          flow_json, json_version, data_api_version, sync_status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 'DRAFT', '["APPOINTMENT_BOOKING","LEAD_GENERATION"]', ?, '4.0', '3.0', 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      `).run(
+        flowId,
+        String(access?.userId || "system"),
+        tenantId,
+        name,
+        "Dynamically compiled from Unified Catalog",
+        JSON.stringify(flowJson)
+      );
+      savedFlow = db.prepare("SELECT id, name, status, json_version, data_api_version FROM whatsapp_flows WHERE id = ?").get(flowId);
+    }
+
+    return res.status(200).json({
+      success: true,
+      flowJson,
+      savedFlow
+    });
+  } catch (error) {
+    console.error("[FlowController] compileDynamicFlow error:", error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 }
 
@@ -935,5 +978,6 @@ module.exports = {
   getCryptoConfig,
   generateKeyPair,
   savePrivateKey,
-  handleDataExchange
+  handleDataExchange,
+  compileDynamicFlow
 };

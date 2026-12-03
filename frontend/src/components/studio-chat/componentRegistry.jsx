@@ -203,7 +203,11 @@ export function renderConversationalStep({
 
   // Dedicated Component Registry Widgets
   switch (componentType) {
-    case 'single_select':
+    case 'single_select': {
+      const trustBadges = (Array.isArray(experience?.theme?.trustBadges) ? experience.theme.trustBadges : [])
+        .map((b) => String(b || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {resolvedHeroImage && (
@@ -212,6 +216,26 @@ export function renderConversationalStep({
               alt={screen.title || experience?.name || 'Welcome'}
               style={{ width: '100%', maxHeight: '180px', objectFit: 'cover', borderRadius: '10px' }}
             />
+          )}
+          {trustBadges.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {trustBadges.map((chip, idx) => (
+                <span
+                  key={idx}
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: `${primaryColor}12`,
+                    color: primaryColor,
+                    border: `1px solid ${primaryColor}30`
+                  }}
+                >
+                  ✓ {chip}
+                </span>
+              ))}
+            </div>
           )}
           {(screen.title || cfg.welcomeMessage || cfg.prompt) && (
             <div style={{ fontWeight: 700, fontSize: '14.5px', color: '#0f172a' }}>
@@ -233,6 +257,7 @@ export function renderConversationalStep({
           />
         </div>
       );
+    }
 
     case 'multi_select':
       return (
@@ -418,11 +443,35 @@ export function renderConversationalStep({
         </div>
       );
 
-    default:
+    default: {
       // Welcome / Media Card / Generic Informational Chat Bubble with quick actions
+      const defaultTrustBadges = (Array.isArray(experience?.theme?.trustBadges) ? experience.theme.trustBadges : [])
+        .map((b) => String(b || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {resolvedHeroImage && <SafeImg src={resolvedHeroImage} alt={screen.title} style={{ width: '100%', maxHeight: '180px', objectFit: 'cover', borderRadius: '10px' }} />}
+          {defaultTrustBadges.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {defaultTrustBadges.map((chip, idx) => (
+                <span
+                  key={idx}
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 600,
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    backgroundColor: `${primaryColor}12`,
+                    color: primaryColor,
+                    border: `1px solid ${primaryColor}30`
+                  }}
+                >
+                  ✓ {chip}
+                </span>
+              ))}
+            </div>
+          )}
           <div style={{ fontWeight: 700, fontSize: '14.5px', color: '#0f172a' }}>{screen.title}</div>
           {screen.subtitle && <p style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>{screen.subtitle}</p>}
           <button
@@ -436,6 +485,7 @@ export function renderConversationalStep({
           </button>
         </div>
       );
+    }
   }
 }
 

@@ -133,10 +133,17 @@ export default function CatalogInventoryPage() {
     spice_level: 0,
     prep_time_minutes: 15,
     stock_quantity: 20,
-    duration_minutes: 30
+    duration_minutes: 30,
+    pricing_mode: 'PER_UNIT_MOQ',
+    unit_label: 'unit',
+    min_order_qty: 1,
+    allow_rate_discussion: false,
+    min_floor_price: '',
+    max_auto_discount_pct: 15,
+    gallery: []
   });
 
-  const handleUploadItemPhoto = async (e) => {
+  const handleUploadItemPhoto = async (e, addToGallery = false) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadingItemImage(true);
@@ -154,7 +161,26 @@ export default function CatalogInventoryPage() {
       if (!res.ok || !data.success) {
         throw new Error(data.message || 'Media upload failed');
       }
-      setItemForm(prev => ({ ...prev, image_url: data.url || data.relativeUrl }));
+      const uploadedUrl = data.url || data.relativeUrl;
+      setItemForm(prev => {
+        const currentGallery = Array.isArray(prev.gallery) ? prev.gallery : [];
+        if (addToGallery || currentGallery.length > 0) {
+          const nextGallery = [
+            ...currentGallery,
+            { url: uploadedUrl, caption: prev.title || 'Photo', is_primary: currentGallery.length === 0 && !prev.image_url }
+          ];
+          return {
+            ...prev,
+            image_url: prev.image_url || uploadedUrl,
+            gallery: nextGallery
+          };
+        }
+        return {
+          ...prev,
+          image_url: uploadedUrl,
+          gallery: [{ url: uploadedUrl, caption: prev.title || 'Primary Photo', is_primary: true }]
+        };
+      });
     } catch (err) {
       showToast(`Upload failed: ${err.message}`, 'error');
     } finally {
@@ -432,6 +458,22 @@ export default function CatalogInventoryPage() {
 
   const handleEditItem = (item) => {
     setEditingItem(item);
+    let parsedGallery = [];
+    if (Array.isArray(item.images) && item.images.length > 0) {
+      parsedGallery = item.images.map((im, i) => ({
+        url: im.url || im.media_url || im.image_url,
+        caption: im.caption || item.title,
+        is_primary: Boolean(im.isPrimary ?? im.is_primary ?? i === 0)
+      })).filter(x => x.url);
+    } else if (item.gallery_json) {
+      try {
+        const g = typeof item.gallery_json === 'string' ? JSON.parse(item.gallery_json) : item.gallery_json;
+        if (Array.isArray(g)) parsedGallery = g;
+      } catch (_) {}
+    } else if (item.image_url) {
+      parsedGallery = [{ url: item.image_url, caption: item.title, is_primary: true }];
+    }
+
     setItemForm({
       title: item.title,
       category_id: item.category_id || '',
@@ -439,7 +481,7 @@ export default function CatalogInventoryPage() {
       base_price: item.base_price,
       tax_rate: item.tax_rate || 5,
       short_description: item.short_description || '',
-      image_url: item.image_url || '',
+      image_url: item.image_url || parsedGallery[0]?.url || '',
       sku: item.sku || '',
       max_adults: item.max_adults || 2,
       max_children: item.max_children || 1,
@@ -449,7 +491,14 @@ export default function CatalogInventoryPage() {
       spice_level: item.spice_level || 0,
       prep_time_minutes: item.prep_time_minutes || 15,
       stock_quantity: item.stock_quantity || 20,
-      duration_minutes: item.duration_minutes || 30
+      duration_minutes: item.duration_minutes || 30,
+      pricing_mode: item.pricing_mode || item.pricingMode || 'PER_UNIT_MOQ',
+      unit_label: item.unit_label || item.unitLabel || 'unit',
+      min_order_qty: item.min_order_qty || item.minOrderQty || 1,
+      allow_rate_discussion: Boolean(item.allow_rate_discussion || item.allowRateDiscussion),
+      min_floor_price: item.min_floor_price ?? item.minFloorPrice ?? '',
+      max_auto_discount_pct: item.max_auto_discount_pct ?? item.maxAutoDiscountPct ?? 15,
+      gallery: parsedGallery
     });
     setShowItemModal(true);
   };
@@ -1449,25 +1498,100 @@ export default function CatalogInventoryPage() {
                 </div>
               )}
 
-              {/* Item Photo / Image */}
+              {/* Dynamic Pricing Mode & Rate Discussion Guardrails */}
+              <div style={{ marginBottom: '12px', padding: '10px 12px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 'var(--radius-md)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+                  <div>
+                    <label className="sarvya-field-label">Pricing Mode</label>
+                    <select
+                      className="sarvya-select"
+                      value={itemForm.pricing_mode || 'PER_UNIT_MOQ'}
+                      onChange={(e) => setItemForm({ ...itemForm, pricing_mode: e.target.value })}
+                    >
+                      <option value="PER_NIGHT">Per Night (Stays)</option>
+                      <option value="PER_SEAT">Per Seat (Classes/Tours)</option>
+                      <option value="PER_SLOT">Per Slot (Appointments)</option>
+                      <option value="PER_UNIT_MOQ">Per Unit / MOQ (Retail/B2B)</option>
+                      <option value="CUSTOM_QUOTE">Custom Quote (Events)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="sarvya-field-label">Unit Label</label>
+                    <input
+                      type="text"
+                      placeholder="night, seat, kg, box..."
+                      value={itemForm.unit_label || ''}
+                      onChange={(e) => setItemForm({ ...itemForm, unit_label: e.target.value })}
+                      className="sarvya-input"
+                    />
+                  </div>
+                  <div>
+                    <label className="sarvya-field-label">Min Order Qty</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={itemForm.min_order_qty || 1}
+                      onChange={(e) => setItemForm({ ...itemForm, min_order_qty: Number(e.target.value) || 1 })}
+                      className="sarvya-input"
+                    />
+                  </div>
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', marginBottom: itemForm.allow_rate_discussion ? '8px' : '0' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(itemForm.allow_rate_discussion)}
+                    onChange={(e) => setItemForm({ ...itemForm, allow_rate_discussion: e.target.checked })}
+                  />
+                  <span>Allow Rate Discussion (Guardrailed Offer / Counter Negotiation)</span>
+                </label>
+
+                {itemForm.allow_rate_discussion && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label className="sarvya-field-label">Min Floor Price (₹)</label>
+                      <input
+                        type="number"
+                        placeholder="Auto-approve offers >="
+                        value={itemForm.min_floor_price ?? ''}
+                        onChange={(e) => setItemForm({ ...itemForm, min_floor_price: e.target.value })}
+                        className="sarvya-input"
+                      />
+                    </div>
+                    <div>
+                      <label className="sarvya-field-label">Max Auto-Discount (%)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="80"
+                        value={itemForm.max_auto_discount_pct ?? 15}
+                        onChange={(e) => setItemForm({ ...itemForm, max_auto_discount_pct: Number(e.target.value) || 0 })}
+                        className="sarvya-input"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Item Photo & Multi-Image Gallery */}
               <div style={{ marginBottom: '14px', padding: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <label className="sarvya-field-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Image size={14} color="#059669" />
-                    <span>Item Photo / Image (Optional)</span>
+                    <span>Item Gallery Photos (Primary + Carousel)</span>
                   </label>
                   {itemForm.image_url && (
                     <button
                       type="button"
-                      onClick={() => setItemForm({ ...itemForm, image_url: '' })}
+                      onClick={() => setItemForm({ ...itemForm, image_url: '', gallery: [] })}
                       style={{ border: 'none', background: 'transparent', color: '#EF4444', fontSize: '11px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
                     >
-                      <Trash2 size={11} /> Remove
+                      <Trash2 size={11} /> Clear All
                     </button>
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '8px' }}>
                   {itemForm.image_url && (
                     <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', overflow: 'hidden', border: '1px solid var(--border-color)', flexShrink: 0, background: '#FFFFFF' }}>
                       <img
@@ -1480,7 +1604,7 @@ export default function CatalogInventoryPage() {
                   )}
                   <input
                     type="text"
-                    placeholder="https://... or /uploads/..."
+                    placeholder="Primary URL https://... or /uploads/..."
                     value={itemForm.image_url}
                     onChange={(e) => setItemForm({ ...itemForm, image_url: e.target.value.trim() })}
                     className="sarvya-input"
@@ -1500,16 +1624,54 @@ export default function CatalogInventoryPage() {
                     flexShrink: 0
                   }}>
                     <Upload size={12} />
-                    <span>{uploadingItemImage ? 'Uploading...' : 'Upload'}</span>
+                    <span>{uploadingItemImage ? 'Uploading...' : '+ Add Photo'}</span>
                     <input
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       style={{ display: 'none' }}
                       disabled={uploadingItemImage}
-                      onChange={handleUploadItemPhoto}
+                      onChange={(e) => handleUploadItemPhoto(e, true)}
                     />
                   </label>
                 </div>
+
+                {Array.isArray(itemForm.gallery) && itemForm.gallery.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {itemForm.gallery.map((g, idx) => (
+                      <div key={idx} style={{ position: 'relative', width: '64px', borderRadius: '6px', overflow: 'hidden', border: g.is_primary ? '2px solid #059669' : '1px solid #CBD5E1', background: '#fff' }}>
+                        <img src={g.url} alt={g.caption || `Photo ${idx + 1}`} style={{ width: '64px', height: '48px', objectFit: 'cover', display: 'block' }} />
+                        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 4px', fontSize: '10px', background: '#F8FAFC' }}>
+                          <button
+                            type="button"
+                            title="Set Primary"
+                            onClick={() => {
+                              const next = itemForm.gallery.map((it, i) => ({ ...it, is_primary: i === idx }));
+                              setItemForm({ ...itemForm, image_url: g.url, gallery: next });
+                            }}
+                            style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: g.is_primary ? '#059669' : '#64748B', fontWeight: 700 }}
+                          >
+                            {g.is_primary ? '★' : '☆'}
+                          </button>
+                          <button
+                            type="button"
+                            title="Remove Photo"
+                            onClick={() => {
+                              const next = itemForm.gallery.filter((_, i) => i !== idx);
+                              setItemForm({
+                                ...itemForm,
+                                image_url: next[0]?.url || '',
+                                gallery: next
+                              });
+                            }}
+                            style={{ border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: '#EF4444' }}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div style={{ marginBottom: '18px' }}>

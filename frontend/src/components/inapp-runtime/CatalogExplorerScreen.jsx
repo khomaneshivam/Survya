@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Search, SlidersHorizontal, Image as ImageIcon, ChevronRight, X } from 'lucide-react';
+import PhotoCarouselLightbox from './PhotoCarouselLightbox';
 
 export default function CatalogExplorerScreen({
   experience = {},
@@ -301,27 +302,20 @@ export default function CatalogExplorerScreen({
                   opacity: isSoldOut ? 0.65 : 1
                 }}
               >
-                {/* Image Container with Multi-image badge */}
-                <div style={{ width: '100%', height: '170px', position: 'relative', backgroundColor: '#f1f5f9' }}>
-                  {primaryImg ? (
-                    <img
-                      src={primaryImg}
-                      alt={item.title}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                  ) : (
-                    <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#94a3b8' }}>
-                      <ImageIcon size={32} />
-                    </div>
-                  )}
-
-                  {images.length > 1 && (
+                {/* Swipeable Multi-Image Carousel + Fullscreen Lightbox */}
+                <PhotoCarouselLightbox
+                  images={images.length > 0 ? images : (primaryImg ? [{ url: primaryImg, caption: item.title }] : [])}
+                  altFallback={item.title}
+                  height="175px"
+                  borderRadius="0px"
+                  soldOut={isSoldOut}
+                  overlayBadge={images.length > 1 ? (
                     <div
                       style={{
                         position: 'absolute',
-                        top: '10px',
-                        right: '10px',
-                        backgroundColor: 'rgba(0,0,0,0.65)',
+                        top: '8px',
+                        left: '8px',
+                        backgroundColor: 'rgba(15, 23, 42, 0.62)',
                         color: '#ffffff',
                         fontSize: '11px',
                         fontWeight: 600,
@@ -330,33 +324,15 @@ export default function CatalogExplorerScreen({
                         backdropFilter: 'blur(4px)',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '4px'
+                        gap: '4px',
+                        zIndex: 2
                       }}
                     >
-                      <ImageIcon size={12} />
+                      <ImageIcon size={11} />
                       <span>{images.length} photos</span>
                     </div>
-                  )}
-
-                  {isSoldOut && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        backgroundColor: 'rgba(15, 23, 42, 0.6)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#ffffff',
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        letterSpacing: '0.05em'
-                      }}
-                    >
-                      SOLD OUT FOR TODAY
-                    </div>
-                  )}
-                </div>
+                  ) : null}
+                />
 
                 {/* Details Container */}
                 <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -407,7 +383,7 @@ export default function CatalogExplorerScreen({
                         ₹{price.toLocaleString('en-IN')}
                       </span>
                       <span style={{ fontSize: '11px', color: '#64748b' }}>
-                        {item.categoryName === 'Rooms & Villas' ? '/ night' : ''}
+                        {item.unitLabel ? `/ ${item.unitLabel}` : (item.categoryName === 'Rooms & Villas' ? '/ night' : '')}
                       </span>
                     </div>
 

@@ -35,14 +35,13 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
     is_default: 0
   });
 
-  // Rule Modal State
+  // Rule Modal State (Promo-code module disabled; domain-agnostic dynamic rules only)
   const [showRuleModal, setShowRuleModal] = useState(false);
   const [ruleForm, setRuleForm] = useState({
     title: '',
-    rule_type: 'PROMO_CODE',
+    rule_type: 'BULK_TIER',
     discount_mode: 'PERCENTAGE',
     discount_value: 10,
-    promo_code: '',
     priority: 10
   });
 
@@ -50,7 +49,6 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
   const [sandboxItem, setSandboxItem] = useState('');
   const [sandboxQty, setSandboxQty] = useState(1);
   const [sandboxAddons, setSandboxAddons] = useState([]);
-  const [sandboxPromo, setSandboxPromo] = useState('');
   const [sandboxQuote, setSandboxQuote] = useState(null);
   const [calculatingQuote, setCalculatingQuote] = useState(false);
 
@@ -127,11 +125,6 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
           </span>
         );
       }
-    },
-    {
-      key: 'promo_code',
-      header: 'Promo Code',
-      render: (v) => (v ? <code>{v}</code> : '-')
     },
     {
       key: 'priority',
@@ -250,8 +243,7 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           items: sandboxItem ? [{ itemId: Number(sandboxItem), quantity: Number(sandboxQty) }] : [],
-          addOns: sandboxAddons.map(id => ({ addonId: Number(id), quantity: 1 })),
-          promoCode: sandboxPromo || null
+          addOns: sandboxAddons.map(id => ({ addonId: Number(id), quantity: 1 }))
         })
       });
       const data = await res.json();
@@ -478,17 +470,6 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
                 </div>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Promo Code</label>
-                <input
-                  type="text"
-                  placeholder="e.g. EARLYBIRD10"
-                  value={sandboxPromo}
-                  onChange={e => setSandboxPromo(e.target.value)}
-                  style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB' }}
-                />
-              </div>
-
               <button
                 type="button"
                 disabled={calculatingQuote}
@@ -642,7 +623,6 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
                   onChange={e => setRuleForm({ ...ruleForm, rule_type: e.target.value })}
                   style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB' }}
                 >
-                  <option value="PROMO_CODE">PROMO_CODE</option>
                   <option value="BULK_TIER">BULK_TIER</option>
                   <option value="WEEKEND_SURGE">WEEKEND_SURGE</option>
                   <option value="SEASONAL">SEASONAL</option>
@@ -671,19 +651,6 @@ export default function UniversalAddonsPricingTab({ token, selectedEntityId, sho
                   />
                 </div>
               </div>
-              {ruleForm.rule_type === 'PROMO_CODE' && (
-                <div>
-                  <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '4px' }}>Promo Code</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. SUMMER10"
-                    value={ruleForm.promo_code}
-                    onChange={e => setRuleForm({ ...ruleForm, promo_code: e.target.value.toUpperCase() })}
-                    style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #D1D5DB' }}
-                  />
-                </div>
-              )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
                 <button type="button" onClick={() => setShowRuleModal(false)} style={{ padding: '8px 14px', borderRadius: '6px', border: '1px solid #D1D5DB', background: '#fff' }}>Cancel</button>
                 <button type="submit" style={{ padding: '8px 16px', borderRadius: '6px', border: 'none', background: '#16A34A', color: '#fff', fontWeight: 600 }}>Save</button>

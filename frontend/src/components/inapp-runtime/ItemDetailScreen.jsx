@@ -1,15 +1,12 @@
 import React, { useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
-  Maximize2,
-  X,
   Check,
   PhoneCall,
   MessageSquareDiff,
   ArrowRight,
   Sparkles
 } from 'lucide-react';
+import PhotoCarouselLightbox from './PhotoCarouselLightbox';
 
 export default function ItemDetailScreen({
   item = {},
@@ -19,26 +16,12 @@ export default function ItemDetailScreen({
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
   const images = item.images && item.images.length > 0 ? item.images : (item.primaryImageUrl ? [{ url: item.primaryImageUrl }] : []);
 
-  const [activeImageIdx, setActiveImageIdx] = useState(0);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState(item.variants?.[0]?.id || null);
 
   const price = Number(item.price || item.basePrice || 0);
   const taxRate = Number(item.taxRate || 18);
   const taxAmount = Math.round((price * taxRate) / 100);
   const grandTotal = price + taxAmount;
-
-  const currentImg = images[activeImageIdx] || images[0] || {};
-
-  const handlePrevImage = (e) => {
-    e.stopPropagation();
-    setActiveImageIdx((prev) => (prev > 0 ? prev - 1 : images.length - 1));
-  };
-
-  const handleNextImage = (e) => {
-    e.stopPropagation();
-    setActiveImageIdx((prev) => (prev < images.length - 1 ? prev + 1 : 0));
-  };
 
   const handleProceed = () => {
     onAction && onAction('NEXT', {
@@ -63,193 +46,13 @@ export default function ItemDetailScreen({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', paddingBottom: '20px' }}>
-      {/* Swipeable / Clickable Image Carousel Gallery */}
-      <div
-        style={{
-          width: '100%',
-          height: '240px',
-          borderRadius: '16px',
-          overflow: 'hidden',
-          position: 'relative',
-          backgroundColor: '#0f172a',
-          cursor: 'pointer',
-          boxShadow: '0 4px 16px rgba(0,0,0,0.08)'
-        }}
-        onClick={() => setLightboxOpen(true)}
-      >
-        {currentImg.url ? (
-          <img
-            src={currentImg.url}
-            alt={currentImg.caption || item.title}
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        ) : (
-          <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}>
-            No image available
-          </div>
-        )}
-
-        {/* Carousel Arrows */}
-        {images.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={handlePrevImage}
-              aria-label="Previous image"
-              style={{
-                position: 'absolute',
-                left: '10px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                backgroundColor: 'rgba(0,0,0,0.5)',
-                color: '#ffffff',
-                border: 'none',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                backdropFilter: 'blur(4px)'
-              }}
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <button
-              type="button"
-              onClick={handleNextImage}
-              aria-label="Next image"
-              style={{
-                position: 'absolute',
-                right: '10px',
-                top: '50%',
-                transform: 'translateY(-50%)',
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                backgroundColor: 'rgba(0,0,0,0.5)',
-                color: '#ffffff',
-                border: 'none',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                backdropFilter: 'blur(4px)'
-              }}
-            >
-              <ChevronRight size={20} />
-            </button>
-          </>
-        )}
-
-        {/* Zoom Lightbox Trigger */}
-        <div
-          style={{
-            position: 'absolute',
-            top: '10px',
-            right: '10px',
-            backgroundColor: 'rgba(0,0,0,0.55)',
-            color: '#ffffff',
-            padding: '4px 8px',
-            borderRadius: '8px',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            fontSize: '11px',
-            fontWeight: 600
-          }}
-        >
-          <Maximize2 size={12} />
-          <span>Zoom</span>
-        </div>
-
-        {/* Slide Dots and Caption */}
-        {images.length > 1 && (
-          <div
-            style={{
-              position: 'absolute',
-              bottom: '10px',
-              left: 0,
-              right: 0,
-              display: 'flex',
-              justifyContent: 'center',
-              gap: '6px'
-            }}
-          >
-            {images.map((_, idx) => (
-              <div
-                key={idx}
-                style={{
-                  width: idx === activeImageIdx ? '16px' : '6px',
-                  height: '6px',
-                  borderRadius: '3px',
-                  backgroundColor: idx === activeImageIdx ? '#ffffff' : 'rgba(255,255,255,0.4)',
-                  transition: 'all 0.2s ease'
-                }}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Lightbox Modal */}
-      {lightboxOpen && (
-        <div
-          onClick={() => setLightboxOpen(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 9999,
-            backgroundColor: 'rgba(0,0,0,0.92)',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px'
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxOpen(false)}
-            style={{
-              position: 'absolute',
-              top: '20px',
-              right: '20px',
-              backgroundColor: 'rgba(255,255,255,0.2)',
-              border: 'none',
-              borderRadius: '50%',
-              width: '38px',
-              height: '38px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#ffffff',
-              cursor: 'pointer'
-            }}
-          >
-            <X size={20} />
-          </button>
-
-          <img
-            src={currentImg.url}
-            alt={currentImg.caption || item.title}
-            style={{
-              maxWidth: '94vw',
-              maxHeight: '80vh',
-              objectFit: 'contain',
-              borderRadius: '8px'
-            }}
-          />
-
-          {currentImg.caption && (
-            <p style={{ color: '#e2e8f0', fontSize: '13px', marginTop: '12px', textAlign: 'center' }}>
-              {currentImg.caption}
-            </p>
-          )}
-        </div>
-      )}
+      {/* Shared Swipeable Carousel & Lightbox Gallery */}
+      <PhotoCarouselLightbox
+        images={images}
+        altFallback={item.title}
+        height="240px"
+        borderRadius="16px"
+      />
 
       {/* Title & Core Meta */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

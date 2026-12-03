@@ -455,9 +455,26 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       const gstPercent = resolveRoomTaxRate(numericTenantId, prop.id, r.base_rate, taxRules);
       const basePrice = Number(r.base_rate || 0);
       const amenities = safeJsonParse(r.amenities_json, []);
+      const allowRateDiscussion = r.allow_rate_discussion !== undefined && r.allow_rate_discussion !== null
+        ? Number(r.allow_rate_discussion) === 1
+        : true;
+      const maxAutoDiscountPct = r.max_auto_discount_pct !== undefined && r.max_auto_discount_pct !== null
+        ? Number(r.max_auto_discount_pct)
+        : 15;
+      const explicitFloor = r.min_floor_price !== undefined && r.min_floor_price !== null
+        ? Number(r.min_floor_price)
+        : null;
+      const minFloorPrice = explicitFloor !== null
+        ? explicitFloor
+        : Math.round(basePrice * (1 - maxAutoDiscountPct / 100));
+      const pricingMode = String(r.pricing_mode || "PER_NIGHT").toUpperCase();
+      const unitLabel = r.unit_label || "night";
+      const pricingTiers = safeJsonParse(r.pricing_tiers_json, []);
+      const minOrderQty = Math.max(1, Number(r.min_order_qty || 1));
 
       return {
         id: Number(r.id),
+        code: r.room_code || `RM-${r.id}`,
         room_type_id: Number(r.id),
         catalog_item_id: syncedItem?.id ? Number(syncedItem.id) : null,
         entity_id: entityIdOpt || syncedItem?.entity_id || null,
@@ -470,6 +487,10 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
         description: r.description || "",
         short_description: r.description || `${r.bed_type || "Luxury Stay"} • ${r.view_type || "Resort View"}`,
         item_type: "ROOM",
+        pricingMode,
+        pricing_mode: pricingMode,
+        unitLabel,
+        unit_label: unitLabel,
         category_id: syncedItem?.category_id || "rooms",
         categoryId: "rooms",
         category_name: "Rooms & Villas",
@@ -477,13 +498,24 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
         image_url: resolvedPrimaryImage,
         primary_image_url: resolvedPrimaryImage,
         primaryImageUrl: resolvedPrimaryImage,
-        images,
+        images: images.map((im, idx) => ({ ...im, sortOrder: idx })),
         base_price: basePrice,
         basePrice,
         price: basePrice,
+        minFloorPrice,
+        min_floor_price: minFloorPrice,
+        maxAutoDiscountPct,
+        max_auto_discount_pct: maxAutoDiscountPct,
+        allowRateDiscussion,
+        allow_rate_discussion: allowRateDiscussion ? 1 : 0,
+        pricingTiers,
+        pricing_tiers: pricingTiers,
+        minOrderQty,
+        min_order_qty: minOrderQty,
         gst_percent: gstPercent,
         tax_rate: gstPercent,
         taxRate: gstPercent,
+        taxSlab: { percent: gstPercent, inclusive: false },
         currency: r.property_currency || prop.currency || "INR",
         inventory_mode: "DATE_RANGE",
         max_adults: Number(r.max_adults || 2),
@@ -502,6 +534,11 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
         rate_plans: ratePlans,
         available_units: availableUnits,
         availability_status: availabilityStatus,
+        availability: {
+          availableUnits,
+          status: availabilityStatus,
+          isSoldOut
+        },
         is_sold_out_today: isSoldOut ? 1 : 0,
         is_sold_out: isSoldOut ? 1 : 0,
         isSoldOutToday: isSoldOut ? 1 : 0,
@@ -624,25 +661,75 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       ? Math.max(0, Number(item.stock_qty || 0) - Number(item.reserved_qty || 0))
       : Number(item.stock_quantity || 20);
 
+    const basePrice = Number(item.base_price || 0);
+    const pricingMode = String(
+      item.pricing_mode ||
+      (item.inventory_mode === "DATE_RANGE"
+        ? "PER_NIGHT"
+        : item.inventory_mode === "TIME_SLOT"
+        ? "PER_SLOT"
+        : item.inventory_mode === "QUOTE_SERVICE"
+        ? "CUSTOM_QUOTE"
+        : "PER_UNIT_MOQ")
+    ).toUpperCase();
+    const unitLabel = item.unit_label || item.master_unit_symbol || (
+      pricingMode === "PER_NIGHT" ? "night" :
+      pricingMode === "PER_SEAT" ? "seat" :
+      pricingMode === "PER_SLOT" ? "slot" :
+      pricingMode === "CUSTOM_QUOTE" ? "project" : "unit"
+    );
+    const maxAutoDiscountPct = item.max_auto_discount_pct !== undefined && item.max_auto_discount_pct !== null
+      ? Number(item.max_auto_discount_pct)
+      : 15;
+    const rawFloor = item.min_floor_price ?? item.auto_approve_min_price ?? item.hard_floor_price ?? null;
+    const minFloorPrice = rawFloor !== null && rawFloor !== undefined
+      ? Number(rawFloor)
+      : Math.round(basePrice * (1 - maxAutoDiscountPct / 100));
+    const pricingTiers = safeJsonParse(item.pricing_tiers_json, []);
+    const minOrderQty = Math.max(1, Number(item.min_order_qty || 1));
+    const allowRateDiscussion = Number(item.allow_rate_discussion || 0) === 1;
+    const isSoldOut = Boolean(item.is_sold_out_today || item.is_sold_out || (item.track_inventory && availableUnits <= 0));
+
     return {
       ...item,
       id: Number(item.id),
+      code: item.sku || `ITEM-${item.id}`,
       catalog_item_id: Number(item.id),
       name: item.title,
-      price: Number(item.base_price || 0),
-      basePrice: Number(item.base_price || 0),
+      pricingMode,
+      pricing_mode: pricingMode,
+      unitLabel,
+      unit_label: unitLabel,
+      price: basePrice,
+      basePrice,
+      minFloorPrice,
+      min_floor_price: minFloorPrice,
+      maxAutoDiscountPct,
+      max_auto_discount_pct: maxAutoDiscountPct,
+      allowRateDiscussion,
+      allow_rate_discussion: allowRateDiscussion ? 1 : 0,
+      pricingTiers,
+      pricing_tiers: pricingTiers,
+      minOrderQty,
+      min_order_qty: minOrderQty,
       gst_percent: taxRate,
       tax_rate: taxRate,
       taxRate,
+      taxSlab: { percent: taxRate, inclusive: Boolean(item.is_tax_inclusive) },
       category_name: item.cat_rel_name || item.master_category_name || item.category_name || "General",
       categoryName: item.cat_rel_name || item.master_category_name || item.category_name || "General",
       categoryId: item.category_id || item.master_category_id || "all",
       image_url: images[0]?.url || item.image_url || null,
       primary_image_url: images[0]?.url || item.image_url || null,
       primaryImageUrl: images[0]?.url || item.image_url || null,
-      images,
+      images: images.map((im, idx) => ({ ...im, sortOrder: idx })),
       available_units: availableUnits,
-      isSoldOutToday: Number(item.is_sold_out_today || item.is_sold_out || 0),
+      availability: {
+        availableUnits,
+        status: isSoldOut ? "UNAVAILABLE" : "AVAILABLE",
+        isSoldOut
+      },
+      isSoldOutToday: isSoldOut ? 1 : 0,
       variants: getVarStmt.all(item.id).length ? getVarStmt.all(item.id) : safeJsonParse(item.variants_json, []),
       source: "CATALOG_ITEMS"
     };
@@ -834,10 +921,14 @@ function calculateUnifiedQuote(tenantId = 1, payload = {}) {
     };
   }
 
-  // Fallback to Universal Pricing Service for catalog_items
-  const cartQuote = universalPricingService.calculateCartQuote(numericTenantId, payload);
+  // Fallback to Universal Pricing Service for catalog_items (promo module disabled globally)
+  const sanitizedPayload = { ...payload, promoCode: null };
+  const cartQuote = universalPricingService.calculateCartQuote(numericTenantId, sanitizedPayload);
+  const firstProcessed = cartQuote.items?.[0] || null;
   return {
     source: "UNIVERSAL_PRICING",
+    pricingMode: firstProcessed?.pricingMode || payload.pricingMode || "PER_UNIT_MOQ",
+    customQuoteRequired: firstProcessed?.pricingMode === "CUSTOM_QUOTE",
     ...cartQuote
   };
 }
@@ -1021,10 +1112,50 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
         };
       }
 
-      // Non-hospitality catalog_items reservation
+      // Non-hospitality catalog_items / PER_SEAT / PER_SLOT / PER_UNIT_MOQ / CUSTOM_QUOTE reservation
+      const slotId = bookingPayload.slotId || bookingPayload.slot_id || null;
+      if (slotId) {
+        const [slotRows] = await conn.query(
+          `SELECT id, catalog_item_id, slot_date, start_time, total_capacity, booked_capacity, held_capacity, is_blocked
+           FROM catalog_availability_slots
+           WHERE id = ? AND tenant_id = ? AND is_active = 1 FOR UPDATE`,
+          [Number(slotId), numericTenantId]
+        );
+        const slot = slotRows?.[0];
+        if (!slot || Number(slot.is_blocked) === 1) {
+          const err = new Error("Selected session/slot is unavailable or blocked.");
+          err.statusCode = 409;
+          err.code = "SLOT_UNAVAILABLE";
+          throw err;
+        }
+        const remaining = Number(slot.total_capacity || 0) - Number(slot.booked_capacity || 0) - Number(slot.held_capacity || 0);
+        if (remaining < quantity) {
+          const err = new Error(`Overbooking prevented: only ${Math.max(0, remaining)} seat(s)/slot(s) left.`);
+          err.statusCode = 409;
+          err.code = "OVERBOOKING_PREVENTED";
+          throw err;
+        }
+        await conn.query(
+          `UPDATE catalog_availability_slots
+           SET booked_capacity = booked_capacity + ?, updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`,
+          [quantity, slot.id]
+        );
+        await conn.commit();
+        return {
+          success: true,
+          source: "CATALOG_AVAILABILITY_SLOTS",
+          slotId: Number(slot.id),
+          itemId: Number(targetItemIdRaw || slot.catalog_item_id || 0) || null,
+          slotDate: slot.slot_date,
+          startTime: slot.start_time,
+          quantity
+        };
+      }
+
       if (targetItemIdRaw) {
         const [itemRows] = await conn.query(
-          `SELECT id, title, track_inventory, stock_qty, reserved_qty, is_sold_out
+          `SELECT id, title, pricing_mode, min_order_qty, track_inventory, stock_qty, reserved_qty, is_sold_out
            FROM catalog_items
            WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
           [Number(targetItemIdRaw), numericTenantId]
@@ -1041,7 +1172,14 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
           err.code = "OUT_OF_STOCK";
           throw err;
         }
-        if (Number(item.track_inventory) === 1) {
+        const moq = Math.max(1, Number(item.min_order_qty || 1));
+        if (String(item.pricing_mode || "").toUpperCase() === "PER_UNIT_MOQ" && quantity < moq) {
+          const err = new Error(`Minimum order quantity for '${item.title}' is ${moq}.`);
+          err.statusCode = 400;
+          err.code = "MOQ_NOT_MET";
+          throw err;
+        }
+        if (Number(item.track_inventory) === 1 && String(item.pricing_mode || "").toUpperCase() !== "CUSTOM_QUOTE") {
           const avail = Math.max(0, Number(item.stock_qty || 0) - Number(item.reserved_qty || 0));
           if (avail < quantity) {
             const err = new Error(`Insufficient stock for '${item.title}' (available: ${avail}, requested: ${quantity}).`);
@@ -1060,6 +1198,7 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
           source: "CATALOG_ITEMS",
           itemId: Number(item.id),
           title: item.title,
+          pricingMode: item.pricing_mode || "PER_UNIT_MOQ",
           quantity
         };
       }

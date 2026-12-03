@@ -684,7 +684,7 @@ export default function InboxPage({ onNavigate }) {
       const callData = await callRes.json();
 
       if (negData.success && Array.isArray(negData.data)) {
-        const active = negData.data.find(n => n.status === 'PENDING_AGENT' || n.status === 'AGENT_COUNTERED') || null;
+        const active = negData.data.find(n => ['PENDING_AGENT', 'PENDING_HOST_REVIEW', 'AGENT_COUNTERED'].includes(n.status)) || null;
         setInappActiveNegotiation(active);
         if (active) {
           setInappCounterPrice(String(active.agent_counter_price || active.customer_offer_price || ''));
@@ -2902,7 +2902,7 @@ export default function InboxPage({ onNavigate }) {
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      {inappActiveNegotiation.status === 'PENDING_AGENT' && (
+                      {(inappActiveNegotiation.status === 'PENDING_AGENT' || inappActiveNegotiation.status === 'PENDING_HOST_REVIEW') && (
                         <>
                           <button
                             type="button"
@@ -2922,7 +2922,7 @@ export default function InboxPage({ onNavigate }) {
                               gap: '4px'
                             }}
                           >
-                            <Check size={12} /> Approve Offer
+                            <Check size={12} /> Approve
                           </button>
                           <button
                             type="button"
@@ -2939,7 +2939,7 @@ export default function InboxPage({ onNavigate }) {
                               cursor: inappActionLoading ? 'not-allowed' : 'pointer'
                             }}
                           >
-                            {inappCounterFormOpen ? 'Cancel' : 'Counter Offer'}
+                            {inappCounterFormOpen ? 'Cancel' : 'Counter (₹)'}
                           </button>
                           <button
                             type="button"
@@ -2956,7 +2956,7 @@ export default function InboxPage({ onNavigate }) {
                               cursor: inappActionLoading ? 'not-allowed' : 'pointer'
                             }}
                           >
-                            Reject
+                            Decline
                           </button>
                         </>
                       )}

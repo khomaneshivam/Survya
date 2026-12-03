@@ -135,12 +135,12 @@ class JobWorkerEngine extends EventEmitter {
       return { overdueCount: overdue.length };
     });
 
-    // 3. Negotiation Expiration Handler
+    // 3. Negotiation Expiration Handler (30-min approved hold + pending review timeouts)
     this.registerHandler("NEGOTIATION_EXPIRE", async (payload, job) => {
       const res = db.prepare(`
         UPDATE inapp_rate_negotiations
         SET status = 'EXPIRED', updated_at = UTC_TIMESTAMP()
-        WHERE status IN ('PENDING_AGENT', 'AGENT_COUNTERED')
+        WHERE status IN ('PENDING_AGENT', 'PENDING_HOST_REVIEW', 'AGENT_COUNTERED', 'AUTO_APPROVED', 'AGENT_APPROVED')
           AND valid_until IS NOT NULL
           AND valid_until <= UTC_TIMESTAMP()
       `).run();
