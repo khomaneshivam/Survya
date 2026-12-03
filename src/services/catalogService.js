@@ -614,6 +614,30 @@ function updateItem(id, data) {
     syncItemGalleryMedia(current.tenant_id || 1, id, data.gallery);
   }
 
+  // Two-way guardrail sync to room_types when linked to hospitality property
+  try {
+    const attrs = typeof current.attributes_json === "string"
+      ? JSON.parse(current.attributes_json || "{}")
+      : (current.attributes_json || {});
+    if (attrs?.room_type_id) {
+      db.prepare(`
+        UPDATE room_types
+        SET allow_rate_discussion = COALESCE(?, allow_rate_discussion),
+            min_floor_price = CASE WHEN ? THEN ? ELSE min_floor_price END,
+            max_auto_discount_pct = COALESCE(?, max_auto_discount_pct),
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND tenant_id = ?
+      `).run(
+        data.allow_rate_discussion !== undefined ? (data.allow_rate_discussion ? 1 : 0) : null,
+        data.min_floor_price !== undefined ? 1 : 0,
+        data.min_floor_price === "" || data.min_floor_price === null ? null : Number(data.min_floor_price),
+        data.max_auto_discount_pct !== undefined ? Number(data.max_auto_discount_pct) : null,
+        Number(attrs.room_type_id),
+        current.tenant_id || 1
+      );
+    }
+  } catch (_) {}
+
   return getItemById(id);
 }
 

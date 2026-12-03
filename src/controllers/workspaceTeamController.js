@@ -112,6 +112,20 @@ async function createWorkspaceUser(req, res) {
         VALUES (?, ?, ?)
       `).run(newUserId, tenantId, safeWsRole);
 
+      if (phone && String(phone).replace(/\D/g, "").length >= 8) {
+        const cleanStaffPhone = String(phone).replace(/\D/g, "");
+        db.prepare(`
+          INSERT INTO team_members (tenant_id, user_id, name, role, phone, email, can_approve_rates, can_manage_inventory, is_active)
+          VALUES (?, ?, ?, ?, ?, ?, 1, 1, 1)
+          ON DUPLICATE KEY UPDATE
+            user_id = VALUES(user_id),
+            name = VALUES(name),
+            role = VALUES(role),
+            email = VALUES(email),
+            is_active = 1
+        `).run(tenantId, newUserId, String(name).trim(), safeWsRole, cleanStaffPhone, cleanEmail);
+      }
+
       try {
         db.prepare(`
           INSERT INTO audit_logs (user_id, action, target_id, details, ip_address, created_at)

@@ -33,7 +33,8 @@ export default function ConversationalRenderer({
   onSelectItem,
   onAction,
   onSwitchChannel,
-  onReset
+  onReset,
+  onRateUpdated
 }) {
   const [isOffline, setIsOffline] = useState(false);
   const threadEndRef = useRef(null);
@@ -372,7 +373,8 @@ export default function ConversationalRenderer({
                   onSelectItem,
                   onAction,
                   onSwitchChannel,
-                  onReset
+                  onReset,
+                  onRateUpdated
                 })}
                 {submitError && (
                   <div style={{ marginTop: '10px', padding: '8px 12px', borderRadius: '8px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#DC2626', fontSize: '12.5px', fontWeight: 500 }}>

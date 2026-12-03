@@ -1012,6 +1012,7 @@ router.use("/v1/inapp", require("./inappExperienceRoutes"));
 // Dynamic Customer & Staff WhatsApp Commands CRUD (/api/v1/commands)
 const whatsappCommandController = require("../controllers/whatsappCommandController");
 router.get("/v1/commands", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.listCommands);
+router.put("/v1/commands/bulk", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.bulkSaveCommands);
 router.post("/v1/commands", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.createOrUpdateCommand);
 router.put("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.createOrUpdateCommand);
 router.delete("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.deleteCommand);
