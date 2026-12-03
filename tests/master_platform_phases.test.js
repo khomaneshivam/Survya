@@ -147,12 +147,18 @@ function createOfflineTestHarness() {
             return { cnt: tables.tenant_commands.filter(r => r.tenant_id === Number(params[0]) && r.delete_status === 0).length };
           }
           if (normalized.includes("FROM properties")) {
-            return tables.properties.find(p => p.tenant_id === Number(params[0] || 1)) || tables.properties[0];
+            return tables.properties.find(p => p.id === Number(params[0]) && p.tenant_id === Number(params[1])) ||
+              tables.properties.find(p => p.tenant_id === Number(params[0] || 1)) ||
+              tables.properties[0];
           }
           if (normalized.includes("COUNT(*) as cnt FROM room_types")) {
             return { cnt: tables.room_types.filter(r => r.tenant_id === Number(params[0]) && r.active === 1).length };
           }
-          if (normalized.includes("FROM business_entities")) return tables.business_entities[0];
+          if (normalized.includes("FROM business_entities")) {
+            return tables.business_entities.find(b => b.id === Number(params[0]) && b.tenant_id === Number(params[1])) ||
+              tables.business_entities.find(b => b.tenant_id === Number(params[0])) ||
+              tables.business_entities[0];
+          }
           if (normalized.includes("FROM room_types WHERE")) {
             return tables.room_types.find(r => r.id === Number(params[0]) && r.tenant_id === Number(params[1])) || null;
           }
@@ -685,4 +691,73 @@ test("Static UI integrity: Promo UI removed, Theme Presets + Trust Badges + Swip
   assert.ok(settingsUi.includes("WhatsApp Commands"));
   assert.ok(settingsUi.includes("Save Commands"));
   assert.ok(settingsUi.includes("/api/v1/commands/bulk"));
+});
+
+test("Regression: getDatesInRange is exported & rate negotiation prevents room/catalog ID collision", () => {
+  const hospitalityAvailabilityService = require(path.join(ROOT, "src/services/hospitalityAvailabilityService.js"));
+  assert.equal(typeof hospitalityAvailabilityService.getDatesInRange, "function");
+  assert.deepEqual(
+    hospitalityAvailabilityService.getDatesInRange("2026-12-26", "2026-12-28"),
+    ["2026-12-26", "2026-12-27"]
+  );
+
+  const mocks = createOfflineTestHarness();
+  // Simulate camelCase tenantId: 4 (KonkanTrip Beach Resort) + colliding catalog_items.id = 1 under tenant 1 with negotiation disabled
+  mocks.tables.inapp_experiences[0] = {
+    id: 5, tenant_id: 4, tenantId: 4, business_entity_id: 40, businessEntityId: 40,
+    slug: "konkantrip-beach-resort-concierge", name: "KonkanTrip Beach Resort Concierge",
+    domain_type: "HOSPITALITY", domainType: "HOSPITALITY",
+    features_json: JSON.stringify({ enableRateDiscussion: true }), status: "PUBLISHED", delete_status: 0
+  };
+  mocks.tables.properties.push({ id: 4, tenant_id: 4, name: "KonkanTrip Beach Resort", currency: "INR", publication_status: "PUBLISHED", delete_status: 0, active_status: 1 });
+  mocks.tables.business_entities.push({ id: 40, tenant_id: 4, domain: "HOSPITALITY", name: "KonkanTrip Beach Resort", settings_json: JSON.stringify({ property_id: 4 }), active_status: 1, delete_status: 0 });
+  mocks.tables.room_types.push({
+    id: 1, tenant_id: 4, property_id: 4, name: "Couple Room", room_code: "COUPLE",
+    base_rate: 3000, description: "Sea breeze room", pricing_mode: "PER_NIGHT", unit_label: "night",
+    allow_rate_discussion: 1, min_floor_price: 2550, max_auto_discount_pct: 15,
+    amenities_json: "[]", active: 1, status: "ACTIVE"
+  });
+  mocks.tables.catalog_items.push({
+    id: 1, tenant_id: 1, entity_id: 1, item_type: "FOOD", title: "Authentic Surmai Fish Thali",
+    base_price: 450, allow_rate_discussion: 0, is_active: 1, active_status: 1, delete_status: 0
+  });
+  mocks.tables.inapp_sessions.push({
+    id: 99, tenant_id: 4, experience_id: 5, session_token: "sess_kt_4",
+    visitor_name: "Konkan Guest", visitor_phone: "919999900099", state_data_json: "{}", delete_status: 0
+  });
+
+  // Load real inappNegotiationService with offline DB/SSE mocks + real unifiedCatalogService lookup
+  const originalGetUnifiedById = loadWithMocks(path.join(ROOT, "src/services/universal/unifiedCatalogService.js"), mocks);
+  const origLoad = Module._load;
+  Module._load = function (request) {
+    if (request.endsWith("config/database")) return { db: mocks.mockDb };
+    if (request.endsWith("inappSseManager")) return { notifyStaff: () => {}, sendToVisitor: () => {} };
+    if (request.endsWith("unifiedCatalogService")) return originalGetUnifiedById;
+    if (request.endsWith("inappRuntimeService")) {
+      return {
+        getPublicExperience: () => ({ experience: mocks.tables.inapp_experiences[0], screens: [] })
+      };
+    }
+    return origLoad.apply(this, arguments);
+  };
+  let negSvc;
+  try {
+    const svcPath = path.join(ROOT, "src/services/inapp/inappNegotiationService.js");
+    delete require.cache[require.resolve(svcPath)];
+    negSvc = require(svcPath);
+  } finally {
+    Module._load = origLoad;
+  }
+
+  // Must match Tenant 4 Couple Room (NOT Tenant 1 id=1 Authentic Surmai Fish Thali)
+  const offerOk = negSvc.submitOffer("konkantrip-beach-resort-concierge", {
+    sessionToken: "sess_kt_4",
+    offeringId: 1,
+    catalogItemId: 1,
+    quantity: 1,
+    customerOfferPrice: 2700
+  });
+  assert.equal(offerOk.status, "AUTO_APPROVED");
+  assert.equal(offerOk.itemTitle, "Couple Room");
+  assert.equal(offerOk.approvedFinalPrice, 2700);
 });

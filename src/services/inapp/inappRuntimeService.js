@@ -581,7 +581,7 @@ function getCatalogItems(slug, query = {}) {
 
     items = unified.offerings.map((o) => ({
       ...o,
-      allowRateNegotiation: Boolean(experience.features?.enableRateDiscussion)
+      allowRateNegotiation: Boolean(experience.features?.enableRateDiscussion && o.allowRateDiscussion !== false)
     }));
 
     return {
@@ -1063,7 +1063,7 @@ async function navigateSession(slug, {
 
       const reserveResult = await unifiedCatalogService.reserveUnifiedInventory(expTenantId, {
         propertyId: linkedProp?.id || mergedForReserve.propertyId || null,
-        roomTypeId: isHosp ? reserveTargetId : null,
+        roomTypeId: isHosp ? (mergedForReserve.selectedItem?.room_type_id || reserveTargetId) : null,
         itemId: reserveTargetId,
         checkIn: checkInVal,
         checkOut: checkOutVal,

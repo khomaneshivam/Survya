@@ -34,19 +34,62 @@ function formatUtcTimestampPlusMinutes(minutes = 30) {
   return new Date(Date.now() + Number(minutes) * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
 }
 
-function resolveOfferingForNegotiation(tenantId, domainType, catalogItemId, fallbackBasePrice = 0) {
+function resolveOfferingForNegotiation(tenantId, domainType, catalogItemId, fallbackBasePrice = 0, options = {}) {
   const numTenantId = Number(tenantId) || 1;
+  const entityId = options.entityId ? Number(options.entityId) : null;
   let itemTitle = "Custom Item";
   let baseUnitPrice = 0;
   let taxRate = 12;
   let allowRateDiscussion = true;
   let explicitMinFloor = null;
   let maxAutoDiscountPct = 15;
-  let propertyId = null;
+  let propertyId = options.propertyId ? Number(options.propertyId) : null;
   let roomTypeId = null;
   let resolvedCatalogItemId = catalogItemId ? Number(catalogItemId) : null;
 
   if (catalogItemId) {
+    // 1. Canonical resolution via unifiedCatalogService (prevents ID collision between room_types & catalog_items)
+    try {
+      const unifiedCatalogService = require("../universal/unifiedCatalogService");
+      const unifiedItem = unifiedCatalogService.getUnifiedOfferingById(numTenantId, Number(catalogItemId), {
+        entityId,
+        propertyId,
+        readOnlySync: true
+      });
+      if (unifiedItem) {
+        const isHosp = unifiedItem.source === "HOSPITALITY_INVENTORY" || Boolean(unifiedItem.room_type_id);
+        roomTypeId = unifiedItem.room_type_id ? Number(unifiedItem.room_type_id) : (isHosp ? Number(unifiedItem.id) : null);
+        resolvedCatalogItemId = unifiedItem.catalog_item_id ? Number(unifiedItem.catalog_item_id) : (!isHosp ? Number(unifiedItem.id) : null);
+        propertyId = unifiedItem.property_id ? Number(unifiedItem.property_id) : propertyId;
+        itemTitle = unifiedItem.name || unifiedItem.title || itemTitle;
+        baseUnitPrice = Number(unifiedItem.basePrice ?? unifiedItem.base_price ?? unifiedItem.base_rate ?? 0);
+        taxRate = Number(unifiedItem.taxRate ?? unifiedItem.gst_percent ?? unifiedItem.tax_rate ?? (isHosp ? 12 : 18));
+        allowRateDiscussion = unifiedItem.allowRateDiscussion !== undefined
+          ? Boolean(unifiedItem.allowRateDiscussion)
+          : (unifiedItem.allow_rate_discussion !== undefined ? Number(unifiedItem.allow_rate_discussion) === 1 : true);
+        maxAutoDiscountPct = unifiedItem.maxAutoDiscountPct !== undefined && unifiedItem.maxAutoDiscountPct !== null
+          ? Number(unifiedItem.maxAutoDiscountPct)
+          : 15;
+        explicitMinFloor = unifiedItem.minFloorPrice !== undefined && unifiedItem.minFloorPrice !== null
+          ? Number(unifiedItem.minFloorPrice)
+          : (unifiedItem.min_floor_price !== undefined && unifiedItem.min_floor_price !== null ? Number(unifiedItem.min_floor_price) : null);
+
+        if (baseUnitPrice <= 0 && fallbackBasePrice > 0) baseUnitPrice = Number(fallbackBasePrice);
+        return {
+          itemTitle,
+          baseUnitPrice,
+          taxRate,
+          allowRateDiscussion,
+          explicitMinFloor,
+          maxAutoDiscountPct,
+          propertyId,
+          roomTypeId,
+          catalogItemId: resolvedCatalogItemId
+        };
+      }
+    } catch (_) {}
+
+    // 2. Fallback direct lookup scoped strictly by tenant_id
     const room = db.prepare(`
       SELECT * FROM room_types
       WHERE id = ? AND tenant_id = ? AND active = 1 LIMIT 1
@@ -116,14 +159,18 @@ function resolveOfferingForNegotiation(tenantId, domainType, catalogItemId, fall
  */
 function submitOffer(slug, {
   sessionToken,
+  offeringId,
   catalogItemId,
+  roomTypeId,
   quantity = 1,
   customerOfferPrice,
   notes,
   basePrice
 } = {}) {
   const { experience, screens } = inappRuntimeService.getPublicExperience(slug);
-  const tenantId = experience.tenant_id || 1;
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+  const entityId = experience.businessEntityId || experience.business_entity_id || null;
+  const targetOfferingId = offeringId || roomTypeId || catalogItemId;
 
   if (!sessionToken) {
     const err = new Error("sessionToken is required");
@@ -151,7 +198,7 @@ function submitOffer(slug, {
 
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
 
-  const resolved = resolveOfferingForNegotiation(tenantId, experience.domainType, catalogItemId, basePrice || 0);
+  const resolved = resolveOfferingForNegotiation(tenantId, experience.domainType, targetOfferingId, basePrice || 0, { entityId });
   const itemTitle = resolved.itemTitle;
   let baseUnitPrice = resolved.baseUnitPrice;
   if (baseUnitPrice <= 0) baseUnitPrice = offer;
@@ -186,8 +233,9 @@ function submitOffer(slug, {
   const referenceCode = generateNegRefCode();
   const holdValidUntil = formatUtcTimestampPlusMinutes(30); // 30-minute hold window
 
-  // OUTCOME 1: Within Guardrail (>= minFloorPrice & <= maxAutoDiscountPct) -> AUTO_APPROVED + 30-min Hold
-  if (offer >= minFloorPrice && discountPct <= maxAutoDiscountPct + 0.0001) {
+  // OUTCOME 1: Within Guardrail (>= minFloorPrice when configured, or within maxAutoDiscountPct) -> AUTO_APPROVED + 30-min Hold
+  const meetsFloorGuardrail = offer >= minFloorPrice;
+  if (meetsFloorGuardrail) {
     const res = db.prepare(`
       INSERT INTO inapp_rate_negotiations (
         tenant_id, experience_id, session_id, reference_code, source_channel, phone,
@@ -497,7 +545,10 @@ function getNegotiation(slug, negotiationId, sessionToken) {
   const effectivePrice = Number(row.approved_final_price || row.agent_counter_price || row.customer_offer_price || 0);
   const qty = Number(row.quantity) || 1;
   const subtotal = effectivePrice * qty;
-  const taxRate = 18;
+  const resolvedTax = row.room_type_id
+    ? resolveNegotiationTaxRate(experience.tenantId || experience.tenant_id || 1, null, effectivePrice, effectivePrice > 7500 ? 18 : 12)
+    : 18;
+  const taxRate = resolvedTax;
   const taxAmount = Math.round((subtotal * taxRate) / 100);
   const grandTotal = subtotal + taxAmount;
 
