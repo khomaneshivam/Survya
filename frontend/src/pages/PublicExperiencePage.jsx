@@ -436,6 +436,12 @@ export default function PublicExperiencePage({
         onAction={handleAction}
         onSwitchChannel={handleSwitchChannel}
         onReset={handleResetSession}
+        onRateUpdated={(upd) => {
+          setStateData((prev) => ({
+            ...prev,
+            ...upd
+          }));
+        }}
       />
     </ExperienceErrorBoundary>
   );

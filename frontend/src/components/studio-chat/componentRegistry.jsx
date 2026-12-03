@@ -7,6 +7,7 @@ import CallConnectScreen from '../inapp-runtime/CallConnectScreen';
 import LiveChatScreen from '../inapp-runtime/LiveChatScreen';
 import { normalizeBookingState } from './normalizeBookingState';
 import { SuccessReceipt } from './SuccessReceipt';
+import RequestRatePanel from './RequestRatePanel';
 import {
   CheckCircle2,
   Calendar,
@@ -44,7 +45,8 @@ export function renderConversationalStep({
   onSelectItem,
   onAction,
   onSwitchChannel,
-  onReset
+  onReset,
+  onRateUpdated
 }) {
   if (!screen) return null;
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
@@ -67,8 +69,12 @@ export function renderConversationalStep({
             experience={experience}
             catalogItems={catalogItems}
             catalogMeta={catalogMeta}
+            sessionToken={sessionToken}
+            slug={slug}
+            stateData={stateData}
             onSelectItem={onSelectItem}
             onAction={onAction}
+            onRateUpdated={onRateUpdated}
           />
         </div>
       );
@@ -375,11 +381,24 @@ export function renderConversationalStep({
         <SummaryCardWidget
           componentType={componentType}
           screen={screen}
+          experience={experience}
+          catalogItems={catalogItems}
           stateData={stateData}
+          sessionToken={sessionToken}
+          slug={slug}
           primaryColor={primaryColor}
           submitting={submitting}
           submitError={submitError}
-          onConfirm={() => onAction('NEXT', { formValues: { summary_confirmed: true } })}
+          onRateUpdated={onRateUpdated}
+          onConfirm={() => onAction('NEXT', {
+            formValues: {
+              summary_confirmed: true,
+              ...(stateData?.negotiatedPrice ? { negotiatedPrice: stateData.negotiatedPrice } : {}),
+              ...(stateData?.negotiationId ? { negotiationId: stateData.negotiationId } : {})
+            },
+            ...(stateData?.negotiatedPrice ? { negotiatedPrice: stateData.negotiatedPrice } : {}),
+            ...(stateData?.negotiationId ? { negotiationId: stateData.negotiationId } : {})
+          })}
         />
       );
 
@@ -667,7 +686,20 @@ function AddressCollectionWidget({ initialAddress, initialCity, initialPincode, 
   );
 }
 
-function SummaryCardWidget({ componentType, screen, stateData, primaryColor, submitting, submitError: externalError, onConfirm }) {
+function SummaryCardWidget({
+  componentType,
+  screen,
+  experience = {},
+  catalogItems = [],
+  stateData = {},
+  sessionToken = null,
+  slug = '',
+  primaryColor,
+  submitting,
+  submitError: externalError,
+  onRateUpdated,
+  onConfirm
+}) {
   const [localSubmitting, setLocalSubmitting] = useState(false);
   const [localError, setLocalError] = useState(null);
 
@@ -678,7 +710,13 @@ function SummaryCardWidget({ componentType, screen, stateData, primaryColor, sub
     quotation_preview: 'Quotation Summary'
   };
 
-  const booking = normalizeBookingState(stateData, stateData?.selectedItem);
+  const activeItem =
+    stateData?.selectedItem ||
+    catalogItems.find((i) => String(i.id) === String(stateData?.selectedItemId)) ||
+    catalogItems[0] ||
+    null;
+
+  const booking = normalizeBookingState(stateData, activeItem);
   const isBusy = Boolean(submitting || localSubmitting);
   const displayError = localError || externalError;
 
@@ -716,11 +754,31 @@ function SummaryCardWidget({ componentType, screen, stateData, primaryColor, sub
         {booking.guestName && booking.guestName !== 'Guest' && (
           <div>Guest: <strong>{booking.guestName}</strong>{booking.guestPhone ? ` (${booking.guestPhone})` : ''}</div>
         )}
+        {booking.negotiatedRate && booking.baseRate > booking.negotiatedRate && (
+          <div style={{ color: '#15803D', fontWeight: 600 }}>
+            Rate: <span style={{ textDecoration: 'line-through', color: '#94A3B8', marginRight: '6px' }}>₹{booking.baseRate.toLocaleString('en-IN')}</span>
+            <strong>₹{booking.negotiatedRate.toLocaleString('en-IN')} / night</strong> (30m Hold Active)
+          </div>
+        )}
         {booking.subtotal > 0 && booking.taxAmount > 0 && (
           <div>Subtotal: <strong>₹{booking.subtotal.toLocaleString('en-IN')}</strong> + GST ({booking.taxRate}%): <strong>₹{booking.taxAmount.toLocaleString('en-IN')}</strong></div>
         )}
         {booking.grandTotal > 0 && <div>Estimated Total: <strong>₹{booking.grandTotal.toLocaleString('en-IN')}</strong></div>}
       </div>
+
+      {activeItem && (
+        <RequestRatePanel
+          experience={experience}
+          item={activeItem}
+          sessionToken={sessionToken}
+          slug={slug}
+          stateData={stateData}
+          primaryColor={primaryColor}
+          quantity={booking.nights || 1}
+          onRateUpdated={onRateUpdated}
+        />
+      )}
+
       {displayError && (
         <div style={{ color: '#dc2626', fontSize: '12px', fontWeight: 500 }}>
           {displayError}

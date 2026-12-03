@@ -67,6 +67,12 @@ export default function SettingsPage() {
 
   // Phone Lines Registry
   const [phoneNumbers, setPhoneNumbers] = useState([]);
+
+  // WhatsApp Commands State (backed by tenant_commands & team_members)
+  const [waCommands, setWaCommands] = useState([]);
+  const [authorizedStaffPhones, setAuthorizedStaffPhones] = useState([]);
+  const [loadingCommands, setLoadingCommands] = useState(false);
+  const [savingCommands, setSavingCommands] = useState(false);
   const [loadingPhones, setLoadingPhones] = useState(true);
   const [testingLineId, setTestingLineId] = useState(null);
   const [testResult, setTestResult] = useState(null);
@@ -182,8 +188,62 @@ export default function SettingsPage() {
     }
   }, [token, isWorkspaceAdmin]);
 
+  const loadWhatsappCommands = useCallback(async () => {
+    if (!token || !isWorkspaceAdmin) return;
+    setLoadingCommands(true);
+    try {
+      const res = await fetch('/api/v1/commands?includeInactive=true', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (data.success) {
+        setWaCommands(Array.isArray(data.commands) ? data.commands : []);
+        setAuthorizedStaffPhones(Array.isArray(data.authorizedStaff) ? data.authorizedStaff : []);
+      }
+    } catch (err) {
+      console.warn('[WhatsAppCommands] Failed to load commands:', err);
+    } finally {
+      setLoadingCommands(false);
+    }
+  }, [token, isWorkspaceAdmin]);
+
+  const handleSaveWhatsappCommands = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    setSavingCommands(true);
+    try {
+      const payload = waCommands.map((cmd) => ({
+        id: cmd.id,
+        keyword: cmd.keyword,
+        aliases: Array.isArray(cmd.aliases) ? cmd.aliases : [],
+        audience: cmd.audience,
+        action_type: cmd.action_type,
+        response_template: cmd.response_template || null,
+        is_active: cmd.is_active ? 1 : 0
+      }));
+      const res = await fetch('/api/v1/commands/bulk', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ commands: payload })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save WhatsApp commands');
+      }
+      if (Array.isArray(data.commands)) setWaCommands(data.commands);
+      if (Array.isArray(data.authorizedStaff)) setAuthorizedStaffPhones(data.authorizedStaff);
+      flashSuccess('WhatsApp commands saved successfully.');
+    } catch (err) {
+      flashError(err.message);
+    } finally {
+      setSavingCommands(false);
+    }
+  };
+
   useEffect(() => {
-    if (!isWorkspaceAdmin && ['lines', 'team', 'billing', 'autoreply'].includes(activeTab)) {
+    if (!isWorkspaceAdmin && ['lines', 'team', 'billing', 'autoreply', 'commands'].includes(activeTab)) {
       setActiveTab('profile');
     }
     if (activeTab === 'billing' && isWorkspaceAdmin) {
@@ -192,7 +252,10 @@ export default function SettingsPage() {
     if (activeTab === 'team' && isWorkspaceAdmin) {
       loadTeamMembers();
     }
-  }, [activeTab, isWorkspaceAdmin, loadBillingData, loadTeamMembers]);
+    if (activeTab === 'commands' && isWorkspaceAdmin) {
+      loadWhatsappCommands();
+    }
+  }, [activeTab, isWorkspaceAdmin, loadBillingData, loadTeamMembers, loadWhatsappCommands]);
 
   useEffect(() => {
     if (user) {
@@ -681,7 +744,8 @@ export default function SettingsPage() {
         { id: 'billing', label: 'Billing & GST Invoices', icon: CreditCard },
         { id: 'profile', label: 'My Profile', icon: User },
         { id: 'security', label: 'Security & Password', icon: Key },
-        { id: 'autoreply', label: 'Inbound Auto-Reply', icon: Bot }
+        { id: 'autoreply', label: 'Inbound Auto-Reply', icon: Bot },
+        { id: 'commands', label: 'WhatsApp Commands', icon: Zap }
       ]
     : [
         { id: 'profile', label: 'My Profile', icon: User },
@@ -1769,6 +1833,168 @@ export default function SettingsPage() {
             </form>
           </CardBody>
         </Card>
+      )}
+
+      {/* =========================================================================
+          TAB 7: DYNAMIC WHATSAPP COMMANDS (tenant_commands & team_members)
+          ========================================================================= */}
+      {isWorkspaceAdmin && activeTab === 'commands' && (
+        <form onSubmit={handleSaveWhatsappCommands} style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '880px' }}>
+          <Card>
+            <CardHeader
+              title="Customer WhatsApp Commands"
+              subtitle="Toggle commands on/off or customize keywords & aliases (MENU, STATUS <ref>, MY BOOKINGS, OFFER <amount>, AGENT)."
+              icon={Zap}
+            />
+            <CardBody>
+              {loadingCommands ? (
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0 }}>Loading configured commands...</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {waCommands.filter((c) => c.audience === 'CUSTOMER').map((cmd) => (
+                    <div
+                      key={cmd.id || cmd.keyword}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'auto 180px 1fr 170px',
+                        gap: '12px',
+                        alignItems: 'center',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid var(--border-color)',
+                        background: cmd.is_active ? '#FFFFFF' : '#F8FAFC'
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`Enable ${cmd.keyword}`}
+                        checked={Boolean(cmd.is_active)}
+                        onChange={(e) => {
+                          const checked = e.target.checked ? 1 : 0;
+                          setWaCommands((prev) => prev.map((x) => (x.id === cmd.id && x.keyword === cmd.keyword ? { ...x, is_active: checked } : x)));
+                        }}
+                      />
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '2px' }}>Trigger Keyword</label>
+                        <input
+                          type="text"
+                          className="sarvya-input"
+                          style={{ width: '100%', fontWeight: 700, fontSize: '12.5px' }}
+                          value={cmd.keyword || ''}
+                          onChange={(e) => {
+                            const val = e.target.value.toUpperCase();
+                            setWaCommands((prev) => prev.map((x) => (x.id === cmd.id ? { ...x, keyword: val } : x)));
+                          }}
+                        />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '2px' }}>Aliases (comma-separated, e.g. START, BOOK, MY BOOKINGS)</label>
+                        <input
+                          type="text"
+                          className="sarvya-input"
+                          style={{ width: '100%', fontSize: '12.5px' }}
+                          value={Array.isArray(cmd.aliases) ? cmd.aliases.join(', ') : ''}
+                          onChange={(e) => {
+                            const list = e.target.value.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+                            setWaCommands((prev) => prev.map((x) => (x.id === cmd.id ? { ...x, aliases: list } : x)));
+                          }}
+                          placeholder="START, BOOK"
+                        />
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <Badge variant="info">{cmd.action_type}</Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Authorized Staff Slash Commands"
+              subtitle="Staff slash commands (/approve, /counter, /block, /unblock, /price, /today) execute only from authorized team_members phones."
+              icon={ShieldCheck}
+            />
+            <CardBody>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#166534' }}>
+                      Authorized Team Phone Numbers ({authorizedStaffPhones.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('team')}
+                      style={{ background: 'none', border: 'none', color: '#15803D', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                    >
+                      Manage Team Phones →
+                    </button>
+                  </div>
+                  {authorizedStaffPhones.length === 0 ? (
+                    <div style={{ fontSize: '12px', color: '#166534' }}>
+                      No team member phone numbers found. Add phone numbers in Team &amp; Access to authorize WhatsApp staff commands.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {authorizedStaffPhones.map((m, idx) => (
+                        <span
+                          key={`${m.phone}-${idx}`}
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            background: '#FFFFFF',
+                            border: '1px solid #86EFAC',
+                            color: '#14532D'
+                          }}
+                        >
+                          {m.name} ({m.role}): {m.phone}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {waCommands.filter((c) => c.audience === 'STAFF').map((cmd) => (
+                  <div
+                    key={cmd.id || cmd.keyword}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '9px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--border-color)',
+                      background: cmd.is_active ? '#FFFFFF' : '#F8FAFC'
+                    }}
+                  >
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 700, fontSize: '13px' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(cmd.is_active)}
+                        onChange={(e) => {
+                          const checked = e.target.checked ? 1 : 0;
+                          setWaCommands((prev) => prev.map((x) => (x.id === cmd.id ? { ...x, is_active: checked } : x)));
+                        }}
+                      />
+                      <code>{cmd.keyword}</code>
+                    </label>
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{cmd.action_type}</span>
+                  </div>
+                ))}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '6px' }}>
+                  <Button type="submit" variant="primary" disabled={savingCommands}>
+                    <Save size={14} /> {savingCommands ? 'Saving Commands...' : 'Save Commands'}
+                  </Button>
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+        </form>
       )}
 
       {/* =========================================================================

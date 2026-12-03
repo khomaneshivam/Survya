@@ -670,4 +670,19 @@ test("Static UI integrity: Promo UI removed, Theme Presets + Trust Badges + Swip
   const carouselUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/inapp-runtime/PhotoCarouselLightbox.jsx"), "utf8");
   assert.ok(carouselUi.includes("onTouchStart"));
   assert.ok(carouselUi.includes("onTouchEnd"));
+
+  const inventoryUi = fs.readFileSync(path.join(ROOT, "frontend/src/pages/InventoryCalendarPage.jsx"), "utf8");
+  assert.ok(inventoryUi.includes("Rate Discussion Guardrails"));
+  assert.ok(inventoryUi.includes("min_floor_price"));
+  assert.ok(inventoryUi.includes("max_auto_discount_pct"));
+
+  const ratePanelUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/studio-chat/RequestRatePanel.jsx"), "utf8");
+  assert.ok(ratePanelUi.includes("Request Better Rate / Group Quote"));
+  assert.ok(ratePanelUi.includes("Special rate locked for 30 mins"));
+  assert.ok(ratePanelUi.includes("Sent to the resort manager for quick review"));
+
+  const settingsUi = fs.readFileSync(path.join(ROOT, "frontend/src/pages/SettingsPage.jsx"), "utf8");
+  assert.ok(settingsUi.includes("WhatsApp Commands"));
+  assert.ok(settingsUi.includes("Save Commands"));
+  assert.ok(settingsUi.includes("/api/v1/commands/bulk"));
 });

@@ -975,7 +975,7 @@ async function navigateSession(slug, {
         contactName: contactName || "In-App Visitor",
         contactEmail: contactEmail || null,
         stageKey: "NEW_LEAD",
-        dealValue: Number(stateData.budget || stateData.quote_total || stateData.total_price || stateData.deal_value || stateData.selectedItemPrice || 0),
+        dealValue: Number(stateData.grandTotal || stateData.negotiatedPrice || stateData.approvedFinalPrice || stateData.budget || stateData.quote_total || stateData.total_price || stateData.deal_value || stateData.selectedItemPrice || 0),
         tags: ["INAPP_EXPERIENCE", experience.slug, experience.domainType],
         customAttributes: {
           experience_slug: experience.slug,
