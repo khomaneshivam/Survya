@@ -604,6 +604,7 @@ function releaseInventoryBlock(blockId, tenantId = 1, userId = null) {
 }
 
 module.exports = {
+  getDatesInRange,
   getDailyRoomAvailability,
   checkRoomAvailability,
   checkPropertyAvailability,

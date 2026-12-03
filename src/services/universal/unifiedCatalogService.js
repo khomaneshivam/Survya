@@ -951,19 +951,21 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
       WHERE id = ? AND tenant_id = ? AND active = 1
       LIMIT 1
     `).get(Number(targetRoomIdRaw), numericTenantId);
-  } else if (targetItemIdRaw) {
+  }
+  if (!resolvedRoom && (targetItemIdRaw || targetRoomIdRaw)) {
+    const candidateId = Number(targetItemIdRaw || targetRoomIdRaw);
     resolvedRoom = db.prepare(`
       SELECT * FROM room_types
       WHERE id = ? AND tenant_id = ? AND active = 1
       LIMIT 1
-    `).get(Number(targetItemIdRaw), numericTenantId);
+    `).get(candidateId, numericTenantId);
 
     if (!resolvedRoom) {
       const catRow = db.prepare(`
         SELECT attributes_json FROM catalog_items
         WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
         LIMIT 1
-      `).get(Number(targetItemIdRaw), numericTenantId);
+      `).get(candidateId, numericTenantId);
       const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
       if (linkedRtId > 0) {
         resolvedRoom = db.prepare(`

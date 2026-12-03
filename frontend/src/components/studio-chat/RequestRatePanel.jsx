@@ -102,6 +102,7 @@ export default function RequestRatePanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionToken,
+          offeringId: item.room_type_id || item.id,
           catalogItemId: item.room_type_id || item.id,
           quantity: Math.max(1, Number(quantity) || 1),
           customerOfferPrice: numericRate,
