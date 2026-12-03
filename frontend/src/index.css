@@ -929,7 +929,8 @@
   .sarvya-table-compact tbody td {
     padding: 6px 12px;
     font-size: 13px;
-    height: 36px;
+    min-height: 36px;
+    height: auto;
   }
 
   @container (max-width: 600px) {
@@ -947,12 +948,15 @@
       border-bottom: 1px solid var(--border-color);
     }
 
-    .sarvya-table-responsive tbody td {
+    .sarvya-table-responsive tbody td,
+    .sarvya-table-compact.sarvya-table-responsive tbody td {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       gap: 12px;
-      padding: 5px 0;
+      padding: 6px 0;
+      height: auto;
+      min-height: 28px;
       border-bottom: none;
       text-align: end;
     }
@@ -963,6 +967,7 @@
       font-size: 11.5px;
       color: var(--text-secondary);
       text-align: start;
+      flex-shrink: 0;
     }
   }
 
@@ -985,6 +990,10 @@
 
   dialog.sarvya-dialog.sarvya-dialog-lg {
     max-width: min(780px, calc(100vw - 32px));
+  }
+
+  dialog.sarvya-dialog.sarvya-dialog-xl {
+    max-width: min(920px, calc(100vw - 32px));
   }
 
   dialog.sarvya-dialog:modal {

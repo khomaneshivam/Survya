@@ -259,6 +259,16 @@ export default function RequestRatePanel({
         </div>
       ) : (
         <>
+          {status === 'EXPIRED' && (
+            <div style={{ fontSize: '11.5px', color: '#B45309', marginBottom: '4px', fontWeight: 600 }}>
+              Previous rate hold expired. Submit a fresh offer below.
+            </div>
+          )}
+          {status === 'AGENT_REJECTED' && (
+            <div style={{ fontSize: '11.5px', color: '#DC2626', marginBottom: '4px', fontWeight: 600 }}>
+              Previous offer was declined. You can propose a revised rate.
+            </div>
+          )}
           <button
             type="button"
             onClick={(e) => {

@@ -12,6 +12,7 @@ export default function Modal({
   subtitle,
   icon: Icon,
   size = 'md',
+  maxWidth = null,
   footer,
   children,
   closeOnBackdrop = true
@@ -59,12 +60,18 @@ export default function Modal({
     return null;
   }
 
-  const sizeClass = size === 'lg' ? 'sarvya-dialog sarvya-dialog-lg' : 'sarvya-dialog';
+  const sizeClass =
+    size === 'xl'
+      ? 'sarvya-dialog sarvya-dialog-xl'
+      : size === 'lg'
+        ? 'sarvya-dialog sarvya-dialog-lg'
+        : 'sarvya-dialog';
 
   return (
     <dialog
       ref={dialogRef}
       className={sizeClass}
+      style={maxWidth ? { maxWidth: `min(${maxWidth}, calc(100vw - 32px))` } : undefined}
       closedby={closeOnBackdrop ? 'any' : 'closerequest'}
       onCancel={handleCancel}
       onClick={handleBackdropClick}
