@@ -235,6 +235,22 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
   const allowRateDiscussion = (data.allow_rate_discussion || data.allowRateDiscussion) ? 1 : 0;
   const autoApproveMinPrice = Number(data.auto_approve_min_price || data.autoApproveMinPrice) > 0 ? Number(data.auto_approve_min_price || data.autoApproveMinPrice) : null;
   const hardFloorPrice = Number(data.hard_floor_price || data.hardFloorPrice) > 0 ? Number(data.hard_floor_price || data.hardFloorPrice) : null;
+  const pricingMode = String(
+    data.pricing_mode ||
+    data.pricingMode ||
+    (inventoryMode === "DATE_RANGE" ? "PER_NIGHT" : inventoryMode === "TIME_SLOT" ? "PER_SLOT" : inventoryMode === "QUOTE_SERVICE" ? "CUSTOM_QUOTE" : "PER_UNIT_MOQ")
+  ).toUpperCase();
+  const unitLabel = data.unit_label || data.unitLabel || (
+    pricingMode === "PER_NIGHT" ? "night" : pricingMode === "PER_SEAT" ? "seat" : pricingMode === "PER_SLOT" ? "slot" : pricingMode === "CUSTOM_QUOTE" ? "project" : "unit"
+  );
+  const minFloorPrice = data.min_floor_price !== undefined && data.min_floor_price !== null && data.min_floor_price !== ""
+    ? Number(data.min_floor_price)
+    : (autoApproveMinPrice ?? hardFloorPrice ?? null);
+  const maxAutoDiscountPct = data.max_auto_discount_pct !== undefined && data.max_auto_discount_pct !== null && data.max_auto_discount_pct !== ""
+    ? Number(data.max_auto_discount_pct)
+    : 15;
+  const minOrderQty = Math.max(1, Number(data.min_order_qty || data.minOrderQty || 1));
+  const pricingTiersJson = JSON.stringify(data.pricing_tiers || data.pricingTiers || data.pricing_tiers_json || []);
 
   const variantsJson = JSON.stringify(data.variants || data.variants_json || []);
 
@@ -266,15 +282,17 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
     INSERT INTO catalog_items (
       tenant_id, entity_id, item_type, title, slug, sku, description,
       base_price, compare_at_price, gst_percent, tax_rate, is_tax_inclusive, currency,
-      inventory_mode, category_name, stock_qty, reserved_qty, track_inventory, is_sold_out,
-      allow_rate_discussion, auto_approve_min_price, hard_floor_price, variants_json,
+      inventory_mode, pricing_mode, unit_label, category_name, stock_qty, reserved_qty, track_inventory, is_sold_out,
+      allow_rate_discussion, auto_approve_min_price, hard_floor_price, min_floor_price, max_auto_discount_pct,
+      min_order_qty, pricing_tiers_json, variants_json,
       master_category_id, master_unit_id, master_tax_slab_id, master_location_id,
       is_active, active_status, delete_status, sort_order, created_by, updated_by, created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, 0, ?, 0,
-      ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, 0, ?, 0,
+      ?, ?, ?, ?, ?,
+      ?, ?, ?,
       ?, ?, ?, ?,
       1, 1, 0, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP()
     )
@@ -295,12 +313,18 @@ function createItem(tenantId = 1, data = {}, userId = "system") {
     isTaxInclusive,
     data.currency || "INR",
     inventoryMode,
+    pricingMode,
+    unitLabel,
     data.category_name ? String(data.category_name).trim() : null,
     stockQty,
     trackInventory,
     allowRateDiscussion,
     autoApproveMinPrice,
     hardFloorPrice,
+    minFloorPrice,
+    maxAutoDiscountPct,
+    minOrderQty,
+    pricingTiersJson,
     variantsJson,
     data.master_category_id || data.masterCategoryId || null,
     data.master_unit_id || data.masterUnitId || null,
@@ -347,9 +371,9 @@ function updateItem(tenantId = 1, id, data = {}, userId = "system") {
   const allowedFields = [
     "entity_id", "item_type", "title", "sku", "description",
     "base_price", "compare_at_price", "gst_percent", "tax_rate", "is_tax_inclusive", "currency",
-    "inventory_mode", "category_name", "stock_qty", "track_inventory",
+    "inventory_mode", "pricing_mode", "unit_label", "category_name", "stock_qty", "track_inventory",
     "is_sold_out", "allow_rate_discussion", "auto_approve_min_price",
-    "hard_floor_price", "is_active", "sort_order",
+    "hard_floor_price", "min_floor_price", "max_auto_discount_pct", "min_order_qty", "is_active", "sort_order",
     "master_category_id", "master_unit_id", "master_tax_slab_id", "master_location_id"
   ];
 
@@ -381,6 +405,10 @@ function updateItem(tenantId = 1, id, data = {}, userId = "system") {
   if (data.variants !== undefined || data.variants_json !== undefined) {
     updates.push("variants_json = ?");
     params.push(JSON.stringify(data.variants || data.variants_json || []));
+  }
+  if (data.pricing_tiers !== undefined || data.pricingTiers !== undefined || data.pricing_tiers_json !== undefined) {
+    updates.push("pricing_tiers_json = ?");
+    params.push(JSON.stringify(data.pricing_tiers || data.pricingTiers || data.pricing_tiers_json || []));
   }
 
   if (updates.length === 0) return existing;

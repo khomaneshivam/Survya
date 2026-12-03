@@ -3,6 +3,33 @@ import { Card, CardHeader, CardBody, Button } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import { Palette, Plug, Clock, Sliders, Save, Check } from 'lucide-react';
 
+const THEME_PRESETS = [
+  {
+    key: 'coastal_teal',
+    name: 'Coastal Teal',
+    primaryColor: '#0F766E',
+    secondaryColor: '#0D9488',
+    accentColor: '#F59E0B',
+    borderRadius: '14px'
+  },
+  {
+    key: 'forest_heritage',
+    name: 'Forest Heritage',
+    primaryColor: '#2F5219',
+    secondaryColor: '#4D7C0F',
+    accentColor: '#D97706',
+    borderRadius: '12px'
+  },
+  {
+    key: 'luxury_minimal',
+    name: 'Luxury Minimal',
+    primaryColor: '#111827',
+    secondaryColor: '#374151',
+    accentColor: '#B45309',
+    borderRadius: '8px'
+  }
+];
+
 const DOMAIN_OPTIONS = [
   { value: 'HOSPITALITY', label: 'Hospitality & Resorts' },
   { value: 'RETAIL', label: 'Retail & E-Commerce' },
@@ -41,7 +68,8 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
       accentColor: initialTheme.accentColor || '#F59E0B',
       borderRadius: initialTheme.borderRadius || '14px',
       logoUrl: initialTheme.logoUrl || '',
-      coverImageUrl: initialTheme.coverImageUrl || ''
+      coverImageUrl: initialTheme.coverImageUrl || '',
+      trustBadges: Array.isArray(initialTheme.trustBadges) ? initialTheme.trustBadges.slice(0, 4) : []
     },
     features: {
       enablePriceFilter: initialFeatures.enablePriceFilter !== false,
@@ -253,9 +281,61 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
       <Card>
         <CardHeader
           title="Visual Theme & Custom Branding"
-          subtitle="Customize palette, rounded geometry, and cover artwork."
+          subtitle="Pick a one-click theme preset or customize colors, rounded geometry, artwork, and trust badges."
         />
         <CardBody>
+          {/* One-Click Theme Presets */}
+          <div style={{ marginBottom: '18px' }}>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', marginBottom: '8px' }}>
+              One-Click Theme Presets
+            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              {THEME_PRESETS.map((preset) => {
+                const isSelected =
+                  formData.theme.primaryColor?.toLowerCase() === preset.primaryColor.toLowerCase() &&
+                  formData.theme.secondaryColor?.toLowerCase() === preset.secondaryColor.toLowerCase();
+                return (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        theme: {
+                          ...prev.theme,
+                          primaryColor: preset.primaryColor,
+                          secondaryColor: preset.secondaryColor,
+                          accentColor: preset.accentColor,
+                          borderRadius: preset.borderRadius
+                        }
+                      }));
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 14px',
+                      borderRadius: '10px',
+                      border: isSelected ? `2px solid ${preset.primaryColor}` : '1px solid var(--border-color)',
+                      background: isSelected ? `${preset.primaryColor}10` : '#FFFFFF',
+                      cursor: 'pointer',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      color: '#0F172A'
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', gap: '3px' }}>
+                      <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: preset.primaryColor }} />
+                      <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: preset.secondaryColor }} />
+                      <span style={{ width: '12px', height: '12px', borderRadius: '50%', background: preset.accentColor }} />
+                    </span>
+                    <span>{preset.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '16px', alignItems: 'end' }}>
             <div>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px' }}>
@@ -365,6 +445,79 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
                 placeholder="https://images.unsplash.com/..."
                 style={{ width: '100%' }}
               />
+            </div>
+          </div>
+
+          {/* Configurable Step-1 Trust Badges (Up to 4) */}
+          <div style={{ marginTop: '18px', paddingTop: '14px', borderTop: '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: '600' }}>
+                  Step 1 Trust Badges (up to 4)
+                </label>
+                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
+                  Displayed cleanly below the hero image on your concierge WebView.
+                </span>
+              </div>
+              {(formData.theme.trustBadges || []).length < 4 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = [...(formData.theme.trustBadges || []), ''];
+                    handleThemeChange('trustBadges', next);
+                  }}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid var(--border-color)',
+                    background: '#F8FAFC',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  + Add Trust Chip
+                </button>
+              )}
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px' }}>
+              {(formData.theme.trustBadges || []).map((badge, idx) => (
+                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <input
+                    type="text"
+                    className="input-field"
+                    maxLength={40}
+                    placeholder="e.g. Beachfront Access, Instant Confirm"
+                    value={badge}
+                    onChange={(e) => {
+                      const next = [...(formData.theme.trustBadges || [])];
+                      next[idx] = e.target.value;
+                      handleThemeChange('trustBadges', next);
+                    }}
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = (formData.theme.trustBadges || []).filter((_, i) => i !== idx);
+                      handleThemeChange('trustBadges', next);
+                    }}
+                    style={{
+                      border: 'none',
+                      background: '#FEE2E2',
+                      color: '#DC2626',
+                      borderRadius: '6px',
+                      padding: '6px 8px',
+                      cursor: 'pointer',
+                      fontSize: '12px',
+                      fontWeight: 700
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         </CardBody>

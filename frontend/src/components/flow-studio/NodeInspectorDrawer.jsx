@@ -68,6 +68,9 @@ export default function NodeInspectorDrawer({
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedSecret, setCopiedSecret] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
+  const [compilingMetaFlow, setCompilingMetaFlow] = useState(false);
+  const [compiledFlowJson, setCompiledFlowJson] = useState(null);
+  const [compileFlowError, setCompileFlowError] = useState('');
 
   // Collect available variables from system and upstream graph nodes
   const availableVariables = useMemo(() => {
@@ -1023,6 +1026,81 @@ export default function NodeInspectorDrawer({
                     onChange={(e) => handleConfigChange('flowCta', e.target.value)}
                     placeholder="Open Form"
                   />
+                </div>
+                <div className="form-group" style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '10px' }}>
+                  <label className="form-label" style={{ fontWeight: 600, fontSize: '0.78rem', marginBottom: '6px' }}>
+                    Dynamic Flow Compiler (v4.0 Data API)
+                  </label>
+                  <div style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}>
+                    <select
+                      className="form-input"
+                      style={{ flex: 1, fontSize: '0.76rem', padding: '5px 8px' }}
+                      value={node.config?.dynamicPricingMode || ''}
+                      onChange={(e) => handleConfigChange('dynamicPricingMode', e.target.value)}
+                    >
+                      <option value="">Auto-detect Pricing Mode</option>
+                      <option value="PER_NIGHT">PER_NIGHT (Stays / Dates)</option>
+                      <option value="PER_SEAT">PER_SEAT (Classes / Batches)</option>
+                      <option value="PER_SLOT">PER_SLOT (Appointments)</option>
+                      <option value="PER_UNIT_MOQ">PER_UNIT_MOQ (Wholesale / B2B)</option>
+                      <option value="CUSTOM_QUOTE">CUSTOM_QUOTE (Events / Services)</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={compilingMetaFlow}
+                      onClick={async () => {
+                        setCompilingMetaFlow(true);
+                        setCompileFlowError('');
+                        try {
+                          const token = localStorage.getItem('token') || '';
+                          const res = await fetch('/api/flows/compile-dynamic', {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              ...(token ? { Authorization: `Bearer ${token}` } : {})
+                            },
+                            credentials: 'include',
+                            body: JSON.stringify({
+                              pricingMode: node.config?.dynamicPricingMode || undefined,
+                              ctaLabel: node.config?.flowCta || undefined,
+                              saveDraft: true
+                            })
+                          });
+                          const data = await res.json();
+                          if (!res.ok || !data.success) throw new Error(data.message || 'Compile failed');
+                          setCompiledFlowJson(data.flowJson);
+                          handleConfigChange('compiledFlowSchema', data.flowJson);
+                        } catch (err) {
+                          setCompileFlowError(err.message);
+                        } finally {
+                          setCompilingMetaFlow(false);
+                        }
+                      }}
+                      style={{
+                        background: '#0F766E',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '6px',
+                        padding: '6px 10px',
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                        cursor: compilingMetaFlow ? 'not-allowed' : 'pointer',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      {compilingMetaFlow ? 'Compiling...' : 'Compile Dynamic Meta Flow'}
+                    </button>
+                  </div>
+                  {compileFlowError && (
+                    <div style={{ fontSize: '0.72rem', color: '#DC2626', marginBottom: '4px' }}>
+                      {compileFlowError}
+                    </div>
+                  )}
+                  {(compiledFlowJson || node.config?.compiledFlowSchema) && (
+                    <pre style={{ margin: 0, maxHeight: '120px', overflow: 'auto', fontSize: '0.68rem', background: '#0F172A', color: '#E2E8F0', padding: '8px', borderRadius: '6px' }}>
+                      {JSON.stringify(compiledFlowJson || node.config?.compiledFlowSchema, null, 2)}
+                    </pre>
+                  )}
                 </div>
               </>
             )}

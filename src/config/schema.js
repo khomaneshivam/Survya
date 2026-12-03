@@ -114,7 +114,9 @@ const TABLE_SCHEMAS = {
   "tenant_email_settings": "CREATE TABLE IF NOT EXISTS `tenant_email_settings` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL,\n  `enabled` tinyint(1) NOT NULL DEFAULT '1',\n  `recipients_json` json DEFAULT NULL,\n  `notify_events_json` json DEFAULT NULL,\n  `from_name` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `reply_to` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `template_overrides_json` json DEFAULT NULL,\n  `updated_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_tes_tenant` (`tenant_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "email_notification_logs": "CREATE TABLE IF NOT EXISTS `email_notification_logs` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint DEFAULT NULL,\n  `goal_outcome_id` bigint DEFAULT NULL,\n  `event_name` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `idempotency_key` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `recipients_json` json NOT NULL,\n  `subject` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `payload_json` json DEFAULT NULL,\n  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',\n  `attempts` int NOT NULL DEFAULT '0',\n  `max_attempts` int NOT NULL DEFAULT '5',\n  `last_error` text COLLATE utf8mb4_unicode_ci,\n  `provider_message_id` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `sent_at` datetime DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_enl_idempotency` (`idempotency_key`),\n  KEY `idx_enl_tenant_status` (`tenant_id`, `status`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "experience_versions": "CREATE TABLE IF NOT EXISTS `experience_versions` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint NOT NULL,\n  `version_number` int NOT NULL,\n  `status` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PUBLISHED',\n  `snapshot_json` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `validation_report_json` longtext COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `changelog` text COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `approved_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `approved_at` datetime DEFAULT NULL,\n  `published_by` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `published_at` datetime DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_exp_ver_num` (`experience_id`, `version_number`),\n  KEY `idx_exp_ver_tenant` (`tenant_id`, `experience_id`, `status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-  "studio_audit_logs": "CREATE TABLE IF NOT EXISTS `studio_audit_logs` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint DEFAULT NULL,\n  `version_id` bigint DEFAULT NULL,\n  `actor_id` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `actor_email` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `action` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `details_json` json DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_sal_tenant_exp` (`tenant_id`, `experience_id`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+  "studio_audit_logs": "CREATE TABLE IF NOT EXISTS `studio_audit_logs` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `experience_id` bigint DEFAULT NULL,\n  `version_id` bigint DEFAULT NULL,\n  `actor_id` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `actor_email` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `action` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `details_json` json DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_sal_tenant_exp` (`tenant_id`, `experience_id`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "tenant_commands": "CREATE TABLE IF NOT EXISTS `tenant_commands` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `keyword` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `aliases_json` json DEFAULT NULL,\n  `audience` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'CUSTOMER',\n  `action_type` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `target_flow_id` bigint DEFAULT NULL,\n  `response_template` text COLLATE utf8mb4_unicode_ci,\n  `is_active` tinyint(1) NOT NULL DEFAULT '1',\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `created_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `updated_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_tenant_cmd_keyword` (`tenant_id`, `keyword`),\n  KEY `idx_tenant_cmd_lookup` (`tenant_id`, `audience`, `is_active`, `delete_status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "team_members": "CREATE TABLE IF NOT EXISTS `team_members` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `user_id` bigint DEFAULT NULL,\n  `name` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `role` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'STAFF',\n  `phone` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `email` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `can_approve_rates` tinyint(1) NOT NULL DEFAULT '1',\n  `can_manage_inventory` tinyint(1) NOT NULL DEFAULT '1',\n  `is_active` tinyint(1) NOT NULL DEFAULT '1',\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_team_member_phone` (`tenant_id`, `phone`),\n  KEY `idx_team_members_user` (`tenant_id`, `user_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
 };
 
 const INDEXES = [
@@ -572,6 +574,35 @@ function runColumnMigrations(db) {
     if (!ciCols.includes("master_tax_slab_id")) db.exec("ALTER TABLE catalog_items ADD COLUMN master_tax_slab_id BIGINT NULL AFTER master_unit_id");
     if (!ciCols.includes("master_location_id")) db.exec("ALTER TABLE catalog_items ADD COLUMN master_location_id BIGINT NULL AFTER master_tax_slab_id");
     if (!ciCols.includes("is_tax_inclusive")) db.exec("ALTER TABLE catalog_items ADD COLUMN is_tax_inclusive TINYINT(1) DEFAULT 0");
+    if (!ciCols.includes("pricing_mode")) db.exec("ALTER TABLE catalog_items ADD COLUMN pricing_mode VARCHAR(32) NOT NULL DEFAULT 'PER_UNIT_MOQ'");
+    if (!ciCols.includes("unit_label")) db.exec("ALTER TABLE catalog_items ADD COLUMN unit_label VARCHAR(40) NULL DEFAULT 'unit'");
+    if (!ciCols.includes("min_floor_price")) db.exec("ALTER TABLE catalog_items ADD COLUMN min_floor_price DOUBLE NULL");
+    if (!ciCols.includes("max_auto_discount_pct")) db.exec("ALTER TABLE catalog_items ADD COLUMN max_auto_discount_pct DOUBLE NULL DEFAULT 15");
+    if (!ciCols.includes("pricing_tiers_json")) db.exec("ALTER TABLE catalog_items ADD COLUMN pricing_tiers_json JSON NULL");
+    if (!ciCols.includes("min_order_qty")) db.exec("ALTER TABLE catalog_items ADD COLUMN min_order_qty INT NOT NULL DEFAULT 1");
+  } catch (e) {}
+
+  // Ensure room_types has dynamic pricing & rate-negotiation guardrail columns
+  try {
+    const rtCols = db.prepare("DESCRIBE room_types").all().map(c => c.Field);
+    if (!rtCols.includes("pricing_mode")) db.exec("ALTER TABLE room_types ADD COLUMN pricing_mode VARCHAR(32) NOT NULL DEFAULT 'PER_NIGHT'");
+    if (!rtCols.includes("unit_label")) db.exec("ALTER TABLE room_types ADD COLUMN unit_label VARCHAR(40) NOT NULL DEFAULT 'night'");
+    if (!rtCols.includes("allow_rate_discussion")) db.exec("ALTER TABLE room_types ADD COLUMN allow_rate_discussion TINYINT(1) NOT NULL DEFAULT 1");
+    if (!rtCols.includes("min_floor_price")) db.exec("ALTER TABLE room_types ADD COLUMN min_floor_price DOUBLE NULL");
+    if (!rtCols.includes("max_auto_discount_pct")) db.exec("ALTER TABLE room_types ADD COLUMN max_auto_discount_pct DOUBLE NOT NULL DEFAULT 15");
+    if (!rtCols.includes("pricing_tiers_json")) db.exec("ALTER TABLE room_types ADD COLUMN pricing_tiers_json JSON NULL");
+    if (!rtCols.includes("min_order_qty")) db.exec("ALTER TABLE room_types ADD COLUMN min_order_qty INT NOT NULL DEFAULT 1");
+  } catch (e) {}
+
+  // Ensure inapp_rate_negotiations carries guardrail snapshot & reference metadata
+  try {
+    const negCols = db.prepare("DESCRIBE inapp_rate_negotiations").all().map(c => c.Field);
+    if (!negCols.includes("min_floor_price_snapshot")) db.exec("ALTER TABLE inapp_rate_negotiations ADD COLUMN min_floor_price_snapshot DECIMAL(12,2) NULL AFTER base_unit_price");
+    if (!negCols.includes("max_auto_discount_pct_snapshot")) db.exec("ALTER TABLE inapp_rate_negotiations ADD COLUMN max_auto_discount_pct_snapshot DOUBLE NULL AFTER min_floor_price_snapshot");
+    if (!negCols.includes("reference_code")) db.exec("ALTER TABLE inapp_rate_negotiations ADD COLUMN reference_code VARCHAR(40) NULL AFTER session_id");
+    if (!negCols.includes("source_channel")) db.exec("ALTER TABLE inapp_rate_negotiations ADD COLUMN source_channel VARCHAR(32) NOT NULL DEFAULT 'INAPP_STUDIO' AFTER reference_code");
+    if (!negCols.includes("phone")) db.exec("ALTER TABLE inapp_rate_negotiations ADD COLUMN phone VARCHAR(32) NULL AFTER source_channel");
+    if (!negCols.includes("room_type_id")) db.exec("ALTER TABLE inapp_rate_negotiations ADD COLUMN room_type_id BIGINT NULL AFTER catalog_item_id");
   } catch (e) {}
 
   // Ensure unified_order_items has is_tax_inclusive and tax_rate columns
@@ -1545,7 +1576,7 @@ function seedDefaults(db, config) {
     }
 
     // Ensure all existing users are enrolled in tenant_user_memberships without privilege escalation
-    const allUsers = db.prepare("SELECT id, role, tenant_id FROM users").all();
+    const allUsers = db.prepare("SELECT id, name, email, phone, role, tenant_id, active_status FROM users").all();
     for (const u of allUsers) {
       const tId = u.tenant_id || 1;
       const memRole = (u.role === 'ADMIN' || u.role === 'SUPER_ADMIN') ? 'OWNER' : 'USER';
@@ -1555,6 +1586,22 @@ function seedDefaults(db, config) {
           INSERT INTO tenant_user_memberships (user_id, tenant_id, role)
           VALUES (?, ?, ?)
         `).run(u.id, tId, memRole);
+      }
+      // Sync staff phone numbers into team_members for WhatsApp staff slash commands
+      if (u.phone && String(u.phone).trim().length >= 8 && (u.active_status === undefined || Number(u.active_status) === 1)) {
+        const cleanStaffPhone = String(u.phone).replace(/\D/g, "");
+        if (cleanStaffPhone.length >= 8) {
+          db.prepare(`
+            INSERT INTO team_members (tenant_id, user_id, name, role, phone, email, can_approve_rates, can_manage_inventory, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, 1, 1, 1)
+            ON DUPLICATE KEY UPDATE
+              user_id = VALUES(user_id),
+              name = VALUES(name),
+              role = VALUES(role),
+              email = COALESCE(VALUES(email), email),
+              is_active = 1
+          `).run(tId, u.id, u.name || u.email || 'Team Member', memRole, cleanStaffPhone, u.email || null);
+        }
       }
     }
 

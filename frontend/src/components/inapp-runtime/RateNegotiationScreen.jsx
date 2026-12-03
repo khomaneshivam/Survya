@@ -277,7 +277,7 @@ export default function RateNegotiationScreen({
             <ArrowRight size={16} />
           </button>
         </div>
-      ) : negotiation?.status === 'PENDING_AGENT' ? (
+      ) : (negotiation?.status === 'PENDING_AGENT' || negotiation?.status === 'PENDING_HOST_REVIEW') ? (
         <div
           style={{
             padding: '16px',
@@ -292,10 +292,10 @@ export default function RateNegotiationScreen({
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: '#b45309', fontSize: '14px', fontWeight: 800 }}>
             <Clock size={18} className="animate-pulse" />
-            <span>Reviewing with Duty Manager...</span>
+            <span>Pending Host Review...</span>
           </div>
           <p style={{ margin: 0, fontSize: '12.5px', color: '#92400e', lineHeight: 1.4 }}>
-            Your offer of <strong>₹{offerPrice.toLocaleString('en-IN')}</strong> is under review. You will receive an instant update here as soon as approved.
+            Your offer of <strong>₹{offerPrice.toLocaleString('en-IN')}</strong> has been routed to our Team Inbox. You will receive an instant update here & on WhatsApp as soon as approved.
           </p>
         </div>
       ) : negotiation?.status === 'OFFER_TOO_LOW' ? (
@@ -338,7 +338,7 @@ export default function RateNegotiationScreen({
       ) : null}
 
       {/* Interactive Offer Slider & Input (Shown if not yet accepted) */}
-      {(!negotiation || negotiation.status === 'PENDING_AGENT' || negotiation.status === 'OFFER_TOO_LOW') && (
+      {(!negotiation || negotiation.status === 'PENDING_AGENT' || negotiation.status === 'PENDING_HOST_REVIEW' || negotiation.status === 'OFFER_TOO_LOW') && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <label htmlFor="negotiation_offer_input" style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>

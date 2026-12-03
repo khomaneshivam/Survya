@@ -433,7 +433,9 @@ function createItem(entityId, data, tenantId = 1) {
       hsn_sac_code, max_adults, max_children, bed_type, carpet_area_sqft,
       dietary_flag, spice_level, prep_time_minutes, is_sold_out_today,
       inventory_tracking, stock_quantity, low_stock_threshold, weight_grams,
-      duration_minutes, buffer_minutes, is_active, sort_order, attributes_json
+      duration_minutes, buffer_minutes, pricing_mode, unit_label,
+      allow_rate_discussion, min_floor_price, max_auto_discount_pct, min_order_qty,
+      is_active, sort_order, attributes_json
     ) VALUES (
       ?, ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
@@ -441,9 +443,14 @@ function createItem(entityId, data, tenantId = 1) {
       ?, ?, ?, ?, ?,
       ?, ?, ?, ?,
       ?, ?, ?, ?,
-      ?, ?, ?, ?, ?
+      ?, ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, ?, ?
     )
   `);
+
+  const pricingMode = String(data.pricing_mode || (data.item_type === 'ROOM' ? 'PER_NIGHT' : 'PER_UNIT_MOQ')).toUpperCase();
+  const unitLabel = data.unit_label || (pricingMode === 'PER_NIGHT' ? 'night' : pricingMode === 'PER_SEAT' ? 'seat' : pricingMode === 'PER_SLOT' ? 'slot' : 'unit');
 
   const info = stmt.run(
     tenantId,
@@ -455,7 +462,7 @@ function createItem(entityId, data, tenantId = 1) {
     data.sku || null,
     data.short_description || null,
     data.description || null,
-    data.image_url || null,
+    data.image_url || (Array.isArray(data.gallery) && data.gallery[0]?.url) || null,
     JSON.stringify(data.gallery || []),
     parseFloat(data.base_price || 0),
     taxRate,
@@ -477,6 +484,12 @@ function createItem(entityId, data, tenantId = 1) {
     parseFloat(data.weight_grams || 0),
     parseInt(data.duration_minutes || 30, 10),
     parseInt(data.buffer_minutes || 10, 10),
+    pricingMode,
+    unitLabel,
+    data.allow_rate_discussion ? 1 : 0,
+    data.min_floor_price !== undefined && data.min_floor_price !== '' && data.min_floor_price !== null ? Number(data.min_floor_price) : null,
+    data.max_auto_discount_pct !== undefined && data.max_auto_discount_pct !== '' ? Number(data.max_auto_discount_pct) : 15,
+    Math.max(1, parseInt(data.min_order_qty || 1, 10)),
     data.is_active !== undefined ? (data.is_active ? 1 : 0) : 1,
     parseInt(data.sort_order || 0, 10),
     JSON.stringify(data.attributes || {})
@@ -497,7 +510,43 @@ function createItem(entityId, data, tenantId = 1) {
     }
   }
 
+  // Sync multi-image gallery into catalog_item_media
+  if (Array.isArray(data.gallery) && data.gallery.length > 0) {
+    syncItemGalleryMedia(tenantId, itemId, data.gallery);
+  }
+
   return getItemById(itemId);
+}
+
+function syncItemGalleryMedia(tenantId, itemId, gallery = []) {
+  try {
+    db.prepare(`
+      UPDATE catalog_item_media SET delete_status = 1, active_status = 0
+      WHERE tenant_id = ? AND catalog_item_id = ?
+    `).run(tenantId, itemId);
+
+    const ins = db.prepare(`
+      INSERT INTO catalog_item_media (
+        tenant_id, catalog_item_id, media_type, media_url, image_url, caption,
+        is_primary, sort_order, display_order, active_status, delete_status, created_at, updated_at
+      ) VALUES (?, ?, 'IMAGE', ?, ?, ?, ?, ?, ?, 1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+    `);
+
+    gallery.forEach((g, idx) => {
+      const url = g?.url || g?.media_url;
+      if (!url || String(url).startsWith("data:")) return;
+      ins.run(
+        tenantId,
+        itemId,
+        String(url).trim(),
+        String(url).trim(),
+        g?.caption || null,
+        g?.is_primary || idx === 0 ? 1 : 0,
+        idx,
+        idx
+      );
+    });
+  } catch (_) {}
 }
 
 function updateItem(id, data) {
@@ -510,7 +559,9 @@ function updateItem(id, data) {
     'hsn_sac_code', 'max_adults', 'max_children',
     'bed_type', 'carpet_area_sqft', 'dietary_flag', 'spice_level', 'prep_time_minutes',
     'is_sold_out_today', 'inventory_tracking', 'stock_quantity', 'low_stock_threshold',
-    'weight_grams', 'duration_minutes', 'buffer_minutes', 'is_active', 'sort_order'
+    'weight_grams', 'duration_minutes', 'buffer_minutes',
+    'pricing_mode', 'unit_label', 'allow_rate_discussion', 'min_floor_price', 'max_auto_discount_pct', 'min_order_qty',
+    'is_active', 'sort_order'
   ];
 
   // Synchronize tax fields
@@ -557,6 +608,10 @@ function updateItem(id, data) {
     updates.push("updated_at = CURRENT_TIMESTAMP");
     params.push(id);
     db.prepare(`UPDATE catalog_items SET ${updates.join(", ")} WHERE id = ?`).run(...params);
+  }
+
+  if (Array.isArray(data.gallery)) {
+    syncItemGalleryMedia(current.tenant_id || 1, id, data.gallery);
   }
 
   return getItemById(id);

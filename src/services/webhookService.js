@@ -2256,10 +2256,42 @@ class WebhookService {
         return null;
       }
 
+      // Resolve multi-line sender phone ID and simulation sandbox upfront
+      const customCredentials = {
+        ...(incomingPhoneId ? { phoneNumberId: incomingPhoneId } : {}),
+        ...(effectiveSimulation ? { isSimulation: true } : {})
+      };
+
+      // 2b. Dynamic Customer & Authorized Staff WhatsApp Command Router (Phase 2)
+      // Strictly deduplicated by Meta wamid and never suppressed by "Once Per Customer".
+      let commandOutcome = { handled: false };
+      if (!isFlowReply && !interactiveActionId && effectiveText) {
+        try {
+          const whatsappCommandService = require("./whatsappCommandService");
+          commandOutcome = await whatsappCommandService.tryHandleInboundCommand({
+            tenantId,
+            phoneNumberId: incomingPhoneId || "",
+            senderPhone: cleanPhone,
+            messageText: effectiveText,
+            waMessageId: rawMsg?.id || replyRecord?.wa_message_id || "",
+            customerName: replyRecord?.customer_name || "Guest",
+            customCredentials,
+            replyRecord,
+            pauseBotFn: (p, opts) => this.pauseBotForPhone(p, opts),
+            resumeBotFn: (p, opts) => this.resumeBotForPhone(p, opts)
+          });
+          if (commandOutcome?.handled) {
+            return commandOutcome;
+          }
+        } catch (cmdErr) {
+          console.warn("[Webhook Command] Command evaluation note:", cmdErr.message);
+        }
+      }
+
       // 3. Keyword Bot Unpause: Customers texting explicit resume commands wake the bot back up
       const resumeKeywords = ["START", "RESTART", "BOT", "MENU", "RESET", "UNPAUSE"];
       const isResumeKeyword = resumeKeywords.includes(upper) || upper.startsWith("BOT ") || upper.startsWith("/START") || upper.startsWith("/BOT");
-      if (isResumeKeyword) {
+      if (isResumeKeyword || commandOutcome?.forceLaunchRootFlow) {
         if (this.isBotPausedForPhone(cleanPhone, { tenantId, phoneNumberId: incomingPhoneId || "" })) {
           this.resumeBotForPhone(cleanPhone, { tenantId, phoneNumberId: incomingPhoneId || "" });
           console.log(`[Webhook Flow] Customer ${cleanPhone} unpaused bot via intent keyword: "${upper}"`);
@@ -2278,12 +2310,6 @@ class WebhookService {
         console.log(`[Webhook Flow] Auto-Reply Bot is disabled in settings. Skipping automated response.`);
         return null;
       }
-
-      // Resolve multi-line sender phone ID and simulation sandbox
-      const customCredentials = {
-        ...(incomingPhoneId ? { phoneNumberId: incomingPhoneId } : {}),
-        ...(effectiveSimulation ? { isSimulation: true } : {})
-      };
 
       // 5b. Strict Inbound-Only Mode & Meta 24-Hour Customer Care Window Guard
       // Enforce that automated messages ONLY trigger in direct reaction to a verified inbound customer message.
@@ -2433,14 +2459,19 @@ class WebhookService {
         )
       );
 
-      const shouldRunFlowEngine = !isStandaloneNfmReply && !isExplicitHandoffRequest && autoReplySettings.engineMode !== "SIMPLE_GREETING" && Boolean(activeFlowSession || matchedTrigger || defaultPublishedFlow);
+      const shouldRunFlowEngine = !isStandaloneNfmReply && !isExplicitHandoffRequest && autoReplySettings.engineMode !== "SIMPLE_GREETING" && Boolean(commandOutcome?.forceLaunchRootFlow || activeFlowSession || matchedTrigger || defaultPublishedFlow);
 
       if (shouldRunFlowEngine) {
         // WhatsApp Flows (TRIGGER_WHATSAPP, active sessions, or default flows) execute for every
         // unique inbound Meta wamid and are never suppressed by "Once Per Customer" auto-reply frequency.
         try {
-          const targetFlowId = activeFlowSession ? activeFlowSession.flow_id : (matchedTrigger?.flowId || defaultPublishedFlow?.id || null);
-          const targetNodeId = activeFlowSession ? null : (matchedTrigger?.nodeId || null);
+          const forceNewRoot = Boolean(commandOutcome?.forceLaunchRootFlow);
+          const targetFlowId = forceNewRoot
+            ? (commandOutcome.targetFlowId || matchedTrigger?.flowId || defaultPublishedFlow?.id || null)
+            : (activeFlowSession ? activeFlowSession.flow_id : (matchedTrigger?.flowId || defaultPublishedFlow?.id || null));
+          const targetNodeId = forceNewRoot
+            ? (matchedTrigger?.nodeId || null)
+            : (activeFlowSession ? null : (matchedTrigger?.nodeId || null));
 
           const flowResult = await flowEngine.processTurn({
             senderPhone: cleanPhone,

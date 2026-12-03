@@ -569,7 +569,9 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
         SET title = ?, base_price = ?, description = COALESCE(NULLIF(?, ''), description),
             image_url = ?,
             max_adults = ?, max_children = ?, bed_type = COALESCE(?, bed_type),
-            inventory_mode = 'DATE_RANGE', is_active = ?, active_status = ?,
+            inventory_mode = 'DATE_RANGE', pricing_mode = ?, unit_label = ?,
+            allow_rate_discussion = ?, min_floor_price = ?, max_auto_discount_pct = ?,
+            is_active = ?, active_status = ?,
             attributes_json = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND tenant_id = ?
       `).run(
@@ -580,6 +582,11 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
         Number(room.max_adults || 2),
         Number(room.max_children || 1),
         room.bed_type || null,
+        room.pricing_mode || "PER_NIGHT",
+        room.unit_label || "night",
+        room.allow_rate_discussion !== undefined ? (room.allow_rate_discussion ? 1 : 0) : 1,
+        room.min_floor_price !== undefined ? room.min_floor_price : null,
+        room.max_auto_discount_pct !== undefined ? Number(room.max_auto_discount_pct) : 15,
         isAct,
         isAct,
         mergedAttrs,
@@ -709,7 +716,12 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
     amenities = [],
     primary_image_url = "",
     base_rate = 3500,
-    description = ""
+    description = "",
+    pricing_mode = "PER_NIGHT",
+    unit_label = "night",
+    allow_rate_discussion = 1,
+    min_floor_price = null,
+    max_auto_discount_pct = 15
   } = data;
 
   if (!name || !String(name).trim()) {
@@ -730,14 +742,16 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
       standard_occupancy, extra_adult_capacity, extra_child_capacity,
       extra_adult_price, extra_child_price, bathroom_count, view_type,
       smoking_policy, accessibility_info, amenities_json, primary_image_url,
-      base_rate, description, active, status
+      base_rate, description, pricing_mode, unit_label,
+      allow_rate_discussion, min_floor_price, max_auto_discount_pct, active, status
     ) VALUES (
       ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?, ?,
       ?, ?, ?, ?,
-      ?, ?, 1, 'ACTIVE'
+      ?, ?, ?, ?,
+      ?, ?, ?, 1, 'ACTIVE'
     )
   `).run(
     tenantId, propertyId, String(name).trim(), room_code || null, Number(room_size) || 350, size_unit,
@@ -745,7 +759,8 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
     Number(standard_occupancy) || 2, Number(extra_adult_capacity) || 1, Number(extra_child_capacity) || 1,
     Number(extra_adult_price) || 0, Number(extra_child_price) || 0, Number(bathroom_count) || 1, view_type,
     smoking_policy, accessibility_info, amenities_json, primary_image_url,
-    cleanRate, description || ""
+    cleanRate, description || "", pricing_mode || "PER_NIGHT", unit_label || "night",
+    allow_rate_discussion ? 1 : 0, min_floor_price !== null && min_floor_price !== "" ? Number(min_floor_price) : null, Number(max_auto_discount_pct ?? 15)
   );
 
   const newId = result.lastInsertRowid;
@@ -774,7 +789,9 @@ function updateRoomCategory(roomTypeId, propertyId = 1, data = {}, tenantId = 1,
         standard_occupancy = ?, extra_adult_capacity = ?, extra_child_capacity = ?,
         extra_adult_price = ?, extra_child_price = ?, bathroom_count = ?, view_type = ?,
         smoking_policy = ?, accessibility_info = ?, amenities_json = ?, primary_image_url = ?,
-        base_rate = ?, description = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+        base_rate = ?, description = ?, status = ?,
+        pricing_mode = ?, unit_label = ?, allow_rate_discussion = ?, min_floor_price = ?, max_auto_discount_pct = ?,
+        updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND property_id = ? AND tenant_id = ?
   `).run(
     data.name !== undefined ? data.name : existing.name,
@@ -800,6 +817,11 @@ function updateRoomCategory(roomTypeId, propertyId = 1, data = {}, tenantId = 1,
     data.base_rate !== undefined ? Number(data.base_rate) : existing.base_rate,
     data.description !== undefined ? data.description : existing.description,
     data.status !== undefined ? data.status : existing.status,
+    data.pricing_mode !== undefined ? data.pricing_mode : (existing.pricing_mode || "PER_NIGHT"),
+    data.unit_label !== undefined ? data.unit_label : (existing.unit_label || "night"),
+    data.allow_rate_discussion !== undefined ? (data.allow_rate_discussion ? 1 : 0) : (existing.allow_rate_discussion ?? 1),
+    data.min_floor_price !== undefined ? (data.min_floor_price === "" || data.min_floor_price === null ? null : Number(data.min_floor_price)) : existing.min_floor_price,
+    data.max_auto_discount_pct !== undefined ? Number(data.max_auto_discount_pct) : (existing.max_auto_discount_pct ?? 15),
     roomTypeId,
     propertyId,
     tenantId

@@ -82,9 +82,64 @@ function calculateCartQuote(tenantId = 1, options = {}) {
 
     if (!item) continue;
 
-    const qty = Math.max(1, Number(raw.quantity) || 1);
-    let unitBasePrice = Number(raw.customPrice || item.base_price) || 0;
+    const rawQty = Math.max(1, Number(raw.quantity) || 1);
+    const minOrderQty = Math.max(1, Number(item.min_order_qty) || 1);
+    const qty = rawQty;
+    let moqWarning = null;
+    if (qty < minOrderQty) {
+      moqWarning = `Minimum order quantity is ${minOrderQty}`;
+    }
+
+    const pricingMode = String(
+      raw.pricingMode ||
+      item.pricing_mode ||
+      (item.inventory_mode === "DATE_RANGE"
+        ? "PER_NIGHT"
+        : item.inventory_mode === "TIME_SLOT"
+        ? "PER_SLOT"
+        : item.inventory_mode === "QUOTE_SERVICE"
+        ? "CUSTOM_QUOTE"
+        : "PER_UNIT_MOQ")
+    ).toUpperCase();
+    const unitLabel = item.unit_label || item.master_unit_symbol || (
+      pricingMode === "PER_NIGHT" ? "night" :
+      pricingMode === "PER_SEAT" ? "seat" :
+      pricingMode === "PER_SLOT" ? "slot" :
+      pricingMode === "CUSTOM_QUOTE" ? "project" : "unit"
+    );
+
+    let unitBasePrice = Number(raw.customPrice !== undefined ? raw.customPrice : item.base_price) || 0;
     let variantName = null;
+
+    // Apply per-item tiered MOQ pricing slabs if PER_UNIT_MOQ or tiers configured (and no custom negotiated price)
+    let matchedTier = null;
+    if (raw.customPrice === undefined && item.pricing_tiers_json) {
+      let tiers = [];
+      try {
+        tiers = typeof item.pricing_tiers_json === "string"
+          ? JSON.parse(item.pricing_tiers_json || "[]")
+          : (Array.isArray(item.pricing_tiers_json) ? item.pricing_tiers_json : []);
+      } catch (_) {}
+      if (Array.isArray(tiers) && tiers.length > 0) {
+        const sortedTiers = [...tiers]
+          .map(t => ({
+            minQty: Number(t.minQty ?? t.min_qty ?? 1) || 1,
+            maxQty: t.maxQty !== undefined && t.maxQty !== null && t.maxQty !== "" ? Number(t.maxQty) : Infinity,
+            unitPrice: t.unitPrice !== undefined ? Number(t.unitPrice) : (t.price !== undefined ? Number(t.price) : null),
+            discountPct: t.discountPct !== undefined ? Number(t.discountPct) : (t.discount_pct !== undefined ? Number(t.discount_pct) : null),
+            label: t.label || null
+          }))
+          .sort((a, b) => b.minQty - a.minQty);
+        matchedTier = sortedTiers.find(t => qty >= t.minQty && qty <= t.maxQty) || null;
+        if (matchedTier) {
+          if (matchedTier.unitPrice !== null && !Number.isNaN(matchedTier.unitPrice)) {
+            unitBasePrice = matchedTier.unitPrice;
+          } else if (matchedTier.discountPct !== null && matchedTier.discountPct > 0) {
+            unitBasePrice = Math.max(0, Math.round((unitBasePrice * (1 - matchedTier.discountPct / 100)) * 100) / 100);
+          }
+        }
+      }
+    }
 
     // Check variant override if sku passed
     if (raw.variantSku) {
@@ -99,9 +154,24 @@ function calculateCartQuote(tenantId = 1, options = {}) {
       }
     }
 
-    // Multiply by nights if inventory_mode is DATE_RANGE
-    const lineNights = item.inventory_mode === "DATE_RANGE" ? nights : 1;
-    let lineRawSubtotal = unitBasePrice * qty * lineNights;
+    // Check PER_SLOT / PER_SEAT slot override_price if slotId provided
+    if ((pricingMode === "PER_SLOT" || pricingMode === "PER_SEAT") && raw.customPrice === undefined && (raw.slotId || options.slotId)) {
+      try {
+        const slot = db.prepare(`
+          SELECT override_price FROM catalog_availability_slots
+          WHERE id = ? AND tenant_id = ? LIMIT 1
+        `).get(Number(raw.slotId || options.slotId), numericTenantId);
+        if (slot && slot.override_price !== null && Number(slot.override_price) > 0) {
+          unitBasePrice = Number(slot.override_price);
+        }
+      } catch (_) {}
+    }
+
+    // Multiply by nights if inventory_mode is DATE_RANGE or pricing_mode is PER_NIGHT
+    const lineNights = (item.inventory_mode === "DATE_RANGE" || pricingMode === "PER_NIGHT") ? nights : 1;
+    let lineRawSubtotal = pricingMode === "CUSTOM_QUOTE" && raw.customPrice === undefined
+      ? 0
+      : (unitBasePrice * qty * lineNights);
 
     // Apply item-specific dynamic rules (bulk tier, weekend surge, seasonal)
     let itemDiscountAmount = 0;
@@ -189,17 +259,23 @@ function calculateCartQuote(tenantId = 1, options = {}) {
       id: item.id,
       itemId: item.id,
       title: item.title,
+      pricingMode,
+      unitLabel,
+      minOrderQty,
+      moqValid: !moqWarning,
+      moqWarning,
+      matchedTier,
       variantSku: raw.variantSku || null,
       variantName,
       unitPrice: unitBasePrice,
-      unitSymbol: item.master_unit_symbol || null,
+      unitSymbol: item.master_unit_symbol || unitLabel || null,
       quantity: qty,
       nights: lineNights,
       taxRate: resolvedGstPercent,
       gstPercent: resolvedGstPercent,
       taxAmount: roundedLineGst,
       gstAmount: roundedLineGst,
-      ruleApplied: ruleAppliedTitle,
+      ruleApplied: ruleAppliedTitle || (matchedTier ? (matchedTier.label || `Bulk Tier (${matchedTier.minQty}+ qty)`) : null),
       ruleDiscountAmount: itemDiscountAmount,
       lineSubtotal: Math.round(lineFinalSubtotal * 100) / 100,
       lineTotal
@@ -267,34 +343,12 @@ function calculateCartQuote(tenantId = 1, options = {}) {
     });
   }
 
-  // 3. Process Cart-Level Promo Code
-  let promoDiscount = 0;
-  let promoRuleTitle = null;
-
-  if (promoCode) {
-    const matchedPromo = activeRules.find(r => r.rule_type === "PROMO_CODE" && String(r.promo_code).toUpperCase() === promoCode);
-    if (matchedPromo) {
-      let criteria = {};
-      try {
-        criteria = typeof matchedPromo.criteria_json === "string" ? JSON.parse(matchedPromo.criteria_json || "{}") : (matchedPromo.criteria_json || {});
-      } catch (_) {}
-
-      const minTotal = Number(criteria.minTotal || criteria.min_total) || 0;
-      const preDiscountSubtotal = itemsSubtotal + addonsSubtotal;
-
-      if (preDiscountSubtotal >= minTotal) {
-        if (matchedPromo.discount_mode === "PERCENTAGE") {
-          promoDiscount = (preDiscountSubtotal * Number(matchedPromo.discount_value)) / 100;
-        } else if (matchedPromo.discount_mode === "FIXED_AMOUNT") {
-          promoDiscount = Math.min(preDiscountSubtotal, Number(matchedPromo.discount_value));
-        }
-        promoRuleTitle = matchedPromo.title;
-      }
-    }
-  }
+  // 3. Promo-code module is intentionally disabled across the platform (domain-agnostic rule pricing only)
+  const promoDiscount = 0;
+  const promoRuleTitle = null;
 
   // 4. Totals
-  const netSubtotal = Math.max(0, Math.round((itemsSubtotal + addonsSubtotal - promoDiscount) * 100) / 100);
+  const netSubtotal = Math.max(0, Math.round((itemsSubtotal + addonsSubtotal) * 100) / 100);
   const totalGst = Math.round((itemsGstTotal + addonsGstTotal) * 100) / 100;
   const grandTotal = Math.round((netSubtotal + totalGst) * 100) / 100;
 

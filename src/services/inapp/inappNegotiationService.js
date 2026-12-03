@@ -7,17 +7,123 @@ const crmPipelineService = require("../crmPipelineService");
  * Interactive Rate Discussion & Negotiation Engine
  */
 
+function resolveNegotiationTaxRate(tenantId, propertyId, unitPrice, fallbackTaxRate = 12) {
+  try {
+    if (propertyId) {
+      const rules = db.prepare(`
+        SELECT percentage, min_slab_rate, max_slab_rate
+        FROM hospitality_tax_rules
+        WHERE property_id = ? AND tenant_id = ? AND is_active = 1
+        ORDER BY min_slab_rate ASC
+      `).all(propertyId, tenantId);
+      const matched = rules.find(
+        (tr) => unitPrice >= Number(tr.min_slab_rate || 0) && unitPrice <= Number(tr.max_slab_rate ?? 99999999)
+      );
+      if (matched) return Number(matched.percentage || fallbackTaxRate);
+      return Number(unitPrice) > 7500 ? 18 : 12;
+    }
+  } catch (_) {}
+  return Number(fallbackTaxRate || 12);
+}
+
+function generateNegRefCode() {
+  return `NEG-${Math.random().toString(36).substring(2, 6).toUpperCase()}${Date.now().toString().slice(-4)}`;
+}
+
+function formatUtcTimestampPlusMinutes(minutes = 30) {
+  return new Date(Date.now() + Number(minutes) * 60 * 1000).toISOString().slice(0, 19).replace("T", " ");
+}
+
+function resolveOfferingForNegotiation(tenantId, domainType, catalogItemId, fallbackBasePrice = 0) {
+  const numTenantId = Number(tenantId) || 1;
+  let itemTitle = "Custom Item";
+  let baseUnitPrice = 0;
+  let taxRate = 12;
+  let allowRateDiscussion = true;
+  let explicitMinFloor = null;
+  let maxAutoDiscountPct = 15;
+  let propertyId = null;
+  let roomTypeId = null;
+  let resolvedCatalogItemId = catalogItemId ? Number(catalogItemId) : null;
+
+  if (catalogItemId) {
+    const room = db.prepare(`
+      SELECT * FROM room_types
+      WHERE id = ? AND tenant_id = ? AND active = 1 LIMIT 1
+    `).get(Number(catalogItemId), numTenantId);
+
+    const catItem = db.prepare(`
+      SELECT * FROM catalog_items
+      WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1
+    `).get(Number(catalogItemId), numTenantId);
+
+    let linkedRoom = room;
+    if (!linkedRoom && catItem?.attributes_json) {
+      try {
+        const attrs = JSON.parse(catItem.attributes_json || "{}");
+        if (attrs?.room_type_id) {
+          linkedRoom = db.prepare("SELECT * FROM room_types WHERE id = ? AND tenant_id = ? LIMIT 1").get(Number(attrs.room_type_id), numTenantId);
+        }
+      } catch (_) {}
+    }
+
+    if (linkedRoom && (domainType === "HOSPITALITY" || !catItem)) {
+      roomTypeId = Number(linkedRoom.id);
+      propertyId = Number(linkedRoom.property_id || 1);
+      itemTitle = linkedRoom.name;
+      baseUnitPrice = Number(linkedRoom.base_rate) || 0;
+      taxRate = resolveNegotiationTaxRate(numTenantId, propertyId, baseUnitPrice, 12);
+      allowRateDiscussion = linkedRoom.allow_rate_discussion !== undefined ? Number(linkedRoom.allow_rate_discussion) === 1 : true;
+      maxAutoDiscountPct = linkedRoom.max_auto_discount_pct !== undefined && linkedRoom.max_auto_discount_pct !== null
+        ? Number(linkedRoom.max_auto_discount_pct)
+        : 15;
+      explicitMinFloor = linkedRoom.min_floor_price !== undefined && linkedRoom.min_floor_price !== null
+        ? Number(linkedRoom.min_floor_price)
+        : null;
+    } else if (catItem) {
+      resolvedCatalogItemId = Number(catItem.id);
+      itemTitle = catItem.title;
+      baseUnitPrice = Number(catItem.base_price) || 0;
+      taxRate = Number(catItem.gst_percent || catItem.tax_rate || 18);
+      allowRateDiscussion = catItem.allow_rate_discussion !== undefined ? Number(catItem.allow_rate_discussion) === 1 : true;
+      maxAutoDiscountPct = catItem.max_auto_discount_pct !== undefined && catItem.max_auto_discount_pct !== null
+        ? Number(catItem.max_auto_discount_pct)
+        : 15;
+      explicitMinFloor = catItem.min_floor_price ?? catItem.auto_approve_min_price ?? catItem.hard_floor_price ?? null;
+      if (explicitMinFloor !== null) explicitMinFloor = Number(explicitMinFloor);
+    }
+  }
+
+  if (baseUnitPrice <= 0 && fallbackBasePrice > 0) {
+    baseUnitPrice = Number(fallbackBasePrice);
+  }
+
+  return {
+    itemTitle,
+    baseUnitPrice,
+    taxRate,
+    allowRateDiscussion,
+    explicitMinFloor,
+    maxAutoDiscountPct,
+    propertyId,
+    roomTypeId,
+    catalogItemId: resolvedCatalogItemId
+  };
+}
+
 /**
- * Customer submits a rate offer
+ * Customer submits a rate offer (Survya Studio WebView)
  */
 function submitOffer(slug, {
   sessionToken,
   catalogItemId,
   quantity = 1,
   customerOfferPrice,
-  notes
+  notes,
+  basePrice
 } = {}) {
   const { experience, screens } = inappRuntimeService.getPublicExperience(slug);
+  const tenantId = experience.tenant_id || 1;
 
   if (!sessionToken) {
     const err = new Error("sessionToken is required");
@@ -45,118 +151,97 @@ function submitOffer(slug, {
 
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
 
-  // 1. Resolve Item Base Price & Title
-  let itemTitle = "Custom Item";
-  let baseUnitPrice = 0;
-  let taxRate = 18;
+  const resolved = resolveOfferingForNegotiation(tenantId, experience.domainType, catalogItemId, basePrice || 0);
+  const itemTitle = resolved.itemTitle;
+  let baseUnitPrice = resolved.baseUnitPrice;
+  if (baseUnitPrice <= 0) baseUnitPrice = offer;
 
-  if (experience.domainType === "HOSPITALITY") {
-    const room = db.prepare("SELECT * FROM room_types WHERE id = ?").get(catalogItemId);
-    if (room) {
-      itemTitle = room.name;
-      baseUnitPrice = Number(room.base_rate) || 0;
-      taxRate = 18;
-    } else {
-      const catItem = db.prepare("SELECT * FROM catalog_items WHERE id = ?").get(catalogItemId);
-      if (catItem) {
-        itemTitle = catItem.title;
-        baseUnitPrice = Number(catItem.base_price) || 0;
-        taxRate = Number(catItem.tax_rate) || 18;
-      }
-    }
-  } else {
-    const catItem = db.prepare("SELECT * FROM catalog_items WHERE id = ?").get(catalogItemId);
-    if (catItem) {
-      itemTitle = catItem.title;
-      baseUnitPrice = Number(catItem.base_price) || 0;
-      taxRate = Number(catItem.tax_rate) || 18;
-    }
-  }
-
-  if (baseUnitPrice <= 0 && arguments[1]?.basePrice) {
-    baseUnitPrice = Number(arguments[1].basePrice);
-  }
-  if (baseUnitPrice <= 0) {
-    baseUnitPrice = offer; // fallback if dynamic or custom item
-  }
-
-  // 2. Resolve Negotiation Thresholds from Screen Config
-  const negScreen = screens.find(s => s.screenType === "RATE_NEGOTIATION");
-  const config = negScreen?.config || experience.features?.negotiationConfig || {};
-
-  const autoApprovePercent = Number(config.autoApprovePercent) || 90; // >= 90% is auto-approved
-  const floorPricePercent = Number(config.floorPricePercent) || 75;   // < 75% is rejected
-  const quoteValidityHours = Number(config.quoteValidityHours) || 24;
-
-  const autoApprovePrice = Math.round(baseUnitPrice * (autoApprovePercent / 100));
-  const floorPrice = Math.round(baseUnitPrice * (floorPricePercent / 100));
-
-  // 3. Evaluate 3 Deterministic Outcomes
-  // OUTCOME 3: Below Floor Price Rejection
-  if (offer < floorPrice) {
+  if (!resolved.allowRateDiscussion) {
     return {
-      success: true,
-      status: "OFFER_TOO_LOW",
+      success: false,
+      status: "NEGOTIATION_DISABLED",
       itemTitle,
-      baseUnitPrice,
-      customerOfferPrice: offer,
-      suggestedMinPrice: floorPrice,
-      message: `We cannot accept offers below ₹${floorPrice.toLocaleString("en-IN")}. Please adjust your offer or request a manager callback.`
+      message: `Rate negotiation is disabled for ${itemTitle}. Standard tariff applies.`
     };
   }
 
-  // Calculate quote amounts
+  // Dynamic per-offering guardrails (falls back to screen config if offering didn't specify)
+  const negScreen = screens.find(s => s.screenType === "RATE_NEGOTIATION");
+  const config = negScreen?.config || experience.features?.negotiationConfig || {};
+  const maxAutoDiscountPct = resolved.maxAutoDiscountPct !== undefined && resolved.maxAutoDiscountPct !== null
+    ? Number(resolved.maxAutoDiscountPct)
+    : Math.max(0, 100 - (Number(config.autoApprovePercent) || 90));
+  const minFloorPrice = resolved.explicitMinFloor !== null && resolved.explicitMinFloor !== undefined
+    ? Number(resolved.explicitMinFloor)
+    : Math.round(baseUnitPrice * (1 - maxAutoDiscountPct / 100));
+
+  const discountPct = baseUnitPrice > 0 ? ((baseUnitPrice - offer) / baseUnitPrice) * 100 : 0;
+  const taxRate = resolved.propertyId
+    ? resolveNegotiationTaxRate(tenantId, resolved.propertyId, offer, resolved.taxRate)
+    : resolved.taxRate;
+
   const subtotal = offer * qty;
-  const taxAmount = Math.round((subtotal * taxRate) / 100);
-  const grandTotal = subtotal + taxAmount;
+  const taxAmount = Math.round(((subtotal * taxRate) / 100) * 100) / 100;
+  const grandTotal = Math.round((subtotal + taxAmount) * 100) / 100;
+  const referenceCode = generateNegRefCode();
+  const holdValidUntil = formatUtcTimestampPlusMinutes(30); // 30-minute hold window
 
-  // OUTCOME 1: Auto-Approve (offer >= autoApprovePrice)
-  if (offer >= autoApprovePrice) {
-    const validUntil = new Date(Date.now() + quoteValidityHours * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ");
-
+  // OUTCOME 1: Within Guardrail (>= minFloorPrice & <= maxAutoDiscountPct) -> AUTO_APPROVED + 30-min Hold
+  if (offer >= minFloorPrice && discountPct <= maxAutoDiscountPct + 0.0001) {
     const res = db.prepare(`
       INSERT INTO inapp_rate_negotiations (
-        tenant_id, experience_id, session_id, catalog_item_id, item_title,
-        quantity, base_unit_price, customer_offer_price, approved_final_price,
+        tenant_id, experience_id, session_id, reference_code, source_channel, phone,
+        catalog_item_id, room_type_id, item_title,
+        quantity, base_unit_price, min_floor_price_snapshot, max_auto_discount_pct_snapshot,
+        customer_offer_price, approved_final_price,
         notes, status, valid_until, active_status, delete_status,
         created_by, updated_by, created_at, updated_at
       ) VALUES (
-        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, 'INAPP_STUDIO', ?,
+        ?, ?, ?,
         ?, ?, ?, ?,
+        ?, ?,
         ?, 'AUTO_APPROVED', ?, 1, 0,
         'SYSTEM_AUTO_APPROVE', 'SYSTEM_AUTO_APPROVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
       )
     `).run(
-      experience.tenant_id || 1,
+      tenantId,
       experience.id,
       session.id,
-      catalogItemId || null,
+      referenceCode,
+      session.visitor_phone || null,
+      resolved.catalogItemId || null,
+      resolved.roomTypeId || null,
       itemTitle,
       qty,
       baseUnitPrice,
+      minFloorPrice,
+      maxAutoDiscountPct,
       offer,
       offer,
-      notes || "Auto-approved by system threshold",
-      validUntil
+      notes || "Auto-approved by offering guardrail (30-min hold)",
+      holdValidUntil
     );
 
     const negotiationId = res.lastInsertRowid;
 
-    // Update session stateData with negotiation info
     updateSessionNegotiationState(session.id, {
       negotiationId,
+      referenceCode,
       negotiationStatus: "AUTO_APPROVED",
       negotiatedItemTitle: itemTitle,
       approvedFinalPrice: offer,
       quantity: qty,
       subtotal,
+      taxRate,
       taxAmount,
-      grandTotal
+      grandTotal,
+      holdValidUntil
     });
 
-    // Notify Staff
     inappSseManager.notifyStaff("inapp:negotiation", {
       negotiationId,
+      referenceCode,
       experienceId: experience.id,
       experienceName: experience.name,
       visitorName: session.visitor_name,
@@ -164,15 +249,18 @@ function submitOffer(slug, {
       itemTitle,
       status: "AUTO_APPROVED",
       finalPrice: offer,
-      grandTotal
+      grandTotal,
+      validUntil: holdValidUntil
     });
 
     return {
       success: true,
       status: "AUTO_APPROVED",
       negotiationId,
+      referenceCode,
       itemTitle,
       baseUnitPrice,
+      minFloorPrice,
       customerOfferPrice: offer,
       approvedFinalPrice: offer,
       quantity: qty,
@@ -181,71 +269,87 @@ function submitOffer(slug, {
       taxAmount,
       gstAmount: taxAmount,
       grandTotal,
-      validUntil,
-      message: "Congratulations! Your offer has been auto-approved."
+      validUntil: holdValidUntil,
+      holdMinutes: 30,
+      message: "Instant approval! Your special rate is locked for 30 minutes."
     };
   }
 
-  // OUTCOME 2: Pending Agent Review (floorPrice <= offer < autoApprovePrice)
+  // OUTCOME 2: Below Guardrail (< minFloorPrice or > maxAutoDiscountPct) -> PENDING_HOST_REVIEW
+  const reviewExpiry = formatUtcTimestampPlusMinutes(24 * 60);
   const res = db.prepare(`
     INSERT INTO inapp_rate_negotiations (
-      tenant_id, experience_id, session_id, catalog_item_id, item_title,
-      quantity, base_unit_price, customer_offer_price, approved_final_price,
-      notes, status, active_status, delete_status,
+      tenant_id, experience_id, session_id, reference_code, source_channel, phone,
+      catalog_item_id, room_type_id, item_title,
+      quantity, base_unit_price, min_floor_price_snapshot, max_auto_discount_pct_snapshot,
+      customer_offer_price, approved_final_price,
+      notes, status, valid_until, active_status, delete_status,
       created_by, updated_by, created_at, updated_at
     ) VALUES (
-      ?, ?, ?, ?, ?,
-      ?, ?, ?, NULL,
-      ?, 'PENDING_AGENT', 1, 0,
+      ?, ?, ?, ?, 'INAPP_STUDIO', ?,
+      ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, NULL,
+      ?, 'PENDING_HOST_REVIEW', ?, 1, 0,
       'VISITOR', 'VISITOR', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     )
   `).run(
-    experience.tenant_id || 1,
+    tenantId,
     experience.id,
     session.id,
-    catalogItemId || null,
+    referenceCode,
+    session.visitor_phone || null,
+    resolved.catalogItemId || null,
+    resolved.roomTypeId || null,
     itemTitle,
     qty,
     baseUnitPrice,
+    minFloorPrice,
+    maxAutoDiscountPct,
     offer,
-    notes || null
+    notes || null,
+    reviewExpiry
   );
 
   const negotiationId = res.lastInsertRowid;
 
-  // Update session stateData
   updateSessionNegotiationState(session.id, {
     negotiationId,
-    negotiationStatus: "PENDING_AGENT",
+    referenceCode,
+    negotiationStatus: "PENDING_HOST_REVIEW",
     negotiatedItemTitle: itemTitle,
     customerOfferPrice: offer,
     quantity: qty,
     subtotal,
+    taxRate,
     taxAmount,
     grandTotal
   });
 
-  // Broadcast alert to Staff Inbox
   inappSseManager.notifyStaff("inapp:negotiation", {
     negotiationId,
+    referenceCode,
     experienceId: experience.id,
     experienceName: experience.name,
     visitorName: session.visitor_name,
     visitorPhone: session.visitor_phone,
     itemTitle,
     baseUnitPrice,
+    minFloorPrice,
     customerOfferPrice: offer,
-    discountPercent: Math.round(((baseUnitPrice - offer) / baseUnitPrice) * 100),
-    status: "PENDING_AGENT",
+    discountPercent: Math.round(discountPct),
+    status: "PENDING_HOST_REVIEW",
     grandTotal
   });
 
   return {
     success: true,
-    status: "PENDING_AGENT",
+    status: "PENDING_HOST_REVIEW",
     negotiationId,
+    referenceCode,
     itemTitle,
     baseUnitPrice,
+    minFloorPrice,
     customerOfferPrice: offer,
     quantity: qty,
     subtotal,
@@ -253,7 +357,115 @@ function submitOffer(slug, {
     taxAmount,
     gstAmount: taxAmount,
     grandTotal,
-    message: "Your offer has been submitted and is currently being reviewed by our manager."
+    message: "Your offer has been sent for host review in our Team Inbox. You will be notified as soon as the host responds."
+  };
+}
+
+/**
+ * WhatsApp Customer Command: OFFER <amount> (or OFFER <code> <amount>)
+ */
+function submitWhatsAppOffer(tenantId = 1, senderPhone = "", { offeredPrice, itemCode = null, customerName = "Guest" } = {}) {
+  const numTenantId = Number(tenantId) || 1;
+  const offer = Number(offeredPrice);
+  if (!offer || Number.isNaN(offer) || offer <= 0) {
+    return { success: false, message: "Please provide a valid positive amount, e.g. OFFER 2700." };
+  }
+
+  const cleanPhone = String(senderPhone || "").replace(/\D/g, "");
+  const unifiedCatalogService = require("../universal/unifiedCatalogService");
+  const { offerings } = unifiedCatalogService.getUnifiedOfferings(numTenantId, { readOnlySync: true });
+  let target = null;
+  if (itemCode) {
+    const cleanCode = String(itemCode).trim().toLowerCase();
+    target = offerings.find(o =>
+      String(o.code || "").toLowerCase() === cleanCode ||
+      String(o.sku || "").toLowerCase() === cleanCode ||
+      String(o.name || "").toLowerCase().includes(cleanCode)
+    );
+  }
+  if (!target) {
+    target = offerings.find(o => o.allowRateDiscussion) || offerings[0] || null;
+  }
+  if (!target) {
+    return { success: false, message: "No active offerings found to place an offer on." };
+  }
+  if (!target.allowRateDiscussion) {
+    return { success: false, message: `Rate discussion is currently disabled for ${target.name}.` };
+  }
+
+  const baseUnitPrice = Number(target.basePrice || target.price || offer);
+  const maxAutoDiscountPct = Number(target.maxAutoDiscountPct ?? 15);
+  const minFloorPrice = target.minFloorPrice !== undefined && target.minFloorPrice !== null
+    ? Number(target.minFloorPrice)
+    : Math.round(baseUnitPrice * (1 - maxAutoDiscountPct / 100));
+  const discountPct = baseUnitPrice > 0 ? ((baseUnitPrice - offer) / baseUnitPrice) * 100 : 0;
+
+  let experienceId = 0;
+  try {
+    const exp = db.prepare(`
+      SELECT id FROM inapp_experiences WHERE tenant_id = ? AND delete_status = 0 ORDER BY id ASC LIMIT 1
+    `).get(numTenantId);
+    experienceId = Number(exp?.id || 0);
+  } catch (_) {}
+
+  const referenceCode = generateNegRefCode();
+  const isAutoApproved = offer >= minFloorPrice && discountPct <= maxAutoDiscountPct + 0.0001;
+  const status = isAutoApproved ? "AUTO_APPROVED" : "PENDING_HOST_REVIEW";
+  const validUntil = formatUtcTimestampPlusMinutes(isAutoApproved ? 30 : 24 * 60);
+
+  const res = db.prepare(`
+    INSERT INTO inapp_rate_negotiations (
+      tenant_id, experience_id, session_id, reference_code, source_channel, phone,
+      catalog_item_id, room_type_id, item_title,
+      quantity, base_unit_price, min_floor_price_snapshot, max_auto_discount_pct_snapshot,
+      customer_offer_price, approved_final_price,
+      notes, status, valid_until, active_status, delete_status,
+      created_by, updated_by, created_at, updated_at
+    ) VALUES (
+      ?, ?, NULL, ?, 'WHATSAPP', ?,
+      ?, ?, ?,
+      1, ?, ?, ?,
+      ?, ?,
+      ?, ?, ?, 1, 0,
+      'WHATSAPP_CUSTOMER', 'WHATSAPP_CUSTOMER', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    )
+  `).run(
+    numTenantId,
+    experienceId,
+    referenceCode,
+    cleanPhone,
+    target.catalog_item_id || (!target.room_type_id ? target.id : null),
+    target.room_type_id || null,
+    target.name || target.title,
+    baseUnitPrice,
+    minFloorPrice,
+    maxAutoDiscountPct,
+    offer,
+    isAutoApproved ? offer : null,
+    `WhatsApp offer by ${customerName} (${cleanPhone})`,
+    status,
+    validUntil
+  );
+
+  const negotiation = db.prepare("SELECT * FROM inapp_rate_negotiations WHERE id = ?").get(res.lastInsertRowid);
+  inappSseManager.notifyStaff("inapp:negotiation", {
+    negotiationId: negotiation.id,
+    referenceCode,
+    visitorName: customerName,
+    visitorPhone: cleanPhone,
+    itemTitle: negotiation.item_title,
+    baseUnitPrice,
+    minFloorPrice,
+    customerOfferPrice: offer,
+    status
+  });
+
+  return {
+    success: true,
+    status,
+    negotiation,
+    minFloorPrice,
+    holdMinutes: isAutoApproved ? 30 : null
   };
 }
 
@@ -414,9 +626,9 @@ function respondToNegotiation(slug, negotiationId, {
 function listNegotiations(tenantId = 1, { status, experienceId, phone, limit = 50 } = {}) {
   let query = `
     SELECT n.*, e.name as experience_name, e.slug as experience_slug,
-           s.session_token, s.visitor_phone, s.visitor_name, s.visitor_email
+           s.session_token, COALESCE(s.visitor_phone, n.phone) as visitor_phone, s.visitor_name, s.visitor_email
     FROM inapp_rate_negotiations n
-    JOIN inapp_experiences e ON e.id = n.experience_id
+    LEFT JOIN inapp_experiences e ON e.id = n.experience_id
     LEFT JOIN inapp_sessions s ON s.id = n.session_id
     WHERE n.tenant_id = ? AND n.delete_status = 0
   `;
@@ -424,8 +636,9 @@ function listNegotiations(tenantId = 1, { status, experienceId, phone, limit = 5
 
   if (phone) {
     const cleanPhone = String(phone).replace(/\D/g, "");
-    query += " AND (s.visitor_phone LIKE ? OR s.visitor_phone = ?)";
-    params.push(`%${cleanPhone}%`, cleanPhone);
+    const last10 = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+    query += " AND (s.visitor_phone LIKE ? OR s.visitor_phone = ? OR n.phone LIKE ? OR n.phone = ?)";
+    params.push(`%${last10}%`, cleanPhone, `%${last10}%`, cleanPhone);
   }
 
   if (status && status !== "ALL") {
@@ -456,7 +669,7 @@ function agentAction(tenantId = 1, negotiationId, {
   const row = db.prepare(`
     SELECT n.*, s.session_token, e.slug as experience_slug
     FROM inapp_rate_negotiations n
-    JOIN inapp_experiences e ON e.id = n.experience_id
+    LEFT JOIN inapp_experiences e ON e.id = n.experience_id
     LEFT JOIN inapp_sessions s ON s.id = n.session_id
     WHERE n.id = ? AND n.tenant_id = ? AND n.delete_status = 0
   `).get(negotiationId, tenantId);
@@ -470,11 +683,14 @@ function agentAction(tenantId = 1, negotiationId, {
   let newStatus = "AGENT_APPROVED";
   let approvedFinalPrice = row.approved_final_price;
   let agentCounterPrice = row.agent_counter_price;
+  let validUntil = row.valid_until || null;
 
-  if (action === "APPROVE") {
+  const upperAction = String(action || "APPROVE").toUpperCase();
+  if (upperAction === "APPROVE" || upperAction === "ACCEPT") {
     newStatus = "AGENT_APPROVED";
     approvedFinalPrice = row.customer_offer_price;
-  } else if (action === "COUNTER") {
+    validUntil = formatUtcTimestampPlusMinutes(30); // 30-min hold
+  } else if (upperAction === "COUNTER") {
     newStatus = "AGENT_COUNTERED";
     agentCounterPrice = Number(counterPrice);
     if (isNaN(agentCounterPrice) || agentCounterPrice <= 0) {
@@ -482,7 +698,8 @@ function agentAction(tenantId = 1, negotiationId, {
       err.statusCode = 400;
       throw err;
     }
-  } else if (action === "REJECT") {
+    validUntil = formatUtcTimestampPlusMinutes(30);
+  } else if (upperAction === "REJECT" || upperAction === "DECLINE") {
     newStatus = "AGENT_REJECTED";
   }
 
@@ -491,6 +708,7 @@ function agentAction(tenantId = 1, negotiationId, {
     SET status = ?,
         approved_final_price = ?,
         agent_counter_price = ?,
+        valid_until = COALESCE(?, valid_until),
         notes = COALESCE(?, notes),
         assigned_user_id = COALESCE(?, assigned_user_id),
         updated_by = ?,
@@ -500,6 +718,7 @@ function agentAction(tenantId = 1, negotiationId, {
     newStatus,
     approvedFinalPrice || null,
     agentCounterPrice || null,
+    validUntil,
     agentNote || null,
     userId,
     userId,
@@ -544,6 +763,7 @@ function updateSessionNegotiationState(sessionId, stateUpdate) {
 
 module.exports = {
   submitOffer,
+  submitWhatsAppOffer,
   getNegotiation,
   respondToNegotiation,
   listNegotiations,
