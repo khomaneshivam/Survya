@@ -16,7 +16,13 @@ import {
   Database,
   Bot,
   Sparkles,
-  ExternalLink
+  ExternalLink,
+  GitBranch,
+  Webhook,
+  Mail,
+  Send,
+  Calculator,
+  Workflow
 } from 'lucide-react';
 
 export const NODE_CATEGORIES = {
@@ -576,6 +582,290 @@ export const NODE_DEFINITIONS = [
       { id: 'cancelled', label: 'User Cancelled', type: 'source' },
       { id: 'default', label: 'Default / Continue', type: 'source' }
     ]
+  },
+
+  // --- UNIVERSAL n8n DAG CORE NODE PACK ---
+  {
+    type: 'TRIGGER_WEBHOOK',
+    label: 'Webhook Trigger (Universal)',
+    category: 'TRIGGERS',
+    icon: Webhook,
+    color: '#059669',
+    bg: '#D1FAE5',
+    badge: 'Webhook',
+    desc: 'Starts flow via POST /api/v1/hooks/:tenantSlug/:hookKey with optional HMAC or Bearer auth',
+    defaultConfig: {
+      hookKey: 'incoming-webhook',
+      authMode: 'NONE',
+      webhookSecret: ''
+    },
+    configFields: [
+      { key: 'hookKey', label: 'Hook Key', type: 'text', placeholder: 'booking-created', expressionEnabled: false },
+      {
+        key: 'authMode',
+        label: 'Auth / Signature Mode',
+        type: 'select',
+        options: [
+          { label: 'None (Public)', value: 'NONE' },
+          { label: 'HMAC-SHA256 Signature', value: 'HMAC_SHA256' },
+          { label: 'Bearer / X-Webhook-Secret', value: 'BEARER_SECRET' }
+        ]
+      },
+      { key: 'webhookSecret', label: 'Secret Key / Signing Secret', type: 'text', placeholder: 'Optional secret', expressionEnabled: false }
+    ],
+    getOutputHandles: () => [{ id: 'main', label: 'Payload Received', type: 'source', color: '#059669' }]
+  },
+  {
+    type: 'TRIGGER_CRON',
+    label: 'Schedule (Cron) Trigger',
+    category: 'TRIGGERS',
+    icon: Clock,
+    color: '#0D9488',
+    bg: '#CCFBF1',
+    badge: 'Cron',
+    desc: 'Runs automatically on recurring schedule (e.g., daily 09:00 reminders)',
+    defaultConfig: {
+      cronExpression: '0 9 * * *',
+      timezone: 'Asia/Kolkata'
+    },
+    configFields: [
+      { key: 'cronExpression', label: '5-Field Cron Expression', type: 'text', placeholder: '0 9 * * *', expressionEnabled: false },
+      { key: 'timezone', label: 'Timezone (IANA)', type: 'text', placeholder: 'Asia/Kolkata', expressionEnabled: false }
+    ],
+    getOutputHandles: () => [{ id: 'main', label: 'On Schedule', type: 'source', color: '#0D9488' }]
+  },
+  {
+    type: 'IF',
+    label: 'IF (AND/OR Branch)',
+    category: 'LOGIC',
+    icon: GitBranch,
+    color: '#7C3AED',
+    bg: '#EDE9FE',
+    badge: 'IF',
+    desc: 'Evaluates AND/OR rules (eq, neq, contains, gt, lt, regex, isEmpty) into True / False ports',
+    defaultConfig: {
+      combinator: 'AND',
+      rules: [{ left: '{{ $trigger.body.amount }}', operator: 'gt', right: '1000' }]
+    },
+    configFields: [
+      {
+        key: 'combinator',
+        label: 'Combinator',
+        type: 'select',
+        options: [
+          { label: 'AND (All rules match)', value: 'AND' },
+          { label: 'OR (Any rule matches)', value: 'OR' }
+        ]
+      },
+      { key: 'rules', label: 'Condition Rules', type: 'ruleList', expressionEnabled: true },
+      { key: 'expression', label: 'Or Raw Jexl Boolean Expression', type: 'text', placeholder: '$node.Quote.totalAmount > 5000', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'true', label: 'True', type: 'source', color: '#16A34A' },
+      { id: 'false', label: 'False', type: 'source', color: '#DC2626' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'SWITCH',
+    label: 'Switch Router',
+    category: 'LOGIC',
+    icon: Sliders,
+    color: '#6D28D9',
+    bg: '#EDE9FE',
+    badge: 'Switch',
+    desc: 'Routes dynamically to named branches or Default fallback',
+    defaultConfig: {
+      valueExpression: '{{ $trigger.body.category }}',
+      branches: [
+        { id: 'branch_0', label: 'Branch 0', operator: 'eq', right: 'VIP' },
+        { id: 'branch_1', label: 'Branch 1', operator: 'eq', right: 'STANDARD' }
+      ]
+    },
+    configFields: [
+      { key: 'valueExpression', label: 'Subject Expression', type: 'text', placeholder: '{{ $trigger.body.category }}', expressionEnabled: true },
+      { key: 'branches', label: 'Named Branches', type: 'switchBranches', expressionEnabled: true }
+    ],
+    getOutputHandles: (node) => {
+      const branches = node?.config?.branches || node?.data?.branches || [
+        { id: 'branch_0', label: 'Branch 0' },
+        { id: 'branch_1', label: 'Branch 1' }
+      ];
+      return [
+        ...branches.map((b, idx) => ({
+          id: b.port || b.id || `branch_${idx}`,
+          label: b.label || `Branch ${idx}`,
+          type: 'source',
+          color: '#7C3AED'
+        })),
+        { id: 'default', label: 'Default', type: 'source', color: '#64748B' },
+        { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+      ];
+    }
+  },
+  {
+    type: 'SET_TRANSFORM',
+    label: 'Set / Transform JSON',
+    category: 'LOGIC',
+    icon: Hash,
+    color: '#4F46E5',
+    bg: '#E0E7FF',
+    badge: 'Transform',
+    desc: 'Create, rename, or compute JSON fields with safe Jexl expressions',
+    defaultConfig: {
+      assignments: [{ key: 'customerName', value: '{{ $trigger.body.name | trim }}' }],
+      keepOnlySet: false,
+      writeToVars: true
+    },
+    configFields: [
+      { key: 'assignments', label: 'Field Mappings', type: 'keyValue', expressionEnabled: true },
+      { key: 'jsonTemplate', label: 'JSON Template (Optional)', type: 'json', placeholder: '{"totalWithFee": "{{ $node.Quote.totalAmount + 100 }}"}', expressionEnabled: true },
+      { key: 'keepOnlySet', label: 'Keep Only Set Fields', type: 'boolean' },
+      { key: 'writeToVars', label: 'Sync Fields to $vars', type: 'boolean' }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Next', type: 'source', color: '#4F46E5' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'SUB_FLOW',
+    label: 'Sub-Flow Subroutine',
+    category: 'LOGIC',
+    icon: Workflow,
+    color: '#7C3AED',
+    bg: '#EDE9FE',
+    badge: 'Sub-Flow',
+    desc: 'Invokes another published flow as a reusable subroutine',
+    defaultConfig: {
+      targetFlowId: '',
+      inputVars: '{}'
+    },
+    configFields: [
+      { key: 'targetFlowId', label: 'Target Published Flow ID', type: 'number', placeholder: 'e.g. 28', expressionEnabled: false },
+      { key: 'inputVars', label: 'Input Parameters JSON', type: 'json', placeholder: '{"phone": "{{ $trigger.body.phone }}"}', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Completed', type: 'source', color: '#7C3AED' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'HTTP_REQUEST',
+    label: 'HTTP Request (SSRF Safe)',
+    category: 'ACTIONS',
+    icon: Globe,
+    color: '#0284C7',
+    bg: '#E0F2FE',
+    badge: 'HTTP',
+    desc: 'Calls external REST APIs (GET/POST/PUT/PATCH) with 5s timeout & SSRF IP block',
+    defaultConfig: {
+      method: 'POST',
+      url: 'https://api.example.com/webhook',
+      queryParams: [],
+      headers: [{ key: 'Content-Type', value: 'application/json' }],
+      bodyJson: '{}',
+      timeoutMs: 5000
+    },
+    configFields: [
+      {
+        key: 'method',
+        label: 'HTTP Method',
+        type: 'select',
+        options: [
+          { label: 'GET', value: 'GET' },
+          { label: 'POST', value: 'POST' },
+          { label: 'PUT', value: 'PUT' },
+          { label: 'PATCH', value: 'PATCH' }
+        ]
+      },
+      { key: 'url', label: 'Request URL (https://)', type: 'text', placeholder: 'https://api.example.com/orders', expressionEnabled: true },
+      { key: 'queryParams', label: 'Query Parameters', type: 'keyValue', expressionEnabled: true },
+      { key: 'headers', label: 'Headers', type: 'keyValue', expressionEnabled: true },
+      { key: 'bodyJson', label: 'JSON Request Body', type: 'json', placeholder: '{"orderId": "{{ $trigger.body.id }}"}', expressionEnabled: true },
+      { key: 'timeoutMs', label: 'Timeout (ms, max 15000)', type: 'number' }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Success (2xx)', type: 'source', color: '#0284C7' },
+      { id: 'error', label: 'On Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'UNIFIED_QUOTE',
+    label: 'Unified Price Quote',
+    category: 'ACTIONS',
+    icon: Calculator,
+    color: '#0D9488',
+    bg: '#CCFBF1',
+    badge: 'Quote',
+    desc: 'Calculates itemized tariff + GST using Unified Catalog pricing modes',
+    defaultConfig: {
+      offeringId: '',
+      checkIn: '',
+      checkOut: '',
+      quantity: '1',
+      adults: '2'
+    },
+    configFields: [
+      { key: 'offeringId', label: 'Offering / Room ID', type: 'text', placeholder: '{{ $trigger.body.offeringId }}', expressionEnabled: true },
+      { key: 'checkIn', label: 'Check-In / Date', type: 'text', placeholder: '{{ $trigger.body.checkIn }}', expressionEnabled: true },
+      { key: 'checkOut', label: 'Check-Out Date', type: 'text', placeholder: '{{ $trigger.body.checkOut }}', expressionEnabled: true },
+      { key: 'quantity', label: 'Quantity / Units / Rooms', type: 'text', placeholder: '1', expressionEnabled: true },
+      { key: 'adults', label: 'Adults / Guests', type: 'text', placeholder: '2', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Quote Ready', type: 'source', color: '#0D9488' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'SEND_EMAIL',
+    label: 'Send Email (SMTP)',
+    category: 'MESSAGING',
+    icon: Mail,
+    color: '#2563EB',
+    bg: '#DBEAFE',
+    badge: 'Email',
+    desc: 'Dispatches templated transactional email via configured SMTP',
+    defaultConfig: {
+      to: '{{ $trigger.body.email }}',
+      subject: 'Update from {{ $tenant.name }}',
+      text: 'Hello {{ $trigger.body.name }}, thank you for reaching out!'
+    },
+    configFields: [
+      { key: 'to', label: 'Recipient Email', type: 'text', placeholder: '{{ $trigger.body.email }}', expressionEnabled: true },
+      { key: 'subject', label: 'Subject Line', type: 'text', placeholder: 'Booking Confirmation', expressionEnabled: true },
+      { key: 'text', label: 'Message Body', type: 'textarea', placeholder: 'Plain text email body...', expressionEnabled: true },
+      { key: 'html', label: 'Optional HTML Body', type: 'textarea', placeholder: '<p>HTML content...</p>', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Sent', type: 'source', color: '#2563EB' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'SEND_WHATSAPP',
+    label: 'Send WhatsApp (DAG)',
+    category: 'MESSAGING',
+    icon: Send,
+    color: '#16A34A',
+    bg: '#DCFCE7',
+    badge: 'WhatsApp',
+    desc: 'Dispatches dynamic WhatsApp message using Jexl expressions from upstream nodes',
+    defaultConfig: {
+      to: '{{ $trigger.phone || $trigger.body.phone }}',
+      text: 'Hi {{ $trigger.body.name }}, your update is ready!',
+      mediaUrl: ''
+    },
+    configFields: [
+      { key: 'to', label: 'Recipient Phone (E.164)', type: 'text', placeholder: '{{ $trigger.body.phone }}', expressionEnabled: true },
+      { key: 'text', label: 'WhatsApp Message Text', type: 'textarea', maxLength: 4096, placeholder: 'Hello {{ $trigger.body.name }}...', expressionEnabled: true },
+      { key: 'mediaUrl', label: 'Media URL (Optional)', type: 'text', placeholder: 'https://...', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Dispatched', type: 'source', color: '#16A34A' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
   }
 ];
 
@@ -600,7 +890,9 @@ export const LEGACY_NODE_TYPE_MAP = {
   END: 'END',
   INAPP_BRIDGE: 'OPEN_INAPP_EXPERIENCE',
   INTERACTIVE_APP: 'OPEN_INAPP_EXPERIENCE',
-  SEND_CTA_URL: 'CTA_URL'
+  SEND_CTA_URL: 'CTA_URL',
+  CALL_SUBFLOW: 'SUB_FLOW',
+  SUBFLOW: 'SUB_FLOW'
 };
 
 /**

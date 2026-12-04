@@ -43,14 +43,14 @@ export function validateFlowGraph(nodes = [], transitions = []) {
   });
 
   // 1. Trigger / Start Step Check
-  const triggerTypes = new Set(['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT']);
+  const triggerTypes = new Set(['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT', 'TRIGGER_WEBHOOK', 'TRIGGER_CRON']);
   const triggerNodes = safeNodes.filter((n) => triggerTypes.has(n.type));
 
   if (triggerNodes.length === 0) {
     errors.push({
       nodeId: null,
       severity: 'error',
-      message: 'No trigger or start step present. Add a WhatsApp Trigger to begin.'
+      message: 'No trigger or start step present. Add a WhatsApp, Webhook, Event, or Cron Trigger to begin.'
     });
   } else if (triggerNodes.length > 1) {
     warnings.push({

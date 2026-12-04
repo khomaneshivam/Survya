@@ -15,7 +15,9 @@ import {
   Sparkles,
   X,
   Save,
-  ArrowLeft
+  ArrowLeft,
+  RotateCcw,
+  Clock
 } from 'lucide-react';
 import DataTable from '../components/ui/DataTable';
 import FlowCanvas from '../components/flow-studio/FlowCanvas';
@@ -59,6 +61,9 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [flowVersions, setFlowVersions] = useState([]);
+  const [rollingBackVersion, setRollingBackVersion] = useState(null);
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -66,7 +71,8 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   const [selectedLineFilter, setSelectedLineFilter] = useState('ALL');
   const [conflicts, setConflicts] = useState([]);
 
-  // Sessions Tab
+  // Sessions Tab & Phase 4 Visual Execution Debugger
+  const [historyMode, setHistoryMode] = useState('dag'); // 'dag' | 'whatsapp'
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [sessionSearch, setSessionSearch] = useState('');
@@ -74,6 +80,14 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   const [inspectSessionId, setInspectSessionId] = useState(null);
   const [inspectSessionData, setInspectSessionData] = useState(null);
   const [loadingTrace, setLoadingTrace] = useState(false);
+
+  const [dagExecutions, setDagExecutions] = useState([]);
+  const [loadingDagExecutions, setLoadingDagExecutions] = useState(false);
+  const [dagStatusFilter, setDagStatusFilter] = useState('ALL');
+  const [debugExecutionDetail, setDebugExecutionDetail] = useState(null);
+  const [loadingDebugDetail, setLoadingDebugDetail] = useState(false);
+  const [debugSelectedNodeId, setDebugSelectedNodeId] = useState(null);
+  const [replayingExecution, setReplayingExecution] = useState(false);
 
   // Drawers & Modals
   const [globalSettingsOpen, setGlobalSettingsOpen] = useState(false);
@@ -113,7 +127,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
     } catch (_) {}
   }, []);
 
-  // 3. Load Sessions
+  // 3. Load Sessions & DAG Executions
   const loadSessions = useCallback(async () => {
     setLoadingSessions(true);
     try {
@@ -126,6 +140,63 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
       setLoadingSessions(false);
     }
   }, []);
+
+  const loadDagExecutions = useCallback(async () => {
+    setLoadingDagExecutions(true);
+    try {
+      const res = await automationApi.listDagExecutions({
+        status: dagStatusFilter,
+        limit: 50
+      });
+      if (res && res.success) {
+        setDagExecutions(Array.isArray(res.executions) ? res.executions : []);
+      }
+    } catch (err) {
+      console.warn('Failed to load DAG executions:', err);
+    } finally {
+      setLoadingDagExecutions(false);
+    }
+  }, [dagStatusFilter]);
+
+  const handleOpenDagDebugger = useCallback(async (executionId) => {
+    setLoadingDebugDetail(true);
+    try {
+      const res = await automationApi.getDagExecutionDetail(executionId);
+      if (res && res.success) {
+        setDebugExecutionDetail(res);
+        const failedRun = (res.nodeRuns || []).find((r) => r.status === 'FAILED');
+        setDebugSelectedNodeId(failedRun?.node_id || res.nodeRuns?.[0]?.node_id || null);
+      } else {
+        setBannerNotice({ type: 'error', text: res?.error || 'Failed to load DAG execution trace.' });
+      }
+    } catch (err) {
+      setBannerNotice({ type: 'error', text: err.message || 'Unable to load DAG execution.' });
+    } finally {
+      setLoadingDebugDetail(false);
+    }
+  }, []);
+
+  const handleReplayDagExecution = useCallback(async (executionId, nodeId = null) => {
+    setReplayingExecution(true);
+    try {
+      const res = await automationApi.replayDagExecution(executionId, { nodeId });
+      const replayExecId = res?.replayResult?.executionId;
+      setBannerNotice({
+        type: res?.success ? 'success' : 'error',
+        text: res?.success
+          ? `Replayed cleanly as Execution #${replayExecId}`
+          : `Replay finished with status ${res?.replayResult?.status || 'FAILED'}: ${res?.replayResult?.error || res?.error || ''}`
+      });
+      await loadDagExecutions();
+      if (replayExecId) {
+        await handleOpenDagDebugger(replayExecId);
+      }
+    } catch (err) {
+      setBannerNotice({ type: 'error', text: err.message || 'Replay failed' });
+    } finally {
+      setReplayingExecution(false);
+    }
+  }, [loadDagExecutions, handleOpenDagDebugger]);
 
   // 4. Load Global Settings
   const loadGlobalSettings = useCallback(async () => {
@@ -146,8 +217,9 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   useEffect(() => {
     if (activeTab === 'sessions') {
       loadSessions();
+      loadDagExecutions();
     }
-  }, [activeTab, loadSessions]);
+  }, [activeTab, loadSessions, loadDagExecutions]);
 
   useEffect(() => {
     if (activeTab === 'canvas' && !selectedFlowId && flows.length > 0) {
@@ -834,7 +906,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
                 boxShadow: activeTab === 'sessions' ? '0 1px 2px rgba(0,0,0,0.06)' : 'none'
               }}
             >
-              Live Sessions
+              Execution History
             </button>
           </div>
         </div>
@@ -1143,6 +1215,35 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
               </button>
               <button
                 type="button"
+                onClick={async () => {
+                  const next = !versionsOpen;
+                  setVersionsOpen(next);
+                  if (next && selectedFlowId) {
+                    try {
+                      const res = await automationApi.listFlowVersions(selectedFlowId);
+                      setFlowVersions(Array.isArray(res?.versions) ? res.versions : []);
+                    } catch (_) {}
+                  }
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  border: '1px solid #CBD5E1',
+                  background: versionsOpen ? '#F1F5F9' : '#FFFFFF',
+                  color: '#334155',
+                  padding: '5px 10px',
+                  borderRadius: '5px',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  cursor: 'pointer'
+                }}
+              >
+                <RotateCcw size={12} />
+                <span>Versions</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleSaveDraft}
                 disabled={savingDraft}
                 style={{
@@ -1186,6 +1287,57 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
             </div>
           </div>
 
+          {/* 1-Click Version Rollback Strip */}
+          {versionsOpen && (
+            <div style={{ padding: '10px 18px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '0.75rem', color: '#334155' }}>Immutable Versions &amp; 1-Click Rollback:</strong>
+              {flowVersions.length === 0 ? (
+                <span style={{ fontSize: '0.73rem', color: '#64748B' }}>No saved versions found.</span>
+              ) : (
+                flowVersions.slice(0, 8).map((v) => (
+                  <div key={v.id || v.version_number} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#FFFFFF', border: '1px solid #CBD5E1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem' }}>
+                    <span style={{ fontWeight: 700 }}>v{v.version_number}</span>
+                    <span style={{ color: v.status === 'PUBLISHED' ? '#166534' : '#64748B', fontWeight: 600 }}>{v.status}</span>
+                    <button
+                      type="button"
+                      disabled={rollingBackVersion === v.version_number}
+                      onClick={async () => {
+                        setRollingBackVersion(v.version_number);
+                        try {
+                          const rb = await automationApi.rollbackFlowVersion(selectedFlowId, v.version_number);
+                          if (rb?.success) {
+                            setBannerNotice({ type: 'success', text: `Rolled back and published snapshot from v${v.version_number}` });
+                            await fetchFlowGraphIntoState(selectedFlowId);
+                            const vRes = await automationApi.listFlowVersions(selectedFlowId);
+                            setFlowVersions(Array.isArray(vRes?.versions) ? vRes.versions : []);
+                          } else {
+                            setBannerNotice({ type: 'error', text: rb?.error || 'Rollback failed' });
+                          }
+                        } catch (err) {
+                          setBannerNotice({ type: 'error', text: err.message || 'Rollback failed' });
+                        } finally {
+                          setRollingBackVersion(null);
+                        }
+                      }}
+                      style={{
+                        border: 'none',
+                        background: '#EEF2FF',
+                        color: '#4338CA',
+                        padding: '2px 6px',
+                        borderRadius: '4px',
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {rollingBackVersion === v.version_number ? 'Restoring...' : 'Rollback'}
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
           {/* Canvas Working Area with Palette and Inspector */}
           <div style={{ flex: 1, minHeight: '400px', display: 'flex', alignItems: 'stretch', position: 'relative', overflow: 'hidden' }}>
             <div style={{ flex: 1, minWidth: 0, minHeight: '400px', display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -1203,6 +1355,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
 
             {selectedNodeId && (
               <NodeInspectorDrawer
+                flowId={selectedFlowId}
                 node={canvasNodes.find(n => n.id === selectedNodeId)}
                 nodes={canvasNodes}
                 transitions={canvasTransitions}
@@ -1219,16 +1372,295 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
         </div>
       )}
 
-      {/* TAB 3: LIVE SESSIONS */}
+      {/* TAB 3: EXECUTION HISTORY & VISUAL DAG DEBUGGER */}
       {activeTab === 'sessions' && (
-        <div style={{ padding: '20px 24px', flex: 1, maxWidth: '1440px', width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+        <div style={{ padding: '18px 24px', flex: 1, maxWidth: '1480px', width: '100%', margin: '0 auto', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Mode Toggle Header */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ display: 'flex', background: '#F1F5F9', padding: '3px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+              <button
+                type="button"
+                onClick={() => { setHistoryMode('dag'); setDebugExecutionDetail(null); }}
+                style={{
+                  border: 'none',
+                  background: historyMode === 'dag' ? '#FFFFFF' : 'transparent',
+                  color: historyMode === 'dag' ? '#0F172A' : '#64748B',
+                  fontWeight: historyMode === 'dag' ? 700 : 500,
+                  fontSize: '0.76rem',
+                  padding: '5px 12px',
+                  borderRadius: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                DAG Executions (Visual Debugger)
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHistoryMode('whatsapp'); setDebugExecutionDetail(null); }}
+                style={{
+                  border: 'none',
+                  background: historyMode === 'whatsapp' ? '#FFFFFF' : 'transparent',
+                  color: historyMode === 'whatsapp' ? '#0F172A' : '#64748B',
+                  fontWeight: historyMode === 'whatsapp' ? 700 : 500,
+                  fontSize: '0.76rem',
+                  padding: '5px 12px',
+                  borderRadius: '6px',
+                  cursor: 'pointer'
+                }}
+              >
+                WhatsApp Conversation Sessions
+              </button>
+            </div>
+          </div>
+
+          {/* VIEW A: DAG Visual Execution Debugger Canvas */}
+          {historyMode === 'dag' && debugExecutionDetail && (() => {
+            const exec = debugExecutionDetail.execution || {};
+            const runs = debugExecutionDetail.nodeRuns || [];
+            const graph = debugExecutionDetail.versionGraph || { nodes: [], transitions: [] };
+            const debugRunMap = {};
+            runs.forEach((r) => {
+              debugRunMap[r.node_id] = {
+                status: r.status,
+                durationMs: r.duration_ms,
+                outputPort: r.output_port,
+                attempt: r.attempt,
+                errorMessage: r.error_message,
+                input: r.input,
+                output: r.output
+              };
+            });
+            const selectedRun = runs.filter((r) => r.node_id === debugSelectedNodeId).slice(-1)[0] || null;
+            const failedRun = runs.find((r) => r.status === 'FAILED');
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100dvh - 225px)', minHeight: '460px', border: '1px solid #CBD5E1', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
+                {/* Debugger Top Header */}
+                <div style={{ padding: '10px 16px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setDebugExecutionDetail(null)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '4px 10px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '0.74rem', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      <ArrowLeft size={13} /> Back
+                    </button>
+                    <strong style={{ fontSize: '0.88rem', color: '#0F172A' }}>
+                      Execution #{exec.id} · {exec.flow_name || `Flow #${exec.flow_id}`}
+                    </strong>
+                    <span style={{ fontSize: '0.70rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: exec.status === 'FAILED' ? '#FEE2E2' : exec.status === 'COMPLETED' ? '#DCFCE7' : '#FEF3C7', color: exec.status === 'FAILED' ? '#991B1B' : exec.status === 'COMPLETED' ? '#166534' : '#92400E' }}>
+                      {exec.status}
+                    </span>
+                    <span style={{ fontSize: '0.72rem', color: '#64748B' }}>
+                      Version ID: {exec.flow_version_id} · Trigger: {exec.trigger_type}
+                    </span>
+                  </div>
+
+                  {(exec.status === 'FAILED' || failedRun) && (
+                    <button
+                      type="button"
+                      disabled={replayingExecution}
+                      onClick={() => handleReplayDagExecution(exec.id, failedRun?.node_id || exec.current_node_id)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        background: '#DC2626',
+                        color: '#FFFFFF',
+                        fontSize: '0.74rem',
+                        fontWeight: 700,
+                        cursor: replayingExecution ? 'wait' : 'pointer'
+                      }}
+                    >
+                      <RotateCcw size={13} />
+                      <span>{replayingExecution ? 'Replaying...' : 'Replay from Failed Node'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Debugger Read-Only Canvas + Side-by-Side JSON Inspector */}
+                <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+                    <FlowCanvas
+                      flowId={exec.flow_id}
+                      loading={loadingDebugDetail}
+                      nodes={graph.nodes || []}
+                      transitions={graph.transitions || []}
+                      readOnly={true}
+                      debugRunMap={debugRunMap}
+                      selectedNodeId={debugSelectedNodeId}
+                      onSelectNode={(nId) => setDebugSelectedNodeId(nId)}
+                    />
+                  </div>
+
+                  <div style={{ width: '430px', borderLeft: '1px solid #E2E8F0', background: '#FFFFFF', display: 'flex', flexDirection: 'column', overflowY: 'auto', padding: '14px 16px', gap: '12px' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0F172A' }}>
+                      Node Execution Inspector
+                    </div>
+
+                    {!selectedRun ? (
+                      <div style={{ fontSize: '0.76rem', color: '#64748B', padding: '14px', background: '#F8FAFC', borderRadius: '8px', border: '1px dashed #CBD5E1' }}>
+                        Click any node on the canvas to inspect Input JSON, Output JSON, execution latency, and error details.
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ fontSize: '0.78rem', color: '#0F172A' }}>{selectedRun.node_type} ({selectedRun.node_id})</strong>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: selectedRun.status === 'FAILED' ? '#FEE2E2' : selectedRun.status === 'SUCCESS' ? '#DCFCE7' : '#FEF3C7', color: selectedRun.status === 'FAILED' ? '#991B1B' : selectedRun.status === 'SUCCESS' ? '#166534' : '#92400E' }}>
+                              {selectedRun.status}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '0.71rem', color: '#475569', display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                            <span>Port: <strong>{selectedRun.output_port || 'none'}</strong></span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                              <Clock size={11} /> <strong>{selectedRun.duration_ms}ms</strong>
+                            </span>
+                            <span>Attempt: <strong>{selectedRun.attempt}</strong></span>
+                          </div>
+                        </div>
+
+                        {selectedRun.error_message && (
+                          <div style={{ padding: '10px', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '6px', color: '#991B1B', fontSize: '0.74rem' }}>
+                            <strong>Error:</strong> {selectedRun.error_message}
+                          </div>
+                        )}
+
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Input JSON</div>
+                          <pre style={{ margin: 0, background: '#0F172A', color: '#E2E8F0', padding: '10px', borderRadius: '6px', fontSize: '0.71rem', overflowX: 'auto', maxHeight: '190px' }}>
+                            {JSON.stringify(selectedRun.input ?? {}, null, 2)}
+                          </pre>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>Output JSON</div>
+                          <pre style={{ margin: 0, background: '#0F172A', color: '#34D399', padding: '10px', borderRadius: '6px', fontSize: '0.71rem', overflowX: 'auto', maxHeight: '220px' }}>
+                            {JSON.stringify(selectedRun.output ?? {}, null, 2)}
+                          </pre>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={replayingExecution}
+                          onClick={() => handleReplayDagExecution(exec.id, selectedRun.node_id)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            padding: '7px 12px',
+                            borderRadius: '6px',
+                            border: '1px solid #CBD5E1',
+                            background: '#FFFFFF',
+                            color: '#0F172A',
+                            fontSize: '0.74rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <RotateCcw size={12} /> Replay From This Node
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* VIEW B: DAG Executions Table */}
+          {historyMode === 'dag' && !debugExecutionDetail && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+                <select
+                  value={dagStatusFilter}
+                  onChange={(e) => setDagStatusFilter(e.target.value)}
+                  style={{ padding: '6px 10px', fontSize: '0.78rem', border: '1px solid #CBD5E1', borderRadius: '6px', background: '#FFFFFF' }}
+                >
+                  <option value="ALL">All Execution States</option>
+                  <option value="COMPLETED">COMPLETED</option>
+                  <option value="WAITING">WAITING</option>
+                  <option value="FAILED">FAILED</option>
+                  <option value="RUNNING">RUNNING</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={loadDagExecutions}
+                  style={{ display: 'flex', alignItems: 'center', gap: '5px', border: '1px solid #CBD5E1', background: '#FFFFFF', padding: '6px 10px', borderRadius: '6px', fontSize: '0.74rem', color: '#475569', cursor: 'pointer' }}
+                >
+                  <RefreshCw size={12} className={loadingDagExecutions ? 'spin' : ''} />
+                  <span>Refresh Executions</span>
+                </button>
+              </div>
+
+              <DataTable
+                columns={[
+                  { key: 'id', header: 'ID', render: (v) => <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>#{v}</span> },
+                  { key: 'flow_name', header: 'Workflow', render: (v, r) => <span>{v || `Flow #${r?.flow_id}`}</span> },
+                  {
+                    key: 'trigger_type',
+                    header: 'Trigger',
+                    render: (v, r) => (
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: '0.74rem' }}>{v}</div>
+                        {r?.external_key && <div style={{ fontSize: '0.68rem', color: '#64748B', fontFamily: 'monospace' }}>{r.external_key}</div>}
+                      </div>
+                    )
+                  },
+                  {
+                    key: 'status',
+                    header: 'Status',
+                    render: (v) => {
+                      const s = String(v || 'RUNNING');
+                      const map = {
+                        COMPLETED: { bg: '#DCFCE7', color: '#166534' },
+                        FAILED: { bg: '#FEE2E2', color: '#991B1B' },
+                        WAITING: { bg: '#FEF3C7', color: '#92400E' },
+                        RUNNING: { bg: '#DBEAFE', color: '#1E40AF' }
+                      }[s] || { bg: '#F1F5F9', color: '#475569' };
+                      return <span style={{ fontSize: '0.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: map.bg, color: map.color }}>{s}</span>;
+                    }
+                  },
+                  { key: 'total_duration_ms', header: 'Duration', render: (v) => <span style={{ fontFamily: 'monospace', fontSize: '0.74rem' }}>{v ?? 0}ms</span> },
+                  { key: 'node_count', header: 'Nodes Run', render: (v) => <span>{v ?? 0}</span> },
+                  { key: 'started_at', header: 'Started (IST)', render: (v) => <span style={{ fontSize: '0.72rem', color: '#64748B' }}>{formatIstTimestamp(v)}</span> },
+                  {
+                    key: 'actions',
+                    header: 'Debugger',
+                    render: (_v, row) => (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDagDebugger(row.id)}
+                        style={{ padding: '4px 10px', fontSize: '0.72rem', fontWeight: 600, background: '#0F172A', color: '#FFFFFF', border: 'none', borderRadius: '5px', cursor: 'pointer' }}
+                      >
+                        Inspect Run
+                      </button>
+                    )
+                  }
+                ]}
+                data={dagExecutions}
+                density="compact"
+                loading={loadingDagExecutions}
+                emptyTitle="No DAG workflow executions yet"
+                emptyDescription="Trigger a webhook, cron, event, or replay execution to debug it visually here."
+                pageSize={15}
+              />
+            </>
+          )}
+
+          {/* VIEW C: Existing WhatsApp Conversation Sessions */}
+          {historyMode === 'whatsapp' && (
+            <>
           {/* Sessions Toolbar */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '12px',
-            marginBottom: '16px',
             flexWrap: 'wrap'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1 }}>
@@ -1301,6 +1733,8 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
             emptyDescription="Inbound WhatsApp conversations will appear here in real-time."
             pageSize={15}
           />
+            </>
+          )}
         </div>
       )}
 

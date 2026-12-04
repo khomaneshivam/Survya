@@ -1550,7 +1550,7 @@ async function processTurn({
   isWaitingForThisNode = isResuming;
   let hasFastForwardedInitialMenu = false;
   let hops = 0;
-  const maxHops = 25;
+  const maxHops = Math.max(1, Number(context.maxHops || process.env.WORKFLOW_MAX_HOPS || 50));
   let accumulatedReplies = [];
   let interactivePayload = null;
   let pendingDelay = null;

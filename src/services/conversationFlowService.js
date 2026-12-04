@@ -40,11 +40,11 @@ function validateFlowGraph(nodes, transitions, variables = {}) {
     else nodeMap.set(n.id, n);
   });
 
-  // 1. Trigger node check (START, TRIGGER_WHATSAPP, or TRIGGER_EVENT)
-  const triggerTypes = new Set(["START", "TRIGGER_WHATSAPP", "TRIGGER_EVENT"]);
+  // 1. Trigger node check (WhatsApp, Webhook, Event, Cron, Start)
+  const triggerTypes = new Set(["START", "TRIGGER_WHATSAPP", "TRIGGER_EVENT", "TRIGGER_WEBHOOK", "TRIGGER_CRON"]);
   const triggerNodes = nodes.filter(n => triggerTypes.has(n.type));
   if (triggerNodes.length === 0) {
-    errors.push("Flow must have at least one trigger node (START, TRIGGER_WHATSAPP, or TRIGGER_EVENT).");
+    errors.push("Flow must have at least one trigger node (TRIGGER_WHATSAPP, TRIGGER_WEBHOOK, TRIGGER_EVENT, or TRIGGER_CRON).");
   } else if (triggerNodes.length > 1) {
     warnings.push(`Flow contains ${triggerNodes.length} trigger nodes. Execution will begin at the matching trigger.`);
   }
@@ -778,6 +778,35 @@ function publishFlow(flowId, user = { id: "admin", name: "Administrator" }, tena
     WHERE id = ?
   `).run(user.name || user.id || "admin", JSON.stringify(report), draftVersion.id);
 
+  // Sync immutable graph snapshot into flow_versions for version-pinned DAG executions
+  try {
+    const graphJson = JSON.stringify({
+      versionId: draftVersion.id,
+      versionNumber: draftVersion.version_number,
+      nodes: draftVersion.nodes || [],
+      transitions: draftVersion.transitions || [],
+      variables: draftVersion.variables || {}
+    });
+    const existingFv = db.prepare(`
+      SELECT id FROM flow_versions WHERE flow_id = ? AND version_number = ?
+    `).get(flowId, draftVersion.version_number);
+
+    if (!existingFv) {
+      db.prepare(`
+        INSERT INTO flow_versions (flow_id, version_number, graph_json, changelog, published_by, published_at)
+        VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      `).run(
+        flowId,
+        draftVersion.version_number,
+        graphJson,
+        draftVersion.changelog || `Published v${draftVersion.version_number}`,
+        user.name || user.id || "admin"
+      );
+    }
+  } catch (fvErr) {
+    console.warn(`[ConversationFlowService] flow_versions sync notice for flow ${flowId}:`, fvErr.message);
+  }
+
   // If this flow is default, enforce single active default per WhatsApp line (or Global/Default)
   if (flow.is_default) {
     if (flow.phone_number_id) {
@@ -1031,26 +1060,47 @@ function deleteFlow(flowId, user = { id: "admin", name: "Administrator" }, tenan
 /**
  * Rollback to a specific historical version
  */
-function rollbackFlow(flowId, targetVersionNumber, user = { id: "admin", name: "Administrator" }, tenantId = 1) {
-  const targetVer = db.prepare(`
+function rollbackFlow(flowId, targetVersionNumber, user = { id: "admin", name: "Administrator" }, tenantId = 1, options = {}) {
+  const immediatePublish = options?.immediatePublish !== false;
+  let targetVer = db.prepare(`
     SELECT * FROM conversation_flow_versions
     WHERE flow_id = ? AND version_number = ?
   `).get(flowId, targetVersionNumber);
 
+  let parsedGraph = null;
   if (!targetVer) {
+    try {
+      const fvRow = db.prepare(`
+        SELECT * FROM flow_versions WHERE flow_id = ? AND version_number = ?
+      `).get(flowId, targetVersionNumber);
+      if (fvRow && fvRow.graph_json) {
+        parsedGraph = JSON.parse(fvRow.graph_json);
+      }
+    } catch (_) {}
+  }
+
+  if (!targetVer && !parsedGraph) {
     throw new Error(`Version ${targetVersionNumber} not found for flow #${flowId}.`);
   }
 
-  const nodes = JSON.parse(targetVer.nodes_json || "[]");
-  const transitions = JSON.parse(targetVer.transitions_json || "[]");
-  const variables = targetVer.variables_json ? JSON.parse(targetVer.variables_json) : {};
+  const nodes = parsedGraph ? (parsedGraph.nodes || []) : JSON.parse(targetVer.nodes_json || "[]");
+  const transitions = parsedGraph ? (parsedGraph.transitions || []) : JSON.parse(targetVer.transitions_json || "[]");
+  const variables = parsedGraph
+    ? (parsedGraph.variables || {})
+    : (targetVer.variables_json ? JSON.parse(targetVer.variables_json) : {});
 
-  return saveFlowDraft(flowId, {
+  const draftRes = saveFlowDraft(flowId, {
     nodes,
     transitions,
     variables,
     changelog: `Rolled back from version ${targetVersionNumber}`
   }, user, tenantId);
+
+  if (!immediatePublish) {
+    return draftRes;
+  }
+
+  return publishFlow(flowId, user, tenantId);
 }
 
 /**

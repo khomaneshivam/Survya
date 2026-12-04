@@ -307,6 +307,8 @@ app.post(["/flows/exchange", "/webhooks/meta/flows", "/api/flows/exchange"], flo
 
 // Public Workflow Webhook Trigger Endpoints
 const workflowTriggerService = require("./src/services/workflow/workflowTriggerService");
+const dagEngine = require("./src/workflows/dagEngine");
+
 app.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey", "/api/v1/workflows/hooks/:triggerKey"], async (req, res) => {
   try {
     const result = await workflowTriggerService.executeWebhookTrigger(
@@ -318,6 +320,38 @@ app.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey", "/a
   } catch (err) {
     console.error("[Webhook Trigger Hook] Execution error:", err);
     return res.status(500).json({ success: false, message: err.message || "Failed to execute webhook trigger" });
+  }
+});
+
+// Phase 3 Tenant-Scoped Universal Webhook Endpoint (HMAC / Bearer optional, arbitrary JSON payload)
+app.post(["/api/v1/hooks/:tenantSlug/:hookKey", "/api/hooks/:tenantSlug/:hookKey"], async (req, res) => {
+  try {
+    const result = await workflowTriggerService.executeTenantWebhookHook({
+      tenantSlug: req.params.tenantSlug,
+      hookKey: req.params.hookKey,
+      body: req.body,
+      query: req.query,
+      headers: req.headers,
+      rawBody: req.rawBody
+    });
+    return res.status(result.statusCode || 200).json(result);
+  } catch (err) {
+    console.error("[Tenant Webhook Hook] Execution error:", err);
+    return res.status(500).json({ success: false, message: err.message || "Failed to execute tenant webhook" });
+  }
+});
+
+// Phase 2 Durable WAIT_FOR_WEBHOOK Checkpoint Resume Endpoint
+app.post(["/api/v1/hooks/resume/:waitToken", "/api/hooks/resume/:waitToken"], async (req, res) => {
+  try {
+    const result = await dagEngine.resumeByWaitToken(req.params.waitToken, {
+      body: req.body,
+      query: req.query
+    });
+    return res.status(result.statusCode || 200).json(result);
+  } catch (err) {
+    console.error("[Webhook Wait Resume] Error:", err);
+    return res.status(500).json({ success: false, message: err.message || "Failed to resume execution" });
   }
 });
 

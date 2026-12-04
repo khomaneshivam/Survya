@@ -351,7 +351,20 @@ function createRecord(payload = {}) {
     userId
   );
 
-  return getRecordById(res.lastInsertRowid, tenantId);
+  const created = getRecordById(res.lastInsertRowid, tenantId);
+  try {
+    const { emitWorkflowEvent } = require('../workflows/eventBus');
+    emitWorkflowEvent(tenantId, 'lead.created', {
+      recordId: created?.id || res.lastInsertRowid,
+      pipelineId,
+      contactPhone: created?.contact_phone || contactPhone,
+      contactName: created?.contact_name || contactName,
+      contactEmail: created?.contact_email || contactEmail,
+      stageKey,
+      dealValue
+    });
+  } catch (_) {}
+  return created;
 }
 
 /**

@@ -92,12 +92,57 @@ const EXECUTORS = {
  */
 function getNodeExecutor(nodeType) {
   const type = String(nodeType || '').trim().toUpperCase();
-  if (!Object.prototype.hasOwnProperty.call(EXECUTORS, type)) {
-    const error = new Error(`Unsupported workflow node type: ${type || '(empty)'}`);
-    error.code = 'UNSUPPORTED_WORKFLOW_NODE';
-    throw error;
+  if (Object.prototype.hasOwnProperty.call(EXECUTORS, type)) {
+    return EXECUTORS[type];
   }
-  return EXECUTORS[type];
+  // Fallback to canonical Phase 1 declarative nodeRegistry (lazy require avoids circular load)
+  try {
+    const { getNodeDefinition } = require('../../../workflows/nodeRegistry');
+    const def = getNodeDefinition(type);
+    if (def) {
+      return {
+        async execute(node, context = {}) {
+          const { buildExecutionEnvelope, sanitizeNodeKey } = require('../../../workflows/expressionEngine');
+          const config = { ...(node.data || {}), ...(node.config || {}) };
+          const envelope = context.envelope || buildExecutionEnvelope({
+            trigger: context.trigger || {
+              text: context.userInput || '',
+              payload: context.userPayload || null,
+              phone: context.session?.sender_phone || ''
+            },
+            nodeOutputs: context.nodeOutputs || {},
+            vars: context.session || context.variableContext || {},
+            tenant: context.tenant || { id: context.tenantId || 1 },
+            legacyContext: context.variableContext || context.session || {}
+          });
+          const res = await def.execute({
+            ...context,
+            nodeId: node.id,
+            nodeKey: config.nodeKey || sanitizeNodeKey(node.title, node.id),
+            envelope
+          }, context.inputData || {}, config);
+
+          return {
+            action: res.wait?.waitType === 'DELAY'
+              ? 'DELAY_SCHEDULED'
+              : res.wait?.waitType === 'WAIT_FOR_REPLY'
+                ? 'WAIT_FOR_INPUT'
+                : 'CONTINUE',
+            nextHandle: res.outputPort === 'main' ? 'default' : res.outputPort,
+            updatedData: res.varsPatch || (typeof res.data === 'object' ? res.data : {}),
+            replyMessages: res.data?.replyMessages || res.replyMessages || [],
+            replyInteractive: res.data?.replyInteractive || null,
+            traceNote: `Executed [${def.type}] -> port:${res.outputPort}`,
+            dagResult: res
+          };
+        }
+      };
+    }
+  } catch (_) {}
+
+  const error = new Error(`Unsupported workflow node type: ${type || '(empty)'}`);
+  error.code = 'UNSUPPORTED_WORKFLOW_NODE';
+  throw error;
 }
 
 function registerNodeExecutor(nodeType, executor) {

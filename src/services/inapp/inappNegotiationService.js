@@ -390,6 +390,22 @@ function submitOffer(slug, {
     grandTotal
   });
 
+  try {
+    const { emitWorkflowEvent } = require("../../workflows/eventBus");
+    emitWorkflowEvent(tenantId, "negotiation.pending", {
+      negotiationId,
+      referenceCode,
+      experienceId: experience.id,
+      experienceName: experience.name,
+      visitorName: session.visitor_name,
+      customerPhone: session.visitor_phone,
+      itemTitle,
+      baseUnitPrice,
+      customerOfferPrice: offer,
+      grandTotal
+    });
+  } catch (_) {}
+
   return {
     success: true,
     status: "PENDING_HOST_REVIEW",

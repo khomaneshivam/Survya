@@ -426,6 +426,22 @@ async function createTransactionFromQuote({
 
   const fullTxn = getTransactionById(numericTenantId, txnId);
 
+  if (fulfillmentStatus === "CONFIRMED") {
+    try {
+      const { emitWorkflowEvent } = require("../../workflows/eventBus");
+      emitWorkflowEvent(numericTenantId, "booking.confirmed", {
+        transactionId: txnId,
+        referenceCode,
+        customerPhone,
+        customerName,
+        customerEmail,
+        grandTotal: quote.grandTotal,
+        fulfillmentStatus,
+        paymentStatus
+      });
+    } catch (_) {}
+  }
+
   return {
     success: true,
     transactionId: txnId,
@@ -590,6 +606,21 @@ async function reconcilePaymentSuccess({
   } catch (sseErr) {}
 
   const updatedTxn = getTransactionById(numericTenantId, txn.id);
+
+  try {
+    const { emitWorkflowEvent } = require("../../workflows/eventBus");
+    emitWorkflowEvent(numericTenantId, "booking.confirmed", {
+      transactionId: txn.id,
+      referenceCode: cleanRef,
+      customerPhone: updatedTxn?.customer_phone || txn.customer_phone,
+      customerName: updatedTxn?.customer_name || txn.customer_name,
+      grandTotal: updatedTxn?.grand_total || txn.grand_total,
+      amountPaid: newAmountPaid,
+      paymentStatus: newPaymentStatus,
+      fulfillmentStatus: newFulfillmentStatus
+    });
+  } catch (_) {}
+
   const receiptUrl = `/api/v1/public/receipt/${cleanRef}`;
 
   return {

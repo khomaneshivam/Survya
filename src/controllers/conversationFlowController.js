@@ -250,11 +250,11 @@ async function rollbackFlow(req, res) {
     const tenantId = req.user?.tenant_id || 1;
     const user = req.user || { id: "admin", name: "Administrator" };
     const flowId = req.params.id;
-    const { targetVersionNumber } = req.body;
+    const { targetVersionNumber, immediatePublish = true } = req.body || {};
     if (!targetVersionNumber) {
       return res.status(400).json({ success: false, error: "targetVersionNumber is required." });
     }
-    const data = flowService.rollbackFlow(flowId, Number(targetVersionNumber), user, tenantId);
+    const data = flowService.rollbackFlow(flowId, Number(targetVersionNumber), user, tenantId, { immediatePublish });
     return res.json({ success: true, message: `Rolled back to version ${targetVersionNumber}`, ...data });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
@@ -547,6 +547,75 @@ async function resetSession(req, res) {
   }
 }
 
+async function getNodeRegistry(req, res) {
+  try {
+    const { listNodeDefinitions } = require("../workflows/nodeRegistry");
+    return res.json({ success: true, nodes: listNodeDefinitions() });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+}
+
+async function testWorkflowNode(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const flowId = req.params.id ? Number(req.params.id) : null;
+    const { node, inputData = {}, pinnedOutputs = {}, vars = {}, trigger = {} } = req.body || {};
+    const dagEngine = require("../workflows/dagEngine");
+    const result = await dagEngine.executeSingleNode({
+      tenantId,
+      flowId,
+      node,
+      inputData,
+      pinnedOutputs,
+      vars,
+      trigger
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+}
+
+async function listDagExecutions(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const { flowId, status, page, limit } = req.query || {};
+    const dagEngine = require("../workflows/dagEngine");
+    const data = dagEngine.listDagExecutions(tenantId, { flowId, status, page, limit });
+    return res.json({ success: true, ...data });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+}
+
+async function getDagExecutionDetail(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const executionId = Number(req.params.executionId || req.params.id);
+    const dagEngine = require("../workflows/dagEngine");
+    const data = dagEngine.getDagExecutionDetail(tenantId, executionId);
+    return res.json({ success: true, ...data });
+  } catch (err) {
+    return res.status(404).json({ success: false, error: err.message });
+  }
+}
+
+async function replayDagExecution(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const executionId = Number(req.params.executionId || req.params.id);
+    const targetNodeId = req.body?.nodeId || null;
+    const dagEngine = require("../workflows/dagEngine");
+    const result = await dagEngine.replayExecutionFromNode(tenantId, executionId, targetNodeId, {
+      isSimulation: Boolean(req.body?.isSimulation)
+    });
+    return res.json({ success: result.status !== "FAILED", replayResult: result });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+}
+
 module.exports = {
   listFlows,
   getFlowById,
@@ -583,5 +652,10 @@ module.exports = {
   updateGlobalSettings,
   listSessions,
   getSessionEvents,
-  resetSession
+  resetSession,
+  getNodeRegistry,
+  testWorkflowNode,
+  listDagExecutions,
+  getDagExecutionDetail,
+  replayDagExecution
 };

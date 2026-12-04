@@ -24,7 +24,11 @@ import {
   AlertTriangle,
   AlertCircle,
   Plus,
-  BarChart3
+  BarChart3,
+  Copy,
+  Download,
+  Upload,
+  Check
 } from 'lucide-react';
 
 import CustomFlowNode from './CustomFlowNode';
@@ -75,13 +79,17 @@ function FlowCanvasInner({
   selectedNodeId,
   activeSimulatedNodeId,
   nodeMetrics = EMPTY_OBJECT,
+  debugRunMap = EMPTY_OBJECT,
+  readOnly = false,
   onSelectNode,
   onUpdateNodes,
   onUpdateTransitions
 }) {
   const reactFlow = useReactFlow();
   const reactFlowWrapper = useRef(null);
+  const importFileInputRef = useRef(null);
   const lastFitFlowKeyRef = useRef('');
+  const [copiedGraphJson, setCopiedGraphJson] = useState(false);
 
   // React Flow state
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState([]);
@@ -256,6 +264,7 @@ function FlowCanvasInner({
     const enrichedNodes = convertedNodes.map((n) => {
       const nodeIssues = issues.filter((i) => i.nodeId === n.id);
       const existingMeasured = measuredById.get(String(n.id));
+      const debugRun = debugRunMap && debugRunMap[n.id] ? debugRunMap[n.id] : null;
       return {
         ...n,
         ...(existingMeasured ? { measured: existingMeasured } : {}),
@@ -263,6 +272,8 @@ function FlowCanvasInner({
         data: {
           ...n.data,
           activeSimulatedNodeId,
+          debugRun,
+          readOnly,
           validationIssues: nodeIssues,
           showAnalyticsOverlay,
           metrics: metrics[n.id] || null,
@@ -272,17 +283,27 @@ function FlowCanvasInner({
       };
     });
 
-    const enrichedEdges = convertedEdges.map((e) => ({
-      ...e,
-      data: {
-        ...e.data,
-        onDeleteEdge: (edgeId) => handleDeleteEdgeRef.current?.(edgeId)
-      }
-    }));
+    const enrichedEdges = convertedEdges.map((e) => {
+      const targetDebug = debugRunMap && debugRunMap[e.target];
+      const sourceDebug = debugRunMap && debugRunMap[e.source];
+      const traversed = Boolean(sourceDebug && targetDebug);
+      const edgeFailed = traversed && targetDebug?.status === 'FAILED';
+      return {
+        ...e,
+        animated: traversed && !edgeFailed,
+        style: traversed
+          ? { ...(e.style || {}), stroke: edgeFailed ? '#EF4444' : '#16A34A', strokeWidth: 2.5 }
+          : e.style,
+        data: {
+          ...e.data,
+          onDeleteEdge: readOnly ? undefined : (edgeId) => handleDeleteEdgeRef.current?.(edgeId)
+        }
+      };
+    });
 
     setRfNodes(enrichedNodes);
     setRfEdges(enrichedEdges);
-  }, [sarvyaNodes, sarvyaTransitions, selectedNodeId, activeSimulatedNodeId, showAnalyticsOverlay, metricsHash, validationReport]);
+  }, [sarvyaNodes, sarvyaTransitions, selectedNodeId, activeSimulatedNodeId, showAnalyticsOverlay, metricsHash, validationReport, debugRunMap, readOnly]);
 
   // Fit viewport smoothly once each flow hydrates with nodes
   useEffect(() => {
@@ -314,20 +335,21 @@ function FlowCanvasInner({
 
   // Keyboard shortcut listener: Undo/Redo & Delete
   useEffect(() => {
+    if (readOnly) return undefined;
     const handleKeyDown = (e) => {
       // Ignore if user is currently typing inside an input or textarea
       const target = e.target;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
       }
 
       // Undo: Ctrl/Cmd + Z
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         handleUndo();
       }
       // Redo: Ctrl/Cmd + Shift + Z or Ctrl/Cmd + Y
-      else if (((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') || ((e.ctrlKey || e.metaKey) && e.key === 'y')) {
+      else if (((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y')) {
         e.preventDefault();
         handleRedo();
       }
@@ -335,7 +357,7 @@ function FlowCanvasInner({
       else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedNodeId) {
           const selectedNode = sarvyaNodes.find((n) => n.id === selectedNodeId);
-          if (selectedNode && !['START', 'TRIGGER_WHATSAPP'].includes(selectedNode.type)) {
+          if (selectedNode && !['START', 'TRIGGER_WHATSAPP', 'TRIGGER_WEBHOOK', 'TRIGGER_EVENT', 'TRIGGER_CRON'].includes(selectedNode.type)) {
             e.preventDefault();
             handleDeleteNode(selectedNodeId);
           }
@@ -345,7 +367,7 @@ function FlowCanvasInner({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedNodeId, sarvyaNodes, handleUndo, handleRedo, handleDeleteNode]);
+  }, [readOnly, selectedNodeId, sarvyaNodes, handleUndo, handleRedo, handleDeleteNode]);
 
   // Internal node creation helper
   const createAndAddNode = useCallback((type, position) => {
@@ -658,8 +680,36 @@ function FlowCanvasInner({
         overflow: 'hidden'
       }}
     >
-      {/* Draggable Step Palette (Collapsible left sidebar) */}
-      <NodePaletteSidebar onAddNode={handleAddNodeFromPalette} />
+      {/* Draggable Step Palette (hidden in readOnly execution debugger mode) */}
+      {!readOnly && <NodePaletteSidebar onAddNode={handleAddNodeFromPalette} />}
+
+      {/* Hidden JSON File Input for Import Flow */}
+      <input
+        ref={importFileInputRef}
+        type="file"
+        accept="application/json,.json"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || '{}'));
+              const nextNodes = Array.isArray(parsed.nodes) ? parsed.nodes : [];
+              const nextTransitions = Array.isArray(parsed.transitions) ? parsed.transitions : [];
+              if (nextNodes.length > 0 && onUpdateNodes && onUpdateTransitions) {
+                recordHistory(sarvyaNodes, sarvyaTransitions);
+                onUpdateNodes(nextNodes);
+                onUpdateTransitions(nextTransitions);
+                onSelectNode?.(nextNodes[0]?.id || null);
+              }
+            } catch (_) {}
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        }}
+      />
 
       {/* Main Canvas Viewport */}
       <div
@@ -674,22 +724,25 @@ function FlowCanvasInner({
           position: 'relative',
           background: '#F8FAFC'
         }}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
+        onDragOver={readOnly ? undefined : onDragOver}
+        onDrop={readOnly ? undefined : onDrop}
       >
         <ReactFlow
           nodes={rfNodes}
           edges={rfEdges}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onConnectStart={onConnectStart}
-          onConnectEnd={onConnectEnd}
-          onReconnect={onReconnect}
-          edgesReconnectable={true}
+          onNodesChange={readOnly ? undefined : onNodesChange}
+          onEdgesChange={readOnly ? undefined : onEdgesChange}
+          onConnect={readOnly ? undefined : onConnect}
+          onConnectStart={readOnly ? undefined : onConnectStart}
+          onConnectEnd={readOnly ? undefined : onConnectEnd}
+          onReconnect={readOnly ? undefined : onReconnect}
+          edgesReconnectable={!readOnly}
+          nodesDraggable={!readOnly}
+          nodesConnectable={!readOnly}
+          elementsSelectable={true}
           onNodeClick={onNodeClick}
           onPaneClick={onPaneClick}
-          onNodeDragStop={onNodeDragStop}
+          onNodeDragStop={readOnly ? undefined : onNodeDragStop}
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           snapToGrid={snapToGrid}
@@ -843,6 +896,92 @@ function FlowCanvasInner({
                 <BarChart3 size={13} color={showAnalyticsOverlay ? '#166534' : '#64748B'} style={{ flexShrink: 0 }} />
                 <span>Analytics</span>
               </button>
+
+              {/* Copy / Export / Import JSON Controls */}
+              {!readOnly && (
+                <>
+                  <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px', flexShrink: 0 }} />
+                  <button
+                    type="button"
+                    title="Copy Flow JSON to Clipboard"
+                    onClick={() => {
+                      try {
+                        navigator.clipboard?.writeText(JSON.stringify({ nodes: sarvyaNodes, transitions: sarvyaTransitions }, null, 2));
+                        setCopiedGraphJson(true);
+                        setTimeout(() => setCopiedGraphJson(false), 1800);
+                      } catch (_) {}
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #E2E8F0',
+                      background: copiedGraphJson ? '#DCFCE7' : '#FFFFFF',
+                      color: copiedGraphJson ? '#166534' : '#475569',
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {copiedGraphJson ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copiedGraphJson ? 'Copied' : 'Copy JSON'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    title="Export Flow Graph as .json File"
+                    onClick={() => {
+                      const blob = new Blob([JSON.stringify({ flowId, nodes: sarvyaNodes, transitions: sarvyaTransitions }, null, 2)], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `sarvya-flow-${flowId || 'draft'}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #E2E8F0',
+                      background: '#FFFFFF',
+                      color: '#475569',
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Download size={12} />
+                    <span>Export</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    title="Import Flow JSON File"
+                    onClick={() => importFileInputRef.current?.click()}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      padding: '5px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #E2E8F0',
+                      background: '#FFFFFF',
+                      color: '#475569',
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Upload size={12} />
+                    <span>Import</span>
+                  </button>
+                </>
+              )}
 
               <div style={{ width: '1px', height: '18px', background: '#E5E5E8', margin: '0 2px', flexShrink: 0 }} />
 
