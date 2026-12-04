@@ -400,6 +400,13 @@ class SchedulerService {
     } catch (err) {
       console.error("[Scheduler] Error in checkWorkflowScheduledJobs:", err);
     } finally {
+      try {
+        const dagEngine = require("../workflows/dagEngine");
+        await dagEngine.processDueWaitExecutions({ limit: 20 });
+        await dagEngine.processDueCronTriggers({ limit: 15 });
+      } catch (dagErr) {
+        console.warn("[Scheduler] DAG checkpoint/cron poll warning:", dagErr.message);
+      }
       this.isCheckingWorkflowJobs = false;
     }
   }

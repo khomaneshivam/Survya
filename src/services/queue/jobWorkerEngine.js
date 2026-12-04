@@ -20,6 +20,7 @@ class JobWorkerEngine extends EventEmitter {
     this._loopTimeout = null;
     this._inFlightPromise = null;
     this._lastStaleSweepAt = 0;
+    this._lastDagSweepAt = 0;
     this.handlers = new Map();
 
     // Register built-in job handlers
@@ -198,6 +199,23 @@ class JobWorkerEngine extends EventEmitter {
       });
 
       return { handled: result?.handled || true };
+    });
+
+    // 5b. Durable DAG Execution Checkpoint Resumption & Cron Trigger Handlers
+    this.registerHandler("DAG_EXECUTION_RESUME", async (payload) => {
+      const dagEngine = require("../../workflows/dagEngine");
+      const { executionId, inputPayload = {}, eventType = "JOB_QUEUE_RESUME" } = payload || {};
+      if (!executionId) {
+        throw new Error("executionId is required for DAG_EXECUTION_RESUME");
+      }
+      return dagEngine.resumeExecution(executionId, { inputPayload, eventType });
+    });
+
+    this.registerHandler("DAG_CRON_TRIGGER", async () => {
+      const dagEngine = require("../../workflows/dagEngine");
+      const waitResults = await dagEngine.processDueWaitExecutions({ limit: 25 });
+      const cronResults = await dagEngine.processDueCronTriggers({ limit: 20 });
+      return { waitResumed: waitResults.length, cronFired: cronResults.length };
     });
 
     // 6. Broadcast Dispatch Handler
@@ -599,6 +617,17 @@ class JobWorkerEngine extends EventEmitter {
     if (!this.isRunning) return;
     this._loopTimeout = setTimeout(async () => {
       try {
+        const nowMs = Date.now();
+        if (nowMs - (this._lastDagSweepAt || 0) >= 5000) {
+          this._lastDagSweepAt = nowMs;
+          try {
+            const dagEngine = require("../../workflows/dagEngine");
+            await dagEngine.processDueWaitExecutions({ limit: 20 });
+            await dagEngine.processDueCronTriggers({ limit: 15 });
+          } catch (dagErr) {
+            console.warn(`[JobWorkerEngine] DAG wait/cron sweep warning:`, dagErr.message);
+          }
+        }
         const hadJob = await this.claimAndProcessNextJob();
         // If there was a job, immediately check for the next one without delay; otherwise wait pollIntervalMs
         const nextDelay = hadJob ? 50 : this.pollIntervalMs;

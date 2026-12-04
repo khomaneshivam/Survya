@@ -14,11 +14,16 @@ import {
   Image,
   Upload,
   FileText,
-  Video
+  Video,
+  Play,
+  Pin,
+  Shield,
+  Clock
 } from 'lucide-react';
 import { validateFlowGraph } from './flowGraphValidator';
 import { getNodeDefinition } from './nodeDefinitions';
 import SchemaDrivenConfigFields from './SchemaDrivenConfigFields';
+import { automationApi } from '../../features/automation/api/automationApi';
 
 const APPROVED_ACTIONS = [
   { id: 'HOSPITALITY_CHECK_AVAILABILITY', label: '🏨 Check Room Inventory Availability', desc: 'Validates sellable room counts between check-in and check-out dates' },
@@ -55,6 +60,7 @@ function safeFormatNodeJson(val) {
 }
 
 export default function NodeInspectorDrawer({
+  flowId = null,
   node,
   nodes = EMPTY_ARRAY,
   transitions = EMPTY_ARRAY,
@@ -71,56 +77,91 @@ export default function NodeInspectorDrawer({
   const [compilingMetaFlow, setCompilingMetaFlow] = useState(false);
   const [compiledFlowJson, setCompiledFlowJson] = useState(null);
   const [compileFlowError, setCompileFlowError] = useState('');
+  const [testInputJson, setTestInputJson] = useState('');
+  const [testingNode, setTestingNode] = useState(false);
+  const [nodeTestResult, setNodeTestResult] = useState(null);
 
-  // Collect available variables from system and upstream graph nodes
+  // Collect structured DAG envelope variables ($trigger, $node.<UpstreamKey>, $vars, $tenant)
   const availableVariables = useMemo(() => {
     const list = [
+      { key: '$trigger.body', label: 'Webhook / Event JSON Body', source: '$trigger' },
+      { key: '$trigger.phone', label: 'Inbound Customer Phone', source: '$trigger' },
+      { key: '$trigger.text', label: 'Inbound WhatsApp Message Text', source: '$trigger' },
+      { key: '$trigger.query', label: 'Webhook Query Params', source: '$trigger' },
+      { key: '$tenant.name', label: 'Tenant Workspace Name', source: '$tenant' },
+      { key: '$tenant.timezone', label: 'Tenant Timezone', source: '$tenant' },
+      { key: '$tenant.currency', label: 'Tenant Currency', source: '$tenant' },
       { key: 'contact.name', label: 'Guest / Customer Name', source: 'System' },
-      { key: 'contact.phone', label: 'Guest WhatsApp Number', source: 'System' },
-      { key: 'property.name', label: 'Business / Resort Name', source: 'System' },
-      { key: 'property.phone', label: 'Duty Desk Phone', source: 'System' }
+      { key: 'contact.phone', label: 'Guest WhatsApp Number', source: 'System' }
     ];
 
-    // Variables from props
     Object.entries(variables || {}).forEach(([k, v]) => {
-      if (!list.some(item => item.key === k)) {
-        list.push({ key: k, label: v?.label || k, source: 'Session' });
+      const exprKey = `$vars.${k}`;
+      if (!list.some(item => item.key === exprKey)) {
+        list.push({ key: exprKey, label: v?.label || k, source: '$vars' });
       }
     });
 
-    // Upstream variables produced by nodes in this flow
     (nodes || []).forEach(n => {
+      if (!n || (node && n.id === node.id)) return;
       const c = n.config || {};
+      const alias = (c.nodeKey || n.title || n.type || n.id)
+        .toString()
+        .trim()
+        .replace(/[^a-zA-Z0-9_]+/g, '_')
+        .replace(/^_+|_+$/g, '') || n.id;
+
+      // Add pinned or last test output fields automatically under $node.<Alias>
+      if (c.pinnedOutput && typeof c.pinnedOutput === 'object' && !Array.isArray(c.pinnedOutput)) {
+        Object.keys(c.pinnedOutput).slice(0, 10).forEach((k) => {
+          const exprKey = `$node.${alias}.${k}`;
+          if (!list.some(item => item.key === exprKey)) {
+            list.push({ key: exprKey, label: `Pinned from "${n.title || n.id}"`, source: `$node.${alias}` });
+          }
+        });
+      }
+
+      if (n.type === 'UNIFIED_QUOTE') {
+        ['totalAmount', 'subtotal', 'taxTotal', 'currency'].forEach((qk) => {
+          const exprKey = `$node.${alias}.${qk}`;
+          if (!list.some(item => item.key === exprKey)) {
+            list.push({ key: exprKey, label: `Quote ${qk} from "${n.title || n.id}"`, source: `$node.${alias}` });
+          }
+        });
+      }
+      if (n.type === 'HTTP_REQUEST') {
+        ['status', 'body'].forEach((hk) => {
+          const exprKey = `$node.${alias}.${hk}`;
+          if (!list.some(item => item.key === exprKey)) {
+            list.push({ key: exprKey, label: `HTTP ${hk} from "${n.title || n.id}"`, source: `$node.${alias}` });
+          }
+        });
+      }
+      if (n.type === 'SET_TRANSFORM' && Array.isArray(c.assignments)) {
+        c.assignments.forEach((a) => {
+          if (a?.key) {
+            const exprKey = `$node.${alias}.${a.key}`;
+            if (!list.some(item => item.key === exprKey)) {
+              list.push({ key: exprKey, label: `Transform key from "${n.title || n.id}"`, source: `$node.${alias}` });
+            }
+          }
+        });
+      }
       if ((n.type === 'COLLECT_INPUT' || n.type === 'INPUT_COLLECTION' || n.type === 'QUESTION' || n.type === 'SCHEMA_INPUT') && (c.saveAs || c.variable)) {
         const varName = c.saveAs || c.variable;
-        if (!list.some(item => item.key === varName)) {
-          list.push({ key: varName, label: `Collected from "${n.title || n.id}"`, source: 'Step Input' });
+        if (!list.some(item => item.key === `$vars.${varName}`)) {
+          list.push({ key: `$vars.${varName}`, label: `Collected from "${n.title || n.id}"`, source: '$vars' });
         }
       }
       if (n.type === 'SET_VARIABLE' && c.targetVar) {
-        if (!list.some(item => item.key === c.targetVar)) {
-          list.push({ key: c.targetVar, label: `Set by "${n.title || n.id}"`, source: 'Variable' });
+        if (!list.some(item => item.key === `$vars.${c.targetVar}`)) {
+          list.push({ key: `$vars.${c.targetVar}`, label: `Set by "${n.title || n.id}"`, source: '$vars' });
         }
-      }
-      if (n.type === 'CATALOG_BOOKING' || n.type === 'BUSINESS_ACTION' || n.type === 'QUOTATION') {
-        const quoteVars = ['quote_total', 'quote_subtotal', 'tax_total', 'room_type_name', 'nights'];
-        quoteVars.forEach(qv => {
-          if (!list.some(item => item.key === qv)) {
-            list.push({ key: qv, label: `Quote Calculation (${qv})`, source: 'Catalog' });
-          }
-        });
-      }
-      if ((n.type === 'HTTP_WEBHOOK' || n.type === 'API_INTEGRATION') && Array.isArray(c.responseMappings)) {
-        c.responseMappings.forEach(rm => {
-          if (rm.mapToVariable && !list.some(item => item.key === rm.mapToVariable)) {
-            list.push({ key: rm.mapToVariable, label: `API Response (${rm.jsonPath || ''})`, source: 'Webhook' });
-          }
-        });
       }
     });
 
     return list;
-  }, [nodes, variables]);
+  }, [nodes, variables, node]);
 
   // Validation diagnostics for this specific node (using real graph edges)
   const nodeIssues = useMemo(() => {
@@ -410,14 +451,215 @@ export default function NodeInspectorDrawer({
         {activeTab === 'config' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
-            {/* Schema-driven no-code node config, built from descriptor metadata. */}
+            {/* Tenant Webhook Endpoint Copy Box for Universal TRIGGER_WEBHOOK */}
+            {node.type === 'TRIGGER_WEBHOOK' && (
+              <div style={{ padding: '10px 12px', background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '8px' }}>
+                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: '#065F46', marginBottom: '4px' }}>
+                  Tenant Webhook Endpoint URL
+                </div>
+                <code style={{ display: 'block', fontSize: '0.71rem', color: '#047857', wordBreak: 'break-all', background: '#FFFFFF', padding: '6px 8px', borderRadius: '5px', border: '1px solid #A7F3D0' }}>
+                  {`${window.location.origin}/api/v1/hooks/<your-tenant-slug>/${node.config?.hookKey || 'incoming-webhook'}`}
+                </code>
+                <div style={{ fontSize: '0.68rem', color: '#047857', marginTop: '4px' }}>
+                  Accepts any JSON body (`POST`). Supports HMAC-SHA256 (`X-Hub-Signature-256`) or Bearer verification without requiring a phone number.
+                </div>
+              </div>
+            )}
+
+            {/* Schema-driven no-code node config + Clickable Variable Picker */}
             {configFields.length > 0 && (
               <SchemaDrivenConfigFields
                 fields={configFields}
                 config={node.config || {}}
                 onChange={handleConfigChange}
+                availableVariables={availableVariables}
               />
             )}
+
+            {/* Execution Reliability & Expression Alias */}
+            <div style={{ padding: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
+                <Shield size={13} color="#475569" />
+                <span>Execution, Retries &amp; Expression Key</span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div>
+                  <label style={{ fontSize: '0.70rem', fontWeight: 600, color: '#475569' }}>Node Key ($node.&lt;key&gt;)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    style={{ fontSize: '0.74rem', fontFamily: 'monospace' }}
+                    value={node.config?.nodeKey || ''}
+                    onChange={(e) => handleConfigChange('nodeKey', e.target.value)}
+                    placeholder={(node.title || node.id).replace(/[^a-zA-Z0-9_]+/g, '_')}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.70rem', fontWeight: 600, color: '#475569' }}>Retry Count (0–5)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    className="form-input"
+                    style={{ fontSize: '0.74rem' }}
+                    value={node.config?.retryCount ?? 0}
+                    onChange={(e) => handleConfigChange('retryCount', Math.max(0, Math.min(5, Number(e.target.value) || 0)))}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '0.70rem', fontWeight: 600, color: '#475569' }}>Backoff Delay (ms)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30000}
+                    className="form-input"
+                    style={{ fontSize: '0.74rem' }}
+                    value={node.config?.backoffMs ?? 200}
+                    onChange={(e) => handleConfigChange('backoffMs', Math.max(0, Number(e.target.value) || 0))}
+                  />
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', fontWeight: 600, color: '#334155', marginTop: '14px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(node.config?.continueOnFail)}
+                    onChange={(e) => handleConfigChange('continueOnFail', e.target.checked)}
+                  />
+                  <span>Continue on Fail</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Phase 4: Test This Node & Pin Data Sandbox */}
+            <div style={{ padding: '12px', background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#0F172A' }}>
+                  Test This Node &amp; Pin Data
+                </span>
+                {node.config?.pinnedOutput && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfigChange('pinnedOutput', null)}
+                    style={{
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      border: '1px solid #C7D2FE',
+                      background: '#EEF2FF',
+                      color: '#4338CA',
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    Unpin Saved Output
+                  </button>
+                )}
+              </div>
+              <label style={{ fontSize: '0.70rem', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
+                Sample / Trigger Input JSON (Upstream Pinned Outputs Auto-Injected)
+              </label>
+              <textarea
+                className="form-input"
+                rows={3}
+                style={{ fontFamily: 'monospace', fontSize: '0.72rem', marginBottom: '8px' }}
+                value={testInputJson}
+                onChange={(e) => setTestInputJson(e.target.value)}
+                placeholder='{"name": "Shivam", "amount": 4500, "phone": "919876543210"}'
+              />
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  disabled={testingNode}
+                  onClick={async () => {
+                    setTestingNode(true);
+                    setNodeTestResult(null);
+                    try {
+                      let parsedInput = {};
+                      if (testInputJson.trim()) {
+                        parsedInput = JSON.parse(testInputJson);
+                      }
+                      const pinnedOutputs = {};
+                      const nodeKeyAliases = {};
+                      (nodes || []).forEach((n) => {
+                        if (!n?.id) return;
+                        const c = n.config || {};
+                        const alias = (c.nodeKey || n.title || n.type || n.id).toString().trim().replace(/[^a-zA-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || n.id;
+                        nodeKeyAliases[n.id] = alias;
+                        if (n.id !== node.id && c.pinnedOutput !== undefined && c.pinnedOutput !== null) {
+                          pinnedOutputs[n.id] = c.pinnedOutput;
+                          pinnedOutputs[alias] = c.pinnedOutput;
+                        }
+                      });
+                      const res = await automationApi.testWorkflowNode(flowId, {
+                        node,
+                        inputData: parsedInput,
+                        pinnedOutputs,
+                        trigger: { body: parsedInput, payload: parsedInput, phone: parsedInput.phone || '' }
+                      });
+                      setNodeTestResult(res);
+                    } catch (err) {
+                      setNodeTestResult({ success: false, outputPort: 'error', error: err.message, data: { error: err.message } });
+                    } finally {
+                      setTestingNode(false);
+                    }
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    background: '#2F5219',
+                    color: '#FFFFFF',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    cursor: testingNode ? 'wait' : 'pointer'
+                  }}
+                >
+                  <Play size={12} />
+                  <span>{testingNode ? 'Running...' : 'Test This Node'}</span>
+                </button>
+
+                {nodeTestResult && nodeTestResult.success && (
+                  <button
+                    type="button"
+                    onClick={() => handleConfigChange('pinnedOutput', nodeTestResult.data)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: '1px solid #C7D2FE',
+                      background: '#EEF2FF',
+                      color: '#4338CA',
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <Pin size={12} />
+                    <span>Pin Output Data</span>
+                  </button>
+                )}
+              </div>
+
+              {nodeTestResult && (
+                <div style={{ marginTop: '10px', background: '#0F172A', color: '#E2E8F0', padding: '8px 10px', borderRadius: '6px', fontSize: '0.71rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span style={{ fontWeight: 700, color: nodeTestResult.success ? '#4ADE80' : '#F87171' }}>
+                      {nodeTestResult.success ? 'SUCCESS' : 'ERROR'} · port: {nodeTestResult.outputPort}
+                    </span>
+                    <span style={{ color: '#94A3B8', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                      <Clock size={10} /> {nodeTestResult.durationMs ?? 0}ms
+                    </span>
+                  </div>
+                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '170px', overflowY: 'auto', color: nodeTestResult.success ? '#34D399' : '#FCA5A5' }}>
+                    {JSON.stringify(nodeTestResult.data ?? { error: nodeTestResult.error }, null, 2)}
+                  </pre>
+                </div>
+              )}
+            </div>
 
             {/* 1. TRIGGER NODES */}
             {isTrigger && (

@@ -136,10 +136,17 @@ export default function NegotiationsAndCallsModal({
       header: 'Status',
       accessor: 'status',
       cell: (neg) => {
-        const isPending = neg.status === 'PENDING_AGENT';
+        const isPending = ['PENDING_AGENT', 'PENDING_HOST_REVIEW'].includes(neg.status);
+        const isApproved = ['AUTO_APPROVED', 'AGENT_APPROVED', 'ACCEPTED'].includes(neg.status);
+        const isCountered = neg.status === 'AGENT_COUNTERED';
+        const label = neg.status === 'PENDING_HOST_REVIEW'
+          ? 'HOST REVIEW'
+          : neg.status === 'AUTO_APPROVED'
+            ? 'AUTO APPROVED (30m)'
+            : neg.status;
         return (
-          <Badge variant={isPending ? 'warning' : (neg.status === 'AUTO_APPROVED' || neg.status === 'ACCEPTED' ? 'success' : 'default')}>
-            {neg.status}
+          <Badge variant={isPending ? 'warning' : (isApproved ? 'success' : (isCountered ? 'info' : 'default'))}>
+            {label}
           </Badge>
         );
       }
@@ -148,15 +155,22 @@ export default function NegotiationsAndCallsModal({
       header: 'Actions',
       align: 'right',
       cell: (neg) => {
-        const isPending = neg.status === 'PENDING_AGENT';
+        const isPending = ['PENDING_AGENT', 'PENDING_HOST_REVIEW'].includes(neg.status);
         const base = Number(neg.base_unit_price || 0);
         const offer = Number(neg.customer_offer_price || 0);
-        if (!isPending) return <span style={{ fontSize: '0.74rem', color: '#94A3B8' }}>Resolved</span>;
+        if (!isPending) {
+          return (
+            <span style={{ fontSize: '0.74rem', color: '#94A3B8' }}>
+              {neg.reference_code ? `#${neg.reference_code}` : 'Resolved'}
+            </span>
+          );
+        }
         return (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
             <Button
               variant="primary"
               size="sm"
+              title="Approve Offer"
               onClick={() => handleAgentAction(neg.id, 'APPROVE')}
               disabled={acting}
             >
@@ -176,6 +190,7 @@ export default function NegotiationsAndCallsModal({
             <Button
               variant="secondary"
               size="sm"
+              title="Decline Offer"
               onClick={() => handleAgentAction(neg.id, 'REJECT')}
               disabled={acting}
               style={{ color: '#ef4444' }}
@@ -270,7 +285,8 @@ export default function NegotiationsAndCallsModal({
       isOpen={isOpen}
       onClose={onClose}
       title="Live Rate Negotiations & Callbacks"
-      maxWidth="800px"
+      size="xl"
+      maxWidth="920px"
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         {/* Sub-Header Tabs & Refresh */}

@@ -760,4 +760,21 @@ test("Regression: getDatesInRange is exported & rate negotiation prevents room/c
   assert.equal(offerOk.status, "AUTO_APPROVED");
   assert.equal(offerOk.itemTitle, "Couple Room");
   assert.equal(offerOk.approvedFinalPrice, 2700);
+
+  // Verify RateNegotiationScreen, Modal & NegotiationsAndCallsModal layout/status fixes
+  const negModalUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/inapp-studio/NegotiationsAndCallsModal.jsx"), "utf8");
+  assert.ok(negModalUi.includes("PENDING_HOST_REVIEW"));
+  assert.ok(negModalUi.includes('size="xl"'));
+
+  const modalUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/ui/Modal.jsx"), "utf8");
+  assert.ok(modalUi.includes("maxWidth"));
+  assert.ok(modalUi.includes("sarvya-dialog-xl"));
+
+  const rateScreenUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/inapp-runtime/RateNegotiationScreen.jsx"), "utf8");
+  assert.ok(rateScreenUi.includes("AGENT_APPROVED"));
+  assert.ok(rateScreenUi.includes("Special Rate Locked for 30 mins!"));
+  assert.ok(!rateScreenUi.includes("(incl. 18% GST)"));
+
+  const cssUi = fs.readFileSync(path.join(ROOT, "frontend/src/index.css"), "utf8");
+  assert.ok(cssUi.includes(".sarvya-table-compact.sarvya-table-responsive tbody td"));
 });

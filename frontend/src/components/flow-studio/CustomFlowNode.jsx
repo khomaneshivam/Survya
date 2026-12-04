@@ -6,16 +6,21 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
-  PhoneCall
+  PhoneCall,
+  Pin,
+  Clock
 } from 'lucide-react';
 import { getNodeDefinition } from './nodeDefinitions';
 
 function CustomFlowNodeComponent({ id, data, selected }) {
   const nodeDef = getNodeDefinition(data?.type);
   const Icon = nodeDef.icon;
-  const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT'].includes(data?.type);
+  const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT', 'TRIGGER_WEBHOOK', 'TRIGGER_CRON'].includes(data?.type);
   const isTerminal = ['END', 'HUMAN_HANDOFF', 'HANDOFF'].includes(data?.type);
   const isSimulatedActive = data?.activeSimulatedNodeId === id;
+  const debugRun = data?.debugRun || null;
+  const isReadOnly = Boolean(data?.readOnly);
+  const hasPinnedOutput = data?.config?.pinnedOutput !== undefined && data?.config?.pinnedOutput !== null;
 
   const validationIssues = data?.validationIssues || [];
   const hasError = validationIssues.some(i => i.severity === 'error');
@@ -34,7 +39,44 @@ function CustomFlowNodeComponent({ id, data, selected }) {
       return `Keywords: ${kw.slice(0, 3).join(', ')}${kw.length > 3 ? '...' : ''}`;
     }
     if (type === 'TRIGGER_EVENT') {
-      return `Event: ${config.eventName || 'lifecycle_event'}`;
+      return `Event: ${config.customEventName || config.eventName || 'lifecycle_event'}`;
+    }
+    if (type === 'TRIGGER_WEBHOOK') {
+      return `Hook: /hooks/.../${config.hookKey || 'webhook'} (${config.authMode || 'NONE'})`;
+    }
+    if (type === 'TRIGGER_CRON') {
+      return `Schedule: ${config.cronExpression || '0 9 * * *'} (${config.timezone || 'UTC'})`;
+    }
+    if (type === 'IF') {
+      const rules = config.rules || [];
+      return rules.length > 0
+        ? `IF (${config.combinator || 'AND'}): ${rules[0].left || ''} ${rules[0].operator || 'eq'} ${rules[0].right ?? ''}`
+        : `IF (${config.expression || 'boolean condition'})`;
+    }
+    if (type === 'SWITCH') {
+      const branches = config.branches || [];
+      return `Switch on ${config.valueExpression || '$trigger'} (${branches.length} branches)`;
+    }
+    if (type === 'SET_TRANSFORM') {
+      const count = Array.isArray(config.assignments) ? config.assignments.length : 0;
+      return `Transform JSON (${count} fields)`;
+    }
+    if (type === 'SUB_FLOW') {
+      return `Sub-Flow #${config.targetFlowId || 'unassigned'}`;
+    }
+    if (type === 'HTTP_REQUEST') {
+      return `${config.method || 'GET'} ${config.url || 'https://...'}`;
+    }
+    if (type === 'UNIFIED_QUOTE') {
+      return `Unified Quote (${config.quantity || 1} qty)`;
+    }
+    if (type === 'SEND_EMAIL') {
+      return `Email to ${config.to || '{{$trigger.body.email}}'}`;
+    }
+    if (type === 'SEND_WHATSAPP') {
+      return config.text
+        ? (config.text.length > 60 ? `${config.text.substring(0, 60)}...` : config.text)
+        : `WhatsApp to ${config.to || '{{$trigger.phone}}'}`;
     }
     if (type === 'CTA_URL' || type === 'SEND_CTA_URL' || ((type === 'SEND_MESSAGE' || type === 'MESSAGE') && String(config.messageType || '').toUpperCase() === 'CTA_URL')) {
       return `WebView CTA: "${config.buttonLabel || 'Open Link'}" → ${config.url || 'https://'}`;
@@ -117,7 +159,18 @@ function CustomFlowNodeComponent({ id, data, selected }) {
     boxShadow = `0 6px 18px rgba(0,0,0,0.08), 0 0 0 2px ${nodeDef.bg || '#E8F5E9'}`;
   }
 
-  if (isSimulatedActive) {
+  if (debugRun) {
+    if (debugRun.status === 'FAILED') {
+      borderColor = '#EF4444';
+      boxShadow = '0 0 0 2px #FEE2E2, 0 4px 12px rgba(239,68,68,0.22)';
+    } else if (debugRun.status === 'WAITING' || debugRun.status === 'RUNNING') {
+      borderColor = '#F59E0B';
+      boxShadow = '0 0 0 2px #FEF3C7, 0 4px 12px rgba(245,158,11,0.22)';
+    } else if (debugRun.status === 'SUCCESS') {
+      borderColor = '#16A34A';
+      boxShadow = '0 0 0 2px #DCFCE7, 0 4px 12px rgba(22,163,74,0.18)';
+    }
+  } else if (isSimulatedActive) {
     borderColor = '#2F5219';
     boxShadow = '0 0 0 3px #2F5219, 0 0 16px rgba(47,82,25,0.45)';
   } else if (hasError) {
@@ -213,35 +266,76 @@ function CustomFlowNodeComponent({ id, data, selected }) {
 
         {/* Action icons & validation status */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-          {hasError && (
+          {hasPinnedOutput && (
+            <span
+              title="Node has Pinned Test Output Data"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '2px',
+                fontSize: '0.62rem',
+                fontWeight: 700,
+                padding: '1px 5px',
+                borderRadius: '4px',
+                background: '#EEF2FF',
+                color: '#4338CA',
+                border: '1px solid #C7D2FE'
+              }}
+            >
+              <Pin size={9} /> PIN
+            </span>
+          )}
+          {debugRun && (
+            <span
+              title={debugRun.errorMessage || `Status: ${debugRun.status} (${debugRun.durationMs ?? 0}ms)`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
+                fontSize: '0.62rem',
+                fontWeight: 700,
+                padding: '1px 6px',
+                borderRadius: '10px',
+                background: debugRun.status === 'FAILED' ? '#FEE2E2' : debugRun.status === 'SUCCESS' ? '#DCFCE7' : '#FEF3C7',
+                color: debugRun.status === 'FAILED' ? '#B91C1C' : debugRun.status === 'SUCCESS' ? '#166534' : '#92400E',
+                border: `1px solid ${debugRun.status === 'FAILED' ? '#FCA5A5' : debugRun.status === 'SUCCESS' ? '#86EFAC' : '#FDE68A'}`
+              }}
+            >
+              {debugRun.status === 'FAILED' ? <AlertCircle size={10} /> : debugRun.status === 'SUCCESS' ? <CheckCircle2 size={10} /> : <Clock size={10} />}
+              <span>{debugRun.durationMs ?? 0}ms</span>
+            </span>
+          )}
+          {!debugRun && hasError && (
             <span title={validationIssues.map(i => i.message).join('\n')} style={{ color: '#EF4444', display: 'flex' }}>
               <AlertCircle size={14} />
             </span>
           )}
-          {!hasError && hasWarning && (
+          {!debugRun && !hasError && hasWarning && (
             <span title={validationIssues.map(i => i.message).join('\n')} style={{ color: '#F59E0B', display: 'flex' }}>
               <AlertTriangle size={14} />
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={handleDuplicate}
-            title="Duplicate step"
-            style={{
-              border: 'none',
-              background: 'transparent',
-              color: '#94A3B8',
-              cursor: 'pointer',
-              padding: '2px',
-              display: 'flex',
-              alignItems: 'center'
-            }}
-          >
-            <Copy size={12} />
-          </button>
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={handleDuplicate}
+              title="Duplicate step"
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: '#94A3B8',
+                cursor: 'pointer',
+                padding: '2px',
+                display: 'flex',
+                alignItems: 'center'
+              }}
+            >
+              <Copy size={12} />
+            </button>
+          )}
 
-          {!isTrigger && (
+          {!isReadOnly && !isTrigger && (
             <button
               type="button"
               onClick={handleDelete}

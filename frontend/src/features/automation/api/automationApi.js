@@ -114,6 +114,20 @@ export const automationApi = {
     return res.json();
   },
 
+  async listFlowVersions(id) {
+    const res = await fetchWithAuth(`/api/flows/conversation-flows/${id}/versions`);
+    return res.json();
+  },
+
+  async rollbackFlowVersion(id, targetVersionNumber) {
+    const res = await fetchWithAuth(`/api/flows/conversation-flows/${id}/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetVersionNumber, immediatePublish: true })
+    });
+    return res.json();
+  },
+
   async pauseFlow(id) {
     const res = await fetchWithAuth(`/api/flows/conversation-flows/${id}/pause`, {
       method: 'POST'
@@ -265,6 +279,49 @@ export const automationApi = {
   async updateBusinessProfile(payload) {
     const res = await fetchWithAuth('/api/v1/business-profile', {
       method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  },
+
+  // --- n8n DAG WORKFLOW ENGINE & VISUAL DEBUGGER ---
+  async getNodeRegistry() {
+    const res = await fetchWithAuth('/api/v1/flows/node-registry');
+    return res.json();
+  },
+
+  async testWorkflowNode(flowId, payload) {
+    const targetUrl = flowId
+      ? `/api/v1/flows/${flowId}/nodes/test`
+      : '/api/v1/flows/nodes/test';
+    const res = await fetchWithAuth(targetUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    return res.json();
+  },
+
+  async listDagExecutions(params = {}) {
+    const cleanParams = {};
+    if (params.flowId) cleanParams.flowId = params.flowId;
+    if (params.status && params.status !== 'ALL') cleanParams.status = params.status;
+    if (params.page) cleanParams.page = params.page;
+    if (params.limit) cleanParams.limit = params.limit;
+    const qs = new URLSearchParams(cleanParams).toString();
+    const res = await fetchWithAuth(`/api/v1/flows/dag-executions${qs ? `?${qs}` : ''}`);
+    return res.json();
+  },
+
+  async getDagExecutionDetail(executionId) {
+    const res = await fetchWithAuth(`/api/v1/flows/dag-executions/${executionId}`);
+    return res.json();
+  },
+
+  async replayDagExecution(executionId, payload = {}) {
+    const res = await fetchWithAuth(`/api/v1/flows/dag-executions/${executionId}/replay`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });

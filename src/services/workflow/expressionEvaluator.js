@@ -76,7 +76,7 @@ function getPath(context, path) {
   }
 
   // Fallback checks inside standard SARVYA namespaces if top-level lookup missed
-  const namespaces = ['session', 'contact', 'crm', 'catalog', 'trigger', 'api', 'config'];
+  const namespaces = ['session', 'contact', 'crm', 'catalog', 'trigger', 'api', 'config', '$trigger', '$vars', '$node', '$tenant'];
   for (const ns of namespaces) {
     if (context[ns] && typeof context[ns] === 'object') {
       if (hasOwnSafe(context[ns], cleanPath) && context[ns][cleanPath] !== undefined) {
@@ -89,17 +89,26 @@ function getPath(context, path) {
 }
 
 /**
- * Interpolates {{variable}} or {{dot.path}} placeholders within a template string.
- * Preserves empty string if variable is undefined/null.
+ * Interpolates {{variable}}, {{dot.path}}, or {{$trigger.field}} placeholders synchronously.
+ * For full Jexl expressions, use interpolateTemplateAsync() or expressionEngine.js.
  */
 function interpolateTemplate(templateStr, context = {}) {
   if (!templateStr || typeof templateStr !== 'string') return '';
-  return templateStr.replace(/\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g, (_match, path) => {
-    const val = getPath(context, path);
+  return templateStr.replace(/\{\{\s*([a-zA-Z0-9_.$[\]-]+)\s*\}\}/g, (_match, path) => {
+    const cleanPath = String(path).trim().replace(/^\$(trigger|node|vars|tenant)\./, (full, root) => {
+      if (hasOwnSafe(context, `$${root}`)) return `$${root}.`;
+      return `${root}.`;
+    });
+    const val = getPath(context, cleanPath);
     if (val === undefined || val === null) return '';
     if (typeof val === 'object') return JSON.stringify(val);
     return String(val);
   });
+}
+
+async function interpolateTemplateAsync(templateStr, envelope = {}) {
+  const { resolveTemplateOrValue } = require('../../workflows/expressionEngine');
+  return resolveTemplateOrValue(templateStr, envelope, { preserveType: false, undefinedAsEmpty: true });
 }
 
 /**
@@ -298,6 +307,7 @@ function computeVariable(arg1, arg2, arg3, context = {}) {
 module.exports = {
   getPath,
   interpolateTemplate,
+  interpolateTemplateAsync,
   evaluateRules,
   evaluateSingleRule,
   computeVariable

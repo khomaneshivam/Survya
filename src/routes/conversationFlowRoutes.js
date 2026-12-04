@@ -88,4 +88,11 @@ router.get(["/flows/sessions", "/flows/executions", "/sessions", "/executions"],
 router.get(["/flows/sessions/:id/events", "/flows/executions/:id", "/sessions/:id/events", "/executions/:id", "/sessions/:id"], authenticateToken, flowController.getSessionEvents);
 router.post(["/flows/sessions/:id/reset", "/sessions/:id/reset"], authenticateToken, requireWorkspaceAdmin, flowController.resetSession);
 
+// Phase 1-4 n8n DAG Node Registry, Single-Node Testing & Visual Execution Debugger
+router.get(["/flows/node-registry", "/node-registry"], authenticateToken, flowController.getNodeRegistry);
+router.post(["/flows/:id(\\d+)/nodes/test", "/flows/conversation-flows/:id(\\d+)/nodes/test", "/:id(\\d+)/nodes/test", "/nodes/test"], authenticateToken, flowController.testWorkflowNode);
+router.get(["/flows/dag-executions", "/dag-executions"], authenticateToken, flowController.listDagExecutions);
+router.get(["/flows/dag-executions/:executionId(\\d+)", "/dag-executions/:executionId(\\d+)"], authenticateToken, flowController.getDagExecutionDetail);
+router.post(["/flows/dag-executions/:executionId(\\d+)/replay", "/dag-executions/:executionId(\\d+)/replay"], authenticateToken, requireWorkspaceAdmin, flowController.replayDagExecution);
+
 module.exports = router;

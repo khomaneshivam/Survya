@@ -20,7 +20,7 @@ export default function RateNegotiationScreen({
 }) {
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
 
-  const basePrice = Number(item.price || item.basePrice || 5000);
+  const basePrice = Number(item.price || item.basePrice || item.base_rate || 5000);
   const [quantity, setQuantity] = useState(1);
   const [offerPrice, setOfferPrice] = useState(Math.round(basePrice * 0.9));
   const [notes, setNotes] = useState('');
@@ -31,11 +31,11 @@ export default function RateNegotiationScreen({
   const [statusMessage, setStatusMessage] = useState(null);
 
   const subtotal = offerPrice * quantity;
-  const taxRate = Number(item.taxRate || 18);
+  const taxRate = Number(item.taxRate ?? item.gst_percent ?? (offerPrice > 7500 ? 18 : 12));
   const taxAmount = Math.round((subtotal * taxRate) / 100);
   const grandTotal = subtotal + taxAmount;
   const savings = Math.max(0, (basePrice - offerPrice) * quantity);
-  const discountPercent = Math.max(0, Math.round(((basePrice - offerPrice) / basePrice) * 100));
+  const discountPercent = basePrice > 0 ? Math.max(0, Math.round(((basePrice - offerPrice) / basePrice) * 100)) : 0;
 
   // Handle SSE listener for real-time manager updates
   useEffect(() => {
@@ -71,10 +71,12 @@ export default function RateNegotiationScreen({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionToken,
-          catalogItemId: item.id,
+          offeringId: item.room_type_id || item.id,
+          catalogItemId: item.room_type_id || item.id,
           quantity,
           customerOfferPrice: offerPrice,
-          notes
+          notes,
+          basePrice
         })
       });
       const data = await res.json();
@@ -183,7 +185,7 @@ export default function RateNegotiationScreen({
       </div>
 
       {/* Real-time Status Card (If negotiation active) */}
-      {negotiation?.status === 'AUTO_APPROVED' ? (
+      {(negotiation?.status === 'AUTO_APPROVED' || negotiation?.status === 'AGENT_APPROVED') ? (
         <div
           style={{
             padding: '16px',
@@ -198,13 +200,13 @@ export default function RateNegotiationScreen({
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: '#059669', fontSize: '15px', fontWeight: 800 }}>
             <CheckCircle2 size={20} />
-            <span>Offer Auto-Approved!</span>
+            <span>{negotiation.status === 'AGENT_APPROVED' ? 'Approved by Host! Locked for 30 mins' : 'Special Rate Locked for 30 mins!'}</span>
           </div>
           <div style={{ fontSize: '24px', fontWeight: 900, color: '#065f46' }}>
-            ₹{negotiation.approvedFinalPrice?.toLocaleString('en-IN')} <span style={{ fontSize: '12px', fontWeight: 500 }}>/ unit</span>
+            ₹{Number(negotiation.approvedFinalPrice || offerPrice).toLocaleString('en-IN')} <span style={{ fontSize: '12px', fontWeight: 500 }}>/ {item.unitLabel || 'unit'}</span>
           </div>
           <div style={{ fontSize: '12.5px', color: '#047857' }}>
-            Grand Total (incl. 18% GST): <strong>₹{negotiation.grandTotal?.toLocaleString('en-IN')}</strong>
+            Grand Total (incl. {negotiation.taxRate || taxRate}% GST): <strong>₹{Number(negotiation.grandTotal || grandTotal).toLocaleString('en-IN')}</strong>
           </div>
           <button
             type="button"
@@ -338,7 +340,7 @@ export default function RateNegotiationScreen({
       ) : null}
 
       {/* Interactive Offer Slider & Input (Shown if not yet accepted) */}
-      {(!negotiation || negotiation.status === 'PENDING_AGENT' || negotiation.status === 'PENDING_HOST_REVIEW' || negotiation.status === 'OFFER_TOO_LOW') && (
+      {(!negotiation || negotiation.status === 'PENDING_AGENT' || negotiation.status === 'PENDING_HOST_REVIEW' || negotiation.status === 'AGENT_REJECTED' || negotiation.status === 'EXPIRED' || negotiation.status === 'OFFER_TOO_LOW') && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <label htmlFor="negotiation_offer_input" style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
