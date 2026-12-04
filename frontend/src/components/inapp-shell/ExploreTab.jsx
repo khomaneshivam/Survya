@@ -1,0 +1,240 @@
+import React from 'react';
+import {
+  MapPin,
+  ShieldCheck,
+  Sparkles,
+  Clock,
+  ChevronRight,
+  CheckCircle2,
+  Star
+} from 'lucide-react';
+import VisualAvailabilityCalendar from './VisualAvailabilityCalendar';
+import { formatMoney } from './domainConfig';
+
+export default function ExploreTab({
+  slug,
+  isPreview = false,
+  experience = {},
+  linkedProperty = null,
+  offerings = [],
+  domainCfg = {},
+  checkIn,
+  checkOut,
+  quantity,
+  adults,
+  selectedOfferingId,
+  onChangeDates,
+  onChangeQuantity,
+  onChangeAdults,
+  onOpenOfferingSheet,
+  onGoToOfferings
+}) {
+  const theme = experience.theme || {};
+  const primaryColor = theme.primaryColor || '#2F5219';
+  const accentColor = theme.accentColor || '#15803D';
+  const coverUrl = theme.coverImageUrl || linkedProperty?.coverImageUrl || offerings[0]?.primaryImageUrl || '';
+  const logoUrl = theme.logoUrl || linkedProperty?.logoUrl || '';
+  const trustBadges = Array.isArray(theme.trustBadges) && theme.trustBadges.length > 0
+    ? theme.trustBadges
+    : ['Instant Confirmation', 'Best Direct Rate', 'WhatsApp Concierge'];
+  const facilities = Array.isArray(linkedProperty?.facilities) ? linkedProperty.facilities : [];
+  const policies = Array.isArray(linkedProperty?.policies) ? linkedProperty.policies : [];
+  const locationLabel = [linkedProperty?.city, linkedProperty?.state].filter(Boolean).join(', ');
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '20px' }}>
+      {/* Hero Cover Banner */}
+      <div style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', background: `linear-gradient(135deg, ${primaryColor} 0%, #0F172A 100%)`, minHeight: '190px', boxShadow: '0 8px 24px rgba(15,23,42,0.12)' }}>
+        {coverUrl && (
+          <img
+            src={coverUrl}
+            alt={experience.name || 'Experience cover'}
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          />
+        )}
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(15,23,42,0.18) 0%, rgba(15,23,42,0.82) 100%)' }} />
+
+        <div style={{ position: 'relative', zIndex: 2, padding: '16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: '190px', boxSizing: 'border-box' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(6px)', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, color: '#0F172A' }}>
+              <Star size={12} fill="#F59E0B" color="#F59E0B" />
+              <span>Official Direct Concierge</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: '12px' }}>
+            {logoUrl && (
+              <img
+                src={logoUrl}
+                alt="Logo"
+                style={{ width: '48px', height: '48px', borderRadius: '12px', objectFit: 'cover', border: '2px solid rgba(255,255,255,0.9)', background: '#FFFFFF', flexShrink: 0 }}
+              />
+            )}
+            <div style={{ minWidth: 0, color: '#FFFFFF' }}>
+              <h1 style={{ margin: 0, fontSize: '18.5px', fontWeight: 800, lineHeight: 1.2, textShadow: '0 1px 4px rgba(0,0,0,0.4)' }}>
+                {experience.name || linkedProperty?.name || 'Welcome'}
+              </h1>
+              {locationLabel && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: '12px', color: 'rgba(255,255,255,0.9)' }}>
+                  <MapPin size={12} />
+                  <span>{locationLabel}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Trust Badge Horizontal Strip */}
+      <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '2px', scrollbarWidth: 'none' }}>
+        {trustBadges.map((badge, idx) => (
+          <div
+            key={`${badge}_${idx}`}
+            style={{
+              flexShrink: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '6px 11px',
+              borderRadius: '999px',
+              background: '#FFFFFF',
+              border: '1px solid #E2E8F0',
+              fontSize: '11.5px',
+              fontWeight: 600,
+              color: '#1E293B',
+              boxShadow: '0 1px 3px rgba(15,23,42,0.04)'
+            }}
+          >
+            <ShieldCheck size={13} color={accentColor} />
+            <span>{badge}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Visual Availability Calendar + Steppers */}
+      {domainCfg.calendarMode !== 'NONE' && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+            <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+              {domainCfg.calendarMode === 'RANGE' ? 'Check Live Availability' : 'Choose Date & Quantity'}
+            </h2>
+            {linkedProperty?.checkInTime && (
+              <span style={{ fontSize: '11px', color: '#64748B', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <Clock size={11} /> In {linkedProperty.checkInTime} · Out {linkedProperty.checkOutTime}
+              </span>
+            )}
+          </div>
+          <VisualAvailabilityCalendar
+            slug={slug}
+            isPreview={isPreview}
+            mode={domainCfg.calendarMode}
+            selectedOfferingId={selectedOfferingId}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            quantity={quantity}
+            adults={adults}
+            showGuestStepper={domainCfg.showGuestStepper}
+            quantityLabel={domainCfg.quantityLabel}
+            guestLabel={domainCfg.guestLabel}
+            primaryColor={primaryColor}
+            onChangeDates={onChangeDates}
+            onChangeQuantity={onChangeQuantity}
+            onChangeAdults={onChangeAdults}
+          />
+        </div>
+      )}
+
+      {/* Popular Offerings Strip */}
+      {offerings.length > 0 && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+              Popular {domainCfg.offeringsTabLabel}
+            </h2>
+            <button
+              type="button"
+              onClick={onGoToOfferings}
+              style={{ border: 'none', background: 'transparent', color: primaryColor, fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '2px', cursor: 'pointer' }}
+            >
+              <span>View All ({offerings.length})</span>
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '12px', overflowX: 'auto', paddingBottom: '6px', scrollSnapType: 'x mandatory' }}>
+            {offerings.slice(0, 6).map((item) => {
+              const price = Number(item.price ?? item.basePrice ?? item.base_rate ?? 0);
+              const imgUrl = item.primaryImageUrl || item.images?.[0]?.url || item.images?.[0] || '';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenOfferingSheet(item)}
+                  style={{
+                    flex: '0 0 210px',
+                    scrollSnapAlign: 'start',
+                    textAlign: 'left',
+                    background: '#FFFFFF',
+                    borderRadius: '14px',
+                    border: String(selectedOfferingId) === String(item.id) ? `2px solid ${primaryColor}` : '1px solid #E2E8F0',
+                    overflow: 'hidden',
+                    padding: 0,
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 10px rgba(15,23,42,0.05)'
+                  }}
+                >
+                  <div style={{ height: '115px', background: '#F1F5F9', position: 'relative' }}>
+                    {imgUrl && (
+                      <img src={imgUrl} alt={item.title || item.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                    )}
+                    {item.allowRateNegotiation && (
+                      <span style={{ position: 'absolute', bottom: '6px', left: '6px', fontSize: '10px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: 'rgba(15,23,42,0.78)', color: '#FFFFFF', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                        <Sparkles size={10} color="#FDE047" /> Negotiable
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ padding: '10px' }}>
+                    <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {item.title || item.name}
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px' }}>
+                      <strong style={{ color: primaryColor }}>{formatMoney(price, item.currency)}</strong> / {domainCfg.unitSingular}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Facilities & Business Highlights Grid */}
+      {(facilities.length > 0 || policies.length > 0) && (
+        <div style={{ background: '#FFFFFF', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '14px' }}>
+          <h2 style={{ margin: '0 0 10px 0', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+            Highlights &amp; Policies
+          </h2>
+          {facilities.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', marginBottom: policies.length > 0 ? '12px' : 0 }}>
+              {facilities.slice(0, 8).map((f, idx) => (
+                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#334155' }}>
+                  <CheckCircle2 size={13} color={primaryColor} style={{ flexShrink: 0 }} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.name}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {policies.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', paddingTop: facilities.length > 0 ? '10px' : 0, borderTop: facilities.length > 0 ? '1px solid #F1F5F9' : 'none' }}>
+              {policies.slice(0, 3).map((p, idx) => (
+                <div key={idx} style={{ fontSize: '11.5px', color: '#475569', lineHeight: 1.4 }}>
+                  <strong style={{ color: '#0F172A' }}>{p.title}:</strong> {p.content}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

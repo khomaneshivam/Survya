@@ -1,26 +1,21 @@
 import { useEffect } from 'react';
 
 /**
- * Custom React hook to update page title, description, and search engine robots meta tag.
- * Sets noindex, nofollow on authenticated / private pages (e.g. dashboard, inbox, c/:slug, x/:slug)
- * and index, follow on public pages.
+ * Custom React hook to update page title, description, robots meta tag,
+ * and per-tenant PWA manifest / theme-color meta tags for /x/:slug.
  */
 export function usePageMeta({
   title,
   description,
   noindex = false,
-  canonical = null
+  canonical = null,
+  manifestUrl = null,
+  themeColor = null
 } = {}) {
   useEffect(() => {
-    // 1. Update Document Title
     const baseTitle = 'SARVYA — Zero-Markup WhatsApp Business API CRM & Automation';
-    if (title) {
-      document.title = `${title} | SARVYA`;
-    } else {
-      document.title = baseTitle;
-    }
+    document.title = title ? `${title} | SARVYA` : baseTitle;
 
-    // 2. Update Meta Description
     if (description) {
       let descEl = document.querySelector('meta[name="description"]');
       if (!descEl) {
@@ -31,7 +26,6 @@ export function usePageMeta({
       descEl.setAttribute('content', description);
     }
 
-    // 3. Update Robots Meta Tag
     let robotsEl = document.querySelector('meta[name="robots"]');
     if (!robotsEl) {
       robotsEl = document.createElement('meta');
@@ -40,7 +34,6 @@ export function usePageMeta({
     }
     robotsEl.setAttribute('content', noindex ? 'noindex, nofollow' : 'index, follow');
 
-    // 4. Update Canonical Link
     if (canonical) {
       let canonEl = document.querySelector('link[rel="canonical"]');
       if (!canonEl) {
@@ -50,8 +43,28 @@ export function usePageMeta({
       }
       canonEl.setAttribute('href', canonical);
     }
-  }, [title, description, noindex, canonical]);
+
+    let manifestEl = null;
+    if (manifestUrl) {
+      manifestEl = document.querySelector('link[rel="manifest"]');
+      if (!manifestEl) {
+        manifestEl = document.createElement('link');
+        manifestEl.setAttribute('rel', 'manifest');
+        document.head.appendChild(manifestEl);
+      }
+      manifestEl.setAttribute('href', manifestUrl);
+    }
+
+    if (themeColor) {
+      let tcEl = document.querySelector('meta[name="theme-color"]');
+      if (!tcEl) {
+        tcEl = document.createElement('meta');
+        tcEl.setAttribute('name', 'theme-color');
+        document.head.appendChild(tcEl);
+      }
+      tcEl.setAttribute('content', themeColor);
+    }
+  }, [title, description, noindex, canonical, manifestUrl, themeColor]);
 }
 
 export default usePageMeta;
-
