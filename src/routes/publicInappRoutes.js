@@ -10,8 +10,13 @@ const { apiLimiter } = require("../middleware/rateLimiter");
 // Rate limit public runtime endpoints
 router.use(apiLimiter);
 
-// Experience Discovery & Meta
+// Experience Discovery, PWA Manifest & Live Availability/Quote/Activity
 router.get("/:slug", runtimeController.getExperience);
+router.get("/:slug/manifest.webmanifest", runtimeController.getManifest);
+router.get("/:slug/availability", runtimeController.getAvailability);
+router.post("/:slug/quote", runtimeController.calculateQuote);
+router.get("/:slug/activity", runtimeController.getActivity);
+router.post("/:slug/book", runtimeController.bookExperience);
 
 // Session Lifecycle & Opaque Continuation Token Exchange
 router.post("/:slug/session", runtimeController.handleSession);

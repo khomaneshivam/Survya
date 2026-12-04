@@ -163,7 +163,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
           if (!resolvedTheme.logoUrl && linkedProperty.logoUrl) resolvedTheme.logoUrl = linkedProperty.logoUrl;
           if (!resolvedTheme.coverImageUrl && linkedProperty.coverImageUrl) resolvedTheme.coverImageUrl = linkedProperty.coverImageUrl;
         }
-        return {
+        return enrichPublicExperienceExtras(exp, {
           experience: {
             id: exp.id,
             tenantId: exp.tenant_id,
@@ -185,7 +185,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
           formFieldsByScreen: snapFields,
           catalogMeta,
           linkedProperty
-        };
+        });
       }
     } catch (_) {}
   }
@@ -281,7 +281,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
   const hasEntryScreen = screens.some(s => s.screenKey === exp.entry_screen_key);
   const entryScreenKey = hasEntryScreen ? exp.entry_screen_key : (screens[0]?.screenKey || exp.entry_screen_key || "welcome");
 
-  return {
+  return enrichPublicExperienceExtras(exp, {
     experience: {
       id: exp.id,
       tenantId: exp.tenant_id,
@@ -301,6 +301,103 @@ function getPublicExperience(slug, { versionId = null } = {}) {
     formFieldsByScreen,
     catalogMeta,
     linkedProperty
+  });
+}
+
+/**
+ * Enriches public experience payload with tenant rate plans, add-ons, FAQs, pricing mode, and map URL.
+ */
+function enrichPublicExperienceExtras(exp, payload) {
+  const tenantId = Number(exp.tenant_id || 1);
+  const domainUpper = String(exp.domain_type || "").toUpperCase();
+  const linkedProperty = payload.linkedProperty || null;
+
+  let ratePlans = [];
+  let addOns = [];
+  let faqs = [];
+
+  try {
+    if (domainUpper === "HOSPITALITY" && linkedProperty?.id) {
+      ratePlans = db.prepare(`
+        SELECT id, name, code, meal_plan, description, cancellation_policy, is_refundable
+        FROM hospitality_rate_plans
+        WHERE property_id = ? AND tenant_id = ? AND is_active = 1
+        ORDER BY id ASC
+      `).all(linkedProperty.id, tenantId);
+    }
+  } catch (_) {}
+
+  try {
+    const addonRows = db.prepare(`
+      SELECT a.id, a.group_id, a.name, a.description, a.image_url, a.price, a.price_mode, a.gst_percent, a.max_quantity,
+             g.name as group_name, g.title as group_title
+      FROM catalog_addons a
+      JOIN catalog_addon_groups g ON g.id = a.group_id
+      WHERE a.tenant_id = ? AND COALESCE(a.delete_status, 0) = 0 AND COALESCE(g.delete_status, 0) = 0
+        AND a.is_available = 1
+      ORDER BY a.display_order ASC, a.id ASC
+      LIMIT 30
+    `).all(tenantId);
+    addOns = addonRows.map((r) => ({
+      id: r.id,
+      groupId: r.group_id,
+      groupName: r.group_title || r.group_name || "Add-Ons",
+      name: r.name,
+      description: r.description || "",
+      imageUrl: r.image_url || null,
+      price: Number(r.price || 0),
+      priceMode: r.price_mode || "FIXED",
+      gstPercent: Number(r.gst_percent || 0),
+      maxQuantity: Number(r.max_quantity || 10)
+    }));
+  } catch (_) {}
+
+  try {
+    if (domainUpper === "HOSPITALITY" && linkedProperty?.id) {
+      faqs = db.prepare(`
+        SELECT id, category, question, answer
+        FROM hospitality_faqs
+        WHERE property_id = ? AND tenant_id = ? AND is_active = 1
+        ORDER BY display_order ASC, id ASC
+        LIMIT 12
+      `).all(linkedProperty.id, tenantId);
+    }
+    if (faqs.length === 0) {
+      const kbRows = db.prepare(`
+        SELECT id, title as question, content_text as answer, source_type as category
+        FROM ai_knowledge_sources
+        WHERE tenant_id = ? AND COALESCE(active_status, 1) = 1 AND COALESCE(delete_status, 0) = 0
+        ORDER BY id ASC
+        LIMIT 8
+      `).all(tenantId);
+      faqs = kbRows;
+    }
+  } catch (_) {}
+
+  let pricingMode = domainUpper === "HOSPITALITY"
+    ? "PER_NIGHT"
+    : (domainUpper === "CLASSES" ? "PER_SEAT" : (domainUpper === "APPOINTMENTS" ? "PER_SLOT" : "PER_UNIT_MOQ"));
+  try {
+    const firstItem = db.prepare(`
+      SELECT pricing_mode FROM catalog_items
+      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 AND COALESCE(active_status, 1) = 1
+      ORDER BY id ASC LIMIT 1
+    `).get(tenantId);
+    if (firstItem?.pricing_mode && domainUpper !== "HOSPITALITY") {
+      pricingMode = firstItem.pricing_mode;
+    }
+  } catch (_) {}
+
+  return {
+    ...payload,
+    experience: {
+      ...payload.experience,
+      pricingMode,
+      faqs
+    },
+    ratePlans,
+    addOns,
+    faqs
   };
 }
 
@@ -356,8 +453,16 @@ function getLinkedPropertyPayload(exp) {
   return {
     id: prop.id,
     name: prop.name,
+    description: prop.description || null,
+    address: prop.address || null,
     city: prop.city || prop.district || null,
     state: prop.state || null,
+    country: prop.country || "India",
+    latitude: prop.latitude || null,
+    longitude: prop.longitude || null,
+    directionsUrl: (prop.latitude && prop.longitude)
+      ? `https://www.google.com/maps?q=${prop.latitude},${prop.longitude}`
+      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([prop.name, prop.address, prop.city, prop.state].filter(Boolean).join(", "))}`,
     phone: prop.phone || null,
     email: prop.email || null,
     checkInTime: prop.check_in_time || "14:00",
@@ -1747,12 +1852,501 @@ function switchChannelOwner(slug, { sessionToken, targetChannel = "WHATSAPP", no
   };
 }
 
+/**
+ * Live Visual Calendar Availability (supports Hospitality PER_NIGHT & Universal PER_SEAT / PER_SLOT)
+ */
+function getPublicAvailability(slug, query = {}) {
+  const { experience, linkedProperty } = getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+  const qty = Math.max(1, Number(query.quantity || query.rooms || 1));
+
+  const today = new Date();
+  const defaultStart = today.toISOString().slice(0, 10);
+  const defaultEndDate = new Date(today.getTime() + 45 * 86400000).toISOString().slice(0, 10);
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(query.startDate || "")) ? String(query.startDate) : defaultStart;
+  const endDate = /^\d{4}-\d{2}-\d{2}$/.test(String(query.endDate || "")) ? String(query.endDate) : defaultEndDate;
+
+  const hospitalityAvailabilityService = require("../hospitalityAvailabilityService");
+  const datesList = hospitalityAvailabilityService.getDatesInRange(startDate, endDate, true);
+  const domainUpper = String(experience.domainType || "").toUpperCase();
+
+  if (domainUpper === "HOSPITALITY" && linkedProperty?.id) {
+    const gridData = hospitalityAvailabilityService.getInventoryGrid(linkedProperty.id, startDate, endDate, tenantId);
+    const targetRoomId = query.roomTypeId ? Number(query.roomTypeId) : (query.offeringId ? Number(query.offeringId) : null);
+
+    const days = datesList.map((dateStr) => {
+      const matchingRows = targetRoomId
+        ? gridData.grid.filter((r) => Number(r.room_type_id) === targetRoomId)
+        : gridData.grid;
+
+      let maxSellable = 0;
+      let minRate = null;
+      let anyBlocked = false;
+
+      for (const row of matchingRows) {
+        const cell = row.dates?.[dateStr];
+        if (!cell) continue;
+        const sellable = Number(cell.is_closed ? 0 : (cell.sellable ?? 0));
+        if (sellable > maxSellable) maxSellable = sellable;
+        if (Number(cell.blocked || 0) > 0 || Number(cell.is_closed || 0) === 1) anyBlocked = true;
+        const rate = Number(cell.rate || row.base_rate || 0);
+        if (rate > 0 && (minRate === null || rate < minRate)) minRate = rate;
+      }
+
+      const available = matchingRows.length === 0 ? true : maxSellable >= qty;
+      return {
+        date: dateStr,
+        available,
+        soldOut: !available,
+        blocked: anyBlocked && !available,
+        sellableUnits: maxSellable,
+        minRate
+      };
+    });
+
+    return {
+      success: true,
+      mode: "PER_NIGHT",
+      propertyId: linkedProperty.id,
+      startDate,
+      endDate,
+      quantity: qty,
+      days
+    };
+  }
+
+  // PER_SEAT / PER_SLOT catalog availability
+  let slotRows = [];
+  try {
+    const itemFilterId = Number(query.offeringId || 0) || null;
+    slotRows = db.prepare(`
+      SELECT slot_date, total_capacity, booked_capacity, held_capacity, is_blocked
+      FROM catalog_availability_slots
+      WHERE tenant_id = ?
+        AND slot_date >= ? AND slot_date <= ?
+        AND COALESCE(is_active, 1) = 1 AND COALESCE(delete_status, 0) = 0
+        ${itemFilterId ? "AND catalog_item_id = ?" : ""}
+    `).all(...(itemFilterId ? [tenantId, startDate, endDate, itemFilterId] : [tenantId, startDate, endDate]));
+  } catch (_) {}
+
+  const slotsByDate = new Map();
+  for (const s of slotRows) {
+    const dStr = s.slot_date instanceof Date ? s.slot_date.toISOString().slice(0, 10) : String(s.slot_date || "").slice(0, 10);
+    if (!slotsByDate.has(dStr)) slotsByDate.set(dStr, { openCapacity: 0, blockedCount: 0, slotCount: 0 });
+    const entry = slotsByDate.get(dStr);
+    entry.slotCount += 1;
+    if (Number(s.is_blocked) === 1) {
+      entry.blockedCount += 1;
+    } else {
+      entry.openCapacity += Math.max(0, Number(s.total_capacity || 0) - Number(s.booked_capacity || 0) - Number(s.held_capacity || 0));
+    }
+  }
+
+  const days = datesList.map((dateStr) => {
+    const info = slotsByDate.get(dateStr);
+    if (!info) {
+      return { date: dateStr, available: true, soldOut: false, blocked: false, sellableUnits: 10 };
+    }
+    const available = info.openCapacity >= qty;
+    return {
+      date: dateStr,
+      available,
+      soldOut: !available,
+      blocked: info.blockedCount > 0 && !available,
+      sellableUnits: info.openCapacity
+    };
+  });
+
+  return {
+    success: true,
+    mode: experience.pricingMode || "PER_SLOT",
+    startDate,
+    endDate,
+    quantity: qty,
+    days
+  };
+}
+
+/**
+ * Computes authoritative live quote including meal plans, catalog add-ons, approved negotiated rates, and GST.
+ */
+function calculatePublicQuote(slug, payload = {}) {
+  const { experience, linkedProperty } = getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+  const unifiedCatalogService = require("../universal/unifiedCatalogService");
+
+  const resolvedPayload = {
+    ...payload,
+    propertyId: payload.propertyId || linkedProperty?.id || undefined
+  };
+
+  const baseQuote = unifiedCatalogService.calculateUnifiedQuote(tenantId, resolvedPayload);
+
+  // Check if an approved, unexpired rate negotiation applies cleanly
+  let appliedNegotiation = null;
+  const negId = Number(payload.negotiationId || 0);
+  if (negId > 0) {
+    try {
+      const neg = db.prepare(`
+        SELECT * FROM inapp_rate_negotiations
+        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(negId, tenantId);
+
+      if (neg && ["AUTO_APPROVED", "AGENT_APPROVED", "ACCEPTED"].includes(neg.status)) {
+        const notExpired = !neg.valid_until || new Date(neg.valid_until).getTime() > Date.now();
+        if (notExpired) {
+          appliedNegotiation = neg;
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (appliedNegotiation) {
+    const negUnit = Number(
+      appliedNegotiation.approved_final_price ??
+      appliedNegotiation.agent_counter_price ??
+      appliedNegotiation.customer_offer_price ??
+      0
+    );
+    const listSubtotal = Number(baseQuote.itemsSubtotal ?? baseQuote.netSubtotal ?? 0);
+    const nights = Number(baseQuote.nights || 1);
+    const qty = Math.max(1, Number(payload.quantity || payload.rooms || baseQuote.items?.[0]?.quantity || 1));
+    const addonsSub = Number(baseQuote.addonsSubtotal || 0);
+    const addonsGst = addonsSub > 0 && baseQuote.totalGst > 0
+      ? Number(((addonsSub / Math.max(1, listSubtotal + addonsSub)) * baseQuote.totalGst).toFixed(2))
+      : 0;
+
+    if (negUnit > 0) {
+      const newItemsSub = Math.round(negUnit * nights * qty * 100) / 100;
+      const savings = Math.max(0, Math.round((listSubtotal - newItemsSub) * 100) / 100);
+      const gstPct = Number(baseQuote.gstPercent ?? baseQuote.taxPercent ?? 12);
+      const newItemsGst = Math.round(((newItemsSub * gstPct) / 100) * 100) / 100;
+      const combinedSub = Math.round((newItemsSub + addonsSub) * 100) / 100;
+      const combinedGst = Math.round((newItemsGst + addonsGst) * 100) / 100;
+      const combinedGrand = Math.round((combinedSub + combinedGst) * 100) / 100;
+
+      return {
+        ...baseQuote,
+        listItemsSubtotal: listSubtotal,
+        itemsSubtotal: newItemsSub,
+        negotiatedSavings: savings,
+        negotiationId: appliedNegotiation.id,
+        negotiatedUnitPrice: negUnit,
+        netSubtotal: combinedSub,
+        totalGst: combinedGst,
+        grandTotal: combinedGrand
+      };
+    }
+  }
+
+  return {
+    ...baseQuote,
+    listItemsSubtotal: Number(baseQuote.itemsSubtotal ?? baseQuote.netSubtotal ?? 0),
+    negotiatedSavings: 0
+  };
+}
+
+/**
+ * Returning-Guest Tracker: merges bookings, enquiries, and negotiations for My Activity.
+ */
+function getVisitorActivity(slug, { sessionToken = null, phone = null } = {}) {
+  const { experience, linkedProperty } = getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+
+  let session = null;
+  if (sessionToken) {
+    session = db.prepare(`
+      SELECT * FROM inapp_sessions
+      WHERE session_token = ? AND experience_id = ? AND delete_status = 0
+      LIMIT 1
+    `).get(String(sessionToken).trim(), experience.id);
+  }
+
+  const cleanPhoneDigits = String(phone || session?.visitor_phone || "").replace(/\D/g, "");
+  const tail10 = cleanPhoneDigits.length >= 10 ? cleanPhoneDigits.slice(-10) : cleanPhoneDigits;
+
+  if (!session && (!tail10 || tail10.length < 8)) {
+    return { success: true, items: [], phoneMatched: null };
+  }
+
+  let txns = [];
+  try {
+    if (session && tail10) {
+      txns = db.prepare(`
+        SELECT * FROM universal_transactions
+        WHERE tenant_id = ? AND delete_status = 0
+          AND (inapp_session_id = ? OR customer_phone LIKE ?)
+        ORDER BY id DESC LIMIT 20
+      `).all(tenantId, String(session.id), `%${tail10}%`);
+    } else if (session) {
+      txns = db.prepare(`
+        SELECT * FROM universal_transactions
+        WHERE tenant_id = ? AND delete_status = 0 AND inapp_session_id = ?
+        ORDER BY id DESC LIMIT 20
+      `).all(tenantId, String(session.id));
+    } else if (tail10) {
+      txns = db.prepare(`
+        SELECT * FROM universal_transactions
+        WHERE tenant_id = ? AND delete_status = 0 AND customer_phone LIKE ?
+        ORDER BY id DESC LIMIT 20
+      `).all(tenantId, `%${tail10}%`);
+    }
+  } catch (_) {}
+
+  const items = txns.map((t) => {
+    const meta = (() => {
+      try {
+        return typeof t.metadata_json === "string" ? JSON.parse(t.metadata_json || "{}") : (t.metadata_json || {});
+      } catch (_) {
+        return {};
+      }
+    })();
+
+    const fStatus = String(t.fulfillment_status || "NEW").toUpperCase();
+    const isConfirmed = ["CONFIRMED", "CHECKED_IN", "COMPLETED"].includes(fStatus);
+    const hasRateLocked = Boolean(meta.negotiationId || meta.approvedFinalPrice || t.payment_status === "PAID" || isConfirmed);
+
+    return {
+      id: t.id,
+      referenceCode: t.reference_code,
+      title: meta.selectedItemTitle || meta.experienceName || t.transaction_type || "Reservation",
+      customerName: t.customer_name || session?.visitor_name || "Guest",
+      customerPhone: t.customer_phone,
+      checkIn: t.service_date || null,
+      checkOut: t.service_end_date || null,
+      subtotal: Number(t.subtotal_amount || 0),
+      addonsAmount: Number(t.addons_amount || 0),
+      discountAmount: Number(t.discount_amount || 0),
+      taxAmount: Number(t.tax_amount || 0),
+      grandTotal: Number(t.grand_total || 0),
+      currency: t.currency || "INR",
+      paymentStatus: t.payment_status || "UNPAID",
+      fulfillmentStatus: fStatus,
+      receiptUrl: `/api/v1/public/receipt/${encodeURIComponent(t.reference_code)}`,
+      directionsUrl: linkedProperty?.directionsUrl || null,
+      businessPhone: linkedProperty?.phone || null,
+      createdAt: t.created_at,
+      timeline: [
+        { key: "REQUEST_LOGGED", label: "Request Logged", done: true },
+        { key: "RATE_LOCKED", label: "Rate Locked", done: hasRateLocked },
+        { key: "CONFIRMED", label: "Confirmed / Check-In", done: isConfirmed }
+      ]
+    };
+  });
+
+  // Also include recent un-checked-out rate negotiations for visibility
+  try {
+    if (session?.id) {
+      const negs = db.prepare(`
+        SELECT * FROM inapp_rate_negotiations
+        WHERE session_id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        ORDER BY id DESC LIMIT 5
+      `).all(session.id, tenantId);
+
+      for (const n of negs) {
+        if (items.some((x) => String(x.referenceCode) === String(n.reference_code))) continue;
+        const rateLocked = ["AUTO_APPROVED", "AGENT_APPROVED", "ACCEPTED"].includes(String(n.status || "").toUpperCase());
+        items.push({
+          id: `neg_${n.id}`,
+          referenceCode: n.reference_code,
+          title: `${n.item_title} (Rate Request)`,
+          customerName: session.visitor_name || "Guest",
+          customerPhone: n.phone || session.visitor_phone,
+          subtotal: Number(n.approved_final_price || n.customer_offer_price || 0) * Math.max(1, Number(n.quantity || 1)),
+          taxAmount: 0,
+          grandTotal: Number(n.approved_final_price || n.customer_offer_price || 0) * Math.max(1, Number(n.quantity || 1)),
+          currency: "INR",
+          paymentStatus: "UNPAID",
+          fulfillmentStatus: n.status,
+          receiptUrl: null,
+          directionsUrl: linkedProperty?.directionsUrl || null,
+          businessPhone: linkedProperty?.phone || null,
+          createdAt: n.created_at,
+          timeline: [
+            { key: "REQUEST_LOGGED", label: "Request Logged", done: true },
+            { key: "RATE_LOCKED", label: "Rate Locked", done: rateLocked },
+            { key: "CONFIRMED", label: "Confirmed / Check-In", done: false }
+          ]
+        });
+      }
+    }
+  } catch (_) {}
+
+  return {
+    success: true,
+    phoneMatched: cleanPhoneDigits || null,
+    items
+  };
+}
+
+/**
+ * Atomic 1-Tap Checkout Completion from the Mobile App Shell CheckoutBottomSheet.
+ */
+async function completePublicBooking(slug, payload = {}) {
+  const { experience, screens, linkedProperty } = getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+
+  const guestName = String(payload.guestName || payload.name || "").trim();
+  const guestPhoneRaw = String(payload.guestPhone || payload.phone || "").trim();
+  const cleanPhone = guestPhoneRaw.replace(/\D/g, "");
+  if (!guestName) {
+    const err = new Error("Guest name is required to confirm your request.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (cleanPhone.length < 8) {
+    const err = new Error("Valid WhatsApp phone number is required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // Ensure an active visitor session exists
+  const sessRes = startOrResumeSession(slug, {
+    sessionToken: payload.sessionToken || null,
+    contactPhone: cleanPhone,
+    contactName: guestName,
+    demoMode: Boolean(payload.demoMode),
+    initialData: {
+      full_name: guestName,
+      whatsapp_phone: cleanPhone,
+      email: payload.guestEmail || payload.email || null
+    }
+  });
+  const activeSessionToken = sessRes.sessionToken;
+
+  const quote = calculatePublicQuote(slug, payload);
+  const terminalScreen =
+    screens.find((s) => s.screenKey === "confirmation" || s.screenType === "CONFIRMATION" || s.config?.isTerminal) ||
+    screens[screens.length - 1] ||
+    null;
+
+  const bookingValues = {
+    full_name: guestName,
+    whatsapp_phone: cleanPhone,
+    email: payload.guestEmail || payload.email || undefined,
+    notes: payload.notes || undefined,
+    check_in_date: payload.checkIn || quote.checkIn || undefined,
+    check_out_date: payload.checkOut || quote.checkOut || undefined,
+    nights: quote.nights || payload.nights || 1,
+    quantity: Math.max(1, Number(payload.quantity || payload.rooms || 1)),
+    adults: Math.max(1, Number(payload.adults || payload.guests || 2)),
+    selectedItemId: payload.offeringId || payload.roomTypeId || quote.roomTypeId || undefined,
+    selectedItemTitle: quote.items?.[0]?.title || payload.offeringTitle || "Selection",
+    ratePlanId: payload.ratePlanId || undefined,
+    mealPlan: payload.mealPlan || undefined,
+    addOns: Array.isArray(payload.addOns) ? payload.addOns : [],
+    addonsSubtotal: quote.addonsSubtotal || 0,
+    negotiationId: quote.negotiationId || payload.negotiationId || undefined,
+    negotiatedPrice: quote.negotiatedUnitPrice || undefined,
+    negotiatedSavings: quote.negotiatedSavings || 0,
+    subtotal: quote.netSubtotal || quote.itemsSubtotal || 0,
+    taxAmount: quote.totalGst || 0,
+    grandTotal: quote.grandTotal || 0,
+    checkout_complete: true
+  };
+
+  const navRes = await navigateSession(slug, {
+    sessionToken: activeSessionToken,
+    fromScreenKey: sessRes.currentScreenKey || "welcome",
+    action: "COMPLETE",
+    targetScreenKey: terminalScreen?.screenKey || "confirmation",
+    formValues: bookingValues,
+    selectedItemId: bookingValues.selectedItemId
+  });
+
+  // Patch discount/addons onto universal_transactions row when present
+  const refCode = navRes.goalOutcome?.referenceCode || navRes.stateData?.referenceCode || null;
+  if (refCode && (quote.addonsSubtotal > 0 || quote.negotiatedSavings > 0)) {
+    try {
+      db.prepare(`
+        UPDATE universal_transactions
+        SET addons_amount = ?, discount_amount = ?
+        WHERE tenant_id = ? AND reference_code = ?
+      `).run(quote.addonsSubtotal || 0, quote.negotiatedSavings || 0, tenantId, refCode);
+    } catch (_) {}
+  }
+
+  // Send back WhatsApp confirmation when launched from WhatsApp / phone available
+  let waConfirmation = null;
+  try {
+    waConfirmation = await dispatchWhatsappConfirmation(activeSessionToken, navRes, {
+      isSimulation: Boolean(payload.isSimulation)
+    });
+  } catch (_) {}
+
+  try {
+    const { emitWorkflowEvent } = require("../../workflows/eventBus");
+    emitWorkflowEvent(tenantId, "booking.confirmed", {
+      referenceCode: refCode,
+      customerPhone: cleanPhone,
+      customerName: guestName,
+      grandTotal: quote.grandTotal,
+      experienceSlug: slug,
+      isSimulation: Boolean(payload.isSimulation)
+    });
+  } catch (_) {}
+
+  return {
+    success: true,
+    sessionToken: activeSessionToken,
+    referenceCode: refCode,
+    receiptUrl: refCode ? `/api/v1/public/receipt/${encodeURIComponent(refCode)}` : null,
+    quote,
+    goalOutcome: navRes.goalOutcome,
+    reservationDetails: navRes.stateData?.reservation_details || null,
+    directionsUrl: linkedProperty?.directionsUrl || null,
+    whatsappConfirmation: waConfirmation
+  };
+}
+
+/**
+ * Generates dynamic per-tenant W3C PWA Web App Manifest JSON.
+ */
+function getExperienceManifest(slug) {
+  const { experience, linkedProperty } = getPublicExperience(slug);
+  const fullName = String(experience.name || "Survya Concierge").trim();
+  const shortName = fullName.length > 16 ? `${fullName.slice(0, 15).trim()}…` : fullName;
+  const primaryColor = /^#[0-9A-Fa-f]{3,8}$/.test(String(experience.theme?.primaryColor || ""))
+    ? experience.theme.primaryColor
+    : "#2F5219";
+  const logoUrl = experience.theme?.logoUrl || linkedProperty?.logoUrl || null;
+
+  const icons = logoUrl
+    ? [
+        { src: logoUrl, sizes: "192x192", purpose: "any" },
+        { src: logoUrl, sizes: "512x512", purpose: "any maskable" }
+      ]
+    : [
+        { src: "/favicon.ico", sizes: "64x64 32x32 24x24 16x16", type: "image/x-icon" }
+      ];
+
+  return {
+    id: `/x/${experience.slug}`,
+    name: fullName,
+    short_name: shortName,
+    description: linkedProperty?.description || `${fullName} Mobile Concierge & Direct Booking App`,
+    start_url: `/x/${experience.slug}`,
+    scope: `/x/${experience.slug}`,
+    display: "standalone",
+    orientation: "portrait",
+    theme_color: primaryColor,
+    background_color: "#FFFFFF",
+    icons
+  };
+}
+
 module.exports = {
   getPublicExperience,
   resolveLinkedPropertyForExperience,
   getLinkedPropertyPayload,
   startOrResumeSession,
   getCatalogItems,
+  getPublicAvailability,
+  calculatePublicQuote,
+  getVisitorActivity,
+  completePublicBooking,
+  getExperienceManifest,
   navigateSession,
   createLinkedSession,
   syncInappCompletionToFlowSession,

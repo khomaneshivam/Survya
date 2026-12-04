@@ -114,31 +114,27 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
 
   if (itemId > 0) {
     try {
-      const unifiedCatalogService = require("../universal/unifiedCatalogService");
-      let propertyId = null;
-      if (experience?.domain_type === "HOSPITALITY") {
-        const room = db.prepare("SELECT id, property_id FROM room_types WHERE id = ? AND tenant_id = ?").get(itemId, tenantId);
-        if (room?.property_id) {
-          propertyId = room.property_id;
-        } else {
-          const { resolveLinkedPropertyForExperience } = require("../inapp/inappRuntimeService");
-          propertyId = resolveLinkedPropertyForExperience(tenantId, experience?.business_entity_id)?.id || 1;
-        }
-      }
-      const unifiedQuote = unifiedCatalogService.calculateUnifiedQuote(tenantId, {
-        itemId,
-        roomTypeId: experience?.domain_type === "HOSPITALITY" ? itemId : null,
-        propertyId,
-        items: [{ itemId, quantity: qty }],
-        addOns: Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : [],
-        checkIn: checkIn || null,
-        checkOut: checkOut || null,
-        nights,
-        adults: guests,
-        rooms: qty,
-        quantity: qty,
-        promoCode: stateData.promo_code || null
-      });
+      const { calculatePublicQuote } = require("../inapp/inappRuntimeService");
+      const unifiedQuote = experience?.slug
+        ? calculatePublicQuote(experience.slug, {
+            itemId,
+            roomTypeId: experience?.domain_type === "HOSPITALITY" ? itemId : null,
+            offeringId: itemId,
+            addOns: Array.isArray(stateData.addOns)
+              ? stateData.addOns
+              : (Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : []),
+            checkIn: checkIn || null,
+            checkOut: checkOut || null,
+            nights,
+            adults: guests,
+            rooms: qty,
+            quantity: qty,
+            ratePlanId: stateData.ratePlanId || stateData.rate_plan_id || null,
+            mealPlan: stateData.mealPlan || stateData.meal_plan || null,
+            negotiationId: stateData.negotiationId || null,
+            promoCode: stateData.promo_code || null
+          })
+        : null;
       if (unifiedQuote && Number(unifiedQuote.grandTotal) > 0) {
         return {
           grandTotal: Number(unifiedQuote.grandTotal) || 0,
@@ -473,7 +469,16 @@ function recordGoalCompletion({
           pricing.currency || "INR",
           fulfillmentStatus,
           `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`,
-          JSON.stringify({ experienceId: experience.id, slug: experience.slug, goalType, nights })
+          JSON.stringify({
+            experienceId: experience.id,
+            slug: experience.slug,
+            goalType,
+            nights,
+            selectedItemTitle: stateData.selectedItemTitle || null,
+            negotiationId: stateData.negotiationId || null,
+            mealPlan: stateData.mealPlan || null,
+            ratePlanId: stateData.ratePlanId || null
+          })
         );
 
         const itemTitle = stateData.selectedItemTitle || (isHospitalityOrBooking ? `${experience.name} Stay` : experience.name);

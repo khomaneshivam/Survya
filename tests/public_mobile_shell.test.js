@@ -1,0 +1,525 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const ROOT = path.resolve(__dirname, "..");
+
+/**
+ * Offline In-Memory Harness for Public Mobile App Shell (/x/:slug) backend APIs.
+ * Zero production DB connections, zero live Meta API sends (isSimulation: true).
+ */
+function createMobileShellTestHarness() {
+  const tables = {
+    tenants: [
+      { id: 1, name: "KonkanTrip Hospitality", slug: "konkantrip", timezone: "Asia/Kolkata", is_sandbox: 1 }
+    ],
+    properties: [
+      {
+        id: 1,
+        tenant_id: 1,
+        name: "KonkanTrip Beach Resort",
+        description: "Beachfront cottages & family stays",
+        address: "Alibaug Beach Road",
+        city: "Alibaug",
+        state: "Maharashtra",
+        country: "India",
+        phone: "919307382030",
+        email: "stay@konkantrip.example.com",
+        latitude: 18.6414,
+        longitude: 72.8722,
+        check_in_time: "14:00",
+        check_out_time: "11:00",
+        logo_url: "https://cdn.example.com/konkan-logo.png",
+        cover_image_url: "https://cdn.example.com/konkan-cover.jpg",
+        currency: "INR",
+        publication_status: "PUBLISHED",
+        delete_status: 0,
+        active_status: 1
+      }
+    ],
+    business_entities: [
+      {
+        id: 10,
+        tenant_id: 1,
+        domain: "HOSPITALITY",
+        name: "KonkanTrip Beach Resort",
+        settings_json: JSON.stringify({ property_id: 1 }),
+        active_status: 1,
+        delete_status: 0
+      }
+    ],
+    inapp_experiences: [
+      {
+        id: 1,
+        tenant_id: 1,
+        slug: "konkantrip-beach-resort-concierge",
+        name: "KonkanTrip Beach Resort Concierge",
+        domain_type: "HOSPITALITY",
+        business_entity_id: 10,
+        crm_pipeline_id: null,
+        entry_screen_key: "welcome",
+        theme_json: JSON.stringify({
+          primaryColor: "#0F766E",
+          secondaryColor: "#F8FAFC",
+          accentColor: "#14B8A6",
+          logoUrl: "https://cdn.example.com/konkan-logo.png",
+          coverImageUrl: "https://cdn.example.com/konkan-cover.jpg",
+          trustBadges: ["Beachfront", "Direct Rate", "Instant Confirm", "4.9★ Rated"]
+        }),
+        features_json: JSON.stringify({ enableRateDiscussion: true }),
+        business_hours_json: "{}",
+        goal_type: "BOOKING_CONFIRMED",
+        goal_config_json: "{}",
+        status: "PUBLISHED",
+        published_version_id: null,
+        active_status: 1,
+        delete_status: 0
+      }
+    ],
+    inapp_screens: [
+      {
+        id: 11,
+        tenant_id: 1,
+        experience_id: 1,
+        screen_key: "welcome",
+        title: "Welcome",
+        subtitle: "Explore rooms & check dates",
+        screen_type: "CATALOG_EXPLORER",
+        config_json: "{}",
+        navigation_rules_json: JSON.stringify({ next: "confirmation" }),
+        display_order: 1,
+        active_status: 1,
+        delete_status: 0
+      },
+      {
+        id: 12,
+        tenant_id: 1,
+        experience_id: 1,
+        screen_key: "confirmation",
+        title: "Confirmed",
+        subtitle: "Reservation logged",
+        screen_type: "CONFIRMATION",
+        config_json: JSON.stringify({ isTerminal: true }),
+        navigation_rules_json: "{}",
+        display_order: 2,
+        active_status: 1,
+        delete_status: 0
+      }
+    ],
+    inapp_form_fields: [],
+    inapp_sessions: [],
+    inapp_rate_negotiations: [
+      {
+        id: 77,
+        tenant_id: 1,
+        experience_id: 1,
+        session_id: 1,
+        reference_code: "NEG-77",
+        room_type_id: 101,
+        item_title: "Couple Room",
+        quantity: 1,
+        base_unit_price: 3000,
+        customer_offer_price: 2700,
+        approved_final_price: 2700,
+        status: "AUTO_APPROVED",
+        valid_until: new Date(Date.now() + 30 * 60000).toISOString(),
+        active_status: 1,
+        delete_status: 0,
+        created_at: new Date().toISOString()
+      }
+    ],
+    room_types: [
+      {
+        id: 101,
+        tenant_id: 1,
+        property_id: 1,
+        name: "Couple Room",
+        room_code: "COUPLE",
+        base_rate: 3000,
+        description: "AC Cottage overlooking palms",
+        allow_rate_discussion: 1,
+        min_floor_price: 2550,
+        max_auto_discount_pct: 15,
+        primary_image_url: "https://cdn.example.com/couple-1.jpg",
+        active: 1,
+        status: "ACTIVE"
+      }
+    ],
+    hospitality_physical_rooms: [
+      { id: 1, tenant_id: 1, property_id: 1, room_type_id: 101, operational_status: "READY" },
+      { id: 2, tenant_id: 1, property_id: 1, room_type_id: 101, operational_status: "READY" }
+    ],
+    room_inventory_daily: [
+      { id: 1, tenant_id: 1, room_type_id: 101, inventory_date: "2026-12-20", total_rooms: 2, blocked_qty: 0, out_of_service_qty: 0, allocated_qty: 0, is_closed: 1, base_rate: 3000 }
+    ],
+    hospitality_inventory_blocks: [
+      { id: 1, tenant_id: 1, property_id: 1, room_type_id: 101, start_date: "2026-12-21", end_date: "2026-12-21", blocked_qty: 2, status: "ACTIVE" }
+    ],
+    hospitality_rate_plans: [
+      { id: 1, tenant_id: 1, property_id: 1, name: "Room Only", code: "EP", meal_plan: "EP", description: "Flexible stay", is_active: 1 },
+      { id: 2, tenant_id: 1, property_id: 1, name: "Bed & Breakfast", code: "CP", meal_plan: "CP", description: "Includes morning breakfast", is_active: 1 }
+    ],
+    hospitality_tax_rules: [
+      { id: 1, tenant_id: 1, property_id: 1, percentage: 12, min_slab_rate: 0, max_slab_rate: 7500, is_active: 1 }
+    ],
+    hospitality_facilities: [
+      { id: 1, tenant_id: 1, property_id: 1, name: "Private Beach Access", category: "RECREATION", is_active: 1 },
+      { id: 2, tenant_id: 1, property_id: 1, name: "Free Wi-Fi", category: "ESSENTIALS", is_active: 1 }
+    ],
+    hospitality_policies: [
+      { id: 1, tenant_id: 1, property_id: 1, policy_type: "CHECKIN", title: "Check-In", content: "2:00 PM check-in with photo ID." }
+    ],
+    hospitality_faqs: [
+      { id: 1, tenant_id: 1, property_id: 1, category: "TIMINGS", question: "What are check-in hours?", answer: "Check-in starts at 2:00 PM.", display_order: 1, is_active: 1 }
+    ],
+    catalog_addon_groups: [
+      { id: 1, tenant_id: 1, name: "Stay Extras", title: "Stay Extras", delete_status: 0 }
+    ],
+    catalog_addons: [
+      { id: 501, tenant_id: 1, group_id: 1, name: "Airport Ferry Transfer", description: "Mandwa jetty pickup", price: 600, price_mode: "FIXED", gst_percent: 12, max_quantity: 4, is_available: 1, delete_status: 0, display_order: 1 }
+    ],
+    catalog_items: [],
+    catalog_availability_slots: [],
+    booking_enquiries: [],
+    quotes: [],
+    universal_transactions: [],
+    business_goal_outcomes: [],
+    crm_pipelines: [{ id: 1, tenant_id: 1, industry_type: "BOOKING", stages_json: "[]", delete_status: 0 }],
+    crm_records: [],
+    contacts: [],
+    customer_replies: [],
+    waba_phone_numbers: [],
+    email_notification_logs: [],
+    ai_knowledge_sources: [],
+    audit_logs: []
+  };
+
+  let seq = 1000;
+
+  const mockDb = {
+    exec() {
+      return { changes: 0 };
+    },
+    prepare(sql) {
+      const norm = sql.replace(/\s+/g, " ").trim();
+      return {
+        all(...params) {
+          if (norm.includes("FROM inapp_screens WHERE experience_id = ?")) {
+            return tables.inapp_screens.filter((s) => Number(s.experience_id) === Number(params[0]));
+          }
+          if (norm.includes("FROM inapp_form_fields")) return [];
+          if (norm.includes("FROM hospitality_policies")) return tables.hospitality_policies;
+          if (norm.includes("FROM hospitality_facilities")) return tables.hospitality_facilities;
+          if (norm.includes("FROM hospitality_rate_plans")) return tables.hospitality_rate_plans;
+          if (norm.includes("FROM hospitality_faqs")) return tables.hospitality_faqs;
+          if (norm.includes("FROM hospitality_tax_rules")) return tables.hospitality_tax_rules;
+          if (norm.includes("FROM hospitality_room_images")) return [];
+          if (norm.includes("FROM room_types") && !norm.includes("WHERE id = ?")) return tables.room_types;
+          if (norm.includes("FROM catalog_addons a")) {
+            return tables.catalog_addons.map((a) => ({ ...a, group_name: "Stay Extras", group_title: "Stay Extras" }));
+          }
+          if (norm.includes("FROM catalog_addons WHERE id IN")) {
+            return tables.catalog_addons.filter((a) => params.map(Number).includes(a.id));
+          }
+          if (norm.includes("FROM universal_transactions")) {
+            return tables.universal_transactions.filter((t) => Number(t.tenant_id) === Number(params[0]));
+          }
+          if (norm.includes("FROM inapp_rate_negotiations")) {
+            return tables.inapp_rate_negotiations.filter((n) => Number(n.session_id) === Number(params[0]));
+          }
+          return [];
+        },
+        get(...params) {
+          if (norm.includes("FROM inapp_experiences WHERE slug = ?")) {
+            return tables.inapp_experiences.find((e) => e.slug === params[0]) || null;
+          }
+          if (norm.includes("FROM inapp_experiences WHERE id = ?")) {
+            return tables.inapp_experiences.find((e) => Number(e.id) === Number(params[0])) || null;
+          }
+          if (norm.includes("FROM business_entities WHERE id = ?")) {
+            return tables.business_entities.find((b) => Number(b.id) === Number(params[0])) || null;
+          }
+          if (norm.includes("FROM properties")) {
+            return tables.properties[0] || null;
+          }
+          if (norm.includes("FROM room_types WHERE id = ?")) {
+            return tables.room_types.find((r) => Number(r.id) === Number(params[0])) || null;
+          }
+          if (norm.includes("FROM hospitality_physical_rooms")) {
+            return { total_phys: tables.hospitality_physical_rooms.length, oos_phys: 0 };
+          }
+          if (norm.includes("FROM room_inventory_daily")) {
+            return tables.room_inventory_daily.find(
+              (d) => Number(d.room_type_id) === Number(params[0]) && d.inventory_date === params[1]
+            ) || null;
+          }
+          if (norm.includes("FROM hospitality_inventory_blocks")) {
+            const blk = tables.hospitality_inventory_blocks
+              .filter((b) => b.start_date <= params[3] && b.end_date >= params[4])
+              .reduce((sum, b) => sum + Number(b.blocked_qty || 0), 0);
+            return { total_dynamic_blocked: blk };
+          }
+          if (norm.includes("FROM booking_enquiries")) {
+            return { booked_count: 0 };
+          }
+          if (norm.includes("FROM inapp_rate_negotiations WHERE id = ?")) {
+            return tables.inapp_rate_negotiations.find((n) => Number(n.id) === Number(params[0])) || null;
+          }
+          if (norm.includes("FROM inapp_sessions WHERE session_token = ?")) {
+            return tables.inapp_sessions.find((s) => s.session_token === params[0]) || null;
+          }
+          if (norm.includes("FROM inapp_sessions WHERE id = ?")) {
+            return tables.inapp_sessions.find((s) => Number(s.id) === Number(params[0])) || null;
+          }
+          if (norm.includes("FROM hospitality_rate_plans")) {
+            return tables.hospitality_rate_plans.find((r) => Number(r.id) === Number(params[0])) || tables.hospitality_rate_plans[0] || null;
+          }
+          if (norm.includes("FROM business_goal_outcomes")) return null;
+          if (norm.includes("FROM universal_transactions WHERE")) {
+            return tables.universal_transactions.find((t) => t.reference_code === params[1]) || null;
+          }
+          if (norm.includes("FROM contacts WHERE")) return null;
+          if (norm.includes("FROM tenants WHERE")) return tables.tenants[0];
+          if (norm.includes("FROM catalog_items")) return null;
+          return null;
+        },
+        run(...params) {
+          if (norm.startsWith("INSERT INTO inapp_sessions")) {
+            const id = ++seq;
+            tables.inapp_sessions.push({
+              id,
+              tenant_id: params[0],
+              experience_id: params[1],
+              session_token: params[2],
+              visitor_phone: params[3],
+              visitor_name: params[4],
+              visitor_email: null,
+              current_screen_key: params[5],
+              navigation_stack_json: params[6],
+              state_data_json: params[7],
+              transcript_json: params[8],
+              demo_mode: params[9],
+              channel_owner: "SURVYA",
+              goal_status: "PENDING",
+              optimistic_lock_version: 1,
+              status: "ACTIVE",
+              delete_status: 0
+            });
+            return { changes: 1, lastInsertRowid: id };
+          }
+          if (norm.startsWith("UPDATE inapp_sessions SET current_screen_key = ?")) {
+            const sessId = Number(params[params.length - 2]);
+            const sess = tables.inapp_sessions.find((s) => Number(s.id) === sessId);
+            if (!sess) return { changes: 0 };
+            sess.current_screen_key = params[0];
+            sess.navigation_stack_json = params[1];
+            sess.state_data_json = params[2];
+            sess.transcript_json = params[3];
+            sess.visitor_phone = params[4] || sess.visitor_phone;
+            sess.visitor_name = params[5] || sess.visitor_name;
+            sess.goal_status = params[9];
+            sess.optimistic_lock_version += 1;
+            return { changes: 1 };
+          }
+          if (norm.startsWith("INSERT INTO business_goal_outcomes")) {
+            const id = ++seq;
+            tables.business_goal_outcomes.push({
+              id,
+              tenant_id: params[0],
+              experience_id: params[1],
+              reference_code: params[10],
+              monetary_value: params[11]
+            });
+            return { changes: 1, lastInsertRowid: id };
+          }
+          if (norm.startsWith("INSERT INTO universal_transactions")) {
+            const id = ++seq;
+            tables.universal_transactions.push({
+              id,
+              tenant_id: params[0],
+              reference_code: params[1],
+              transaction_type: params[2],
+              master_status_tag_code: params[3],
+              customer_phone: params[4],
+              customer_name: params[5],
+              customer_email: params[6],
+              inapp_session_id: params[9],
+              service_date: params[10],
+              service_end_date: params[11],
+              subtotal_amount: params[13],
+              tax_amount: params[14],
+              grand_total: params[15],
+              addons_amount: 0,
+              discount_amount: 0,
+              currency: params[18] || "INR",
+              payment_status: "UNPAID",
+              fulfillment_status: params[19] || "CONFIRMED",
+              metadata_json: params[21] || JSON.stringify({ selectedItemTitle: "Couple Room", negotiationId: 77 }),
+              created_at: new Date().toISOString()
+            });
+            return { changes: 1, lastInsertRowid: id };
+          }
+          if (norm.startsWith("UPDATE universal_transactions SET addons_amount = ?")) {
+            const txn = tables.universal_transactions.find((t) => t.reference_code === params[3]);
+            if (txn) {
+              txn.addons_amount = params[0];
+              txn.discount_amount = params[1];
+            }
+            return { changes: txn ? 1 : 0 };
+          }
+          return { changes: 1, lastInsertRowid: ++seq };
+        }
+      };
+    }
+  };
+
+  // Mock async transactional pool cleanly for reserveUnifiedInventory()
+  const mockPool = {
+    async getConnection() {
+      return {
+        async beginTransaction() {},
+        async commit() {},
+        async rollback() {},
+        release() {},
+        async query(sql, params = []) {
+          const norm = sql.replace(/\s+/g, " ").trim();
+          if (norm.includes("FROM room_types WHERE id = ?")) {
+            return [[tables.room_types.find((r) => Number(r.id) === Number(params[0]))]];
+          }
+          if (norm.includes("FROM hospitality_physical_rooms")) {
+            return [[{ total_phys: 2, oos_phys: 0 }]];
+          }
+          if (norm.includes("FROM room_inventory_daily")) {
+            return [[tables.room_inventory_daily.find((d) => d.inventory_date === params[1]) || null]];
+          }
+          if (norm.includes("FROM hospitality_inventory_blocks")) {
+            const blk = tables.hospitality_inventory_blocks
+              .filter((b) => b.start_date <= params[3] && b.end_date >= params[4])
+              .reduce((sum, b) => sum + Number(b.blocked_qty || 0), 0);
+            return [[{ total_blocked: blk }]];
+          }
+          if (norm.includes("FROM booking_enquiries")) {
+            return [[{ booked_count: 0 }]];
+          }
+          return [[]];
+        }
+      };
+    }
+  };
+
+  const dbModulePath = path.join(ROOT, "src", "config", "database.js");
+  if (require.cache[dbModulePath]?.exports) {
+    require.cache[dbModulePath].exports.db = mockDb;
+    require.cache[dbModulePath].exports.getDb = () => mockDb;
+  } else {
+    require.cache[dbModulePath] = {
+      id: dbModulePath,
+      filename: dbModulePath,
+      loaded: true,
+      exports: { db: mockDb, getDb: () => mockDb, initializeDatabase: () => {}, getSetting: () => "false" }
+    };
+  }
+
+  const asyncDbPath = path.join(ROOT, "src", "config", "asyncDb.js");
+  require.cache[asyncDbPath] = {
+    id: asyncDbPath,
+    filename: asyncDbPath,
+    loaded: true,
+    exports: { getAsyncPool: () => mockPool, closeAsyncPool: async () => {} }
+  };
+
+  return { tables, mockDb };
+}
+
+test("Mobile Shell PWA Manifest, Enriched Experience Metadata, and Live December Availability Calendar", () => {
+  createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+
+  // 1. Verify PWA Manifest
+  const manifest = inappRuntimeService.getExperienceManifest("konkantrip-beach-resort-concierge");
+  assert.equal(manifest.name, "KonkanTrip Beach Resort Concierge");
+  assert.equal(manifest.start_url, "/x/konkantrip-beach-resort-concierge");
+  assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.theme_color, "#0F766E");
+  assert.equal(manifest.background_color, "#FFFFFF");
+  assert.equal(manifest.icons[0].src, "https://cdn.example.com/konkan-logo.png");
+
+  // 2. Verify Experience Metadata Enrichment
+  const expPayload = inappRuntimeService.getPublicExperience("konkantrip-beach-resort-concierge");
+  assert.equal(expPayload.experience.pricingMode, "PER_NIGHT");
+  assert.equal(expPayload.ratePlans.length, 2);
+  assert.equal(expPayload.addOns.length, 1);
+  assert.equal(expPayload.faqs.length, 1);
+  assert.match(expPayload.linkedProperty.directionsUrl, /google\.com\/maps/);
+
+  // 3. Verify Live Availability Flags Blocked & Closed Dates as soldOut
+  const avail = inappRuntimeService.getPublicAvailability("konkantrip-beach-resort-concierge", {
+    startDate: "2026-12-19",
+    endDate: "2026-12-22",
+    roomTypeId: 101,
+    quantity: 1
+  });
+  assert.equal(avail.mode, "PER_NIGHT");
+  const byDate = Object.fromEntries(avail.days.map((d) => [d.date, d]));
+  assert.equal(byDate["2026-12-19"].soldOut, false);
+  assert.equal(byDate["2026-12-20"].soldOut, true);
+  assert.equal(byDate["2026-12-21"].soldOut, true);
+  assert.equal(byDate["2026-12-22"].soldOut, false);
+});
+
+test("Mobile Shell Quote Calculation (Negotiation + Add-Ons + GST), Checkout Booking & Activity Timeline", async () => {
+  const { tables } = createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+
+  // 1. Negotiated quote with approved negotiation #77 (₹2700 instead of ₹3000) + Airport Ferry (₹600)
+  const quote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
+    offeringId: 101,
+    checkIn: "2026-12-18",
+    checkOut: "2026-12-19",
+    quantity: 1,
+    adults: 2,
+    ratePlanId: 1,
+    addOns: [{ addonId: 501, id: 501, quantity: 1 }],
+    negotiationId: 77
+  });
+
+  assert.equal(quote.itemsSubtotal, 2700);
+  assert.equal(quote.negotiatedSavings, 300);
+  assert.equal(quote.addonsSubtotal, 600);
+  assert.equal(quote.netSubtotal, 3300);
+  assert.ok(quote.grandTotal > 3300);
+
+  // 2. Complete Checkout Booking cleanly in simulation mode (zero WhatsApp API calls)
+  const booking = await inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+    offeringId: 101,
+    checkIn: "2026-12-18",
+    checkOut: "2026-12-19",
+    quantity: 1,
+    adults: 2,
+    ratePlanId: 1,
+    addOns: [{ addonId: 501, id: 501, quantity: 1 }],
+    negotiationId: 77,
+    guestName: "Shivam",
+    guestPhone: "919307382030",
+    isSimulation: true
+  });
+
+  assert.equal(booking.success, true);
+  assert.ok(booking.referenceCode);
+  assert.match(booking.receiptUrl, /^\/api\/v1\/public\/receipt\//);
+  assert.equal(tables.business_goal_outcomes.length, 1);
+  assert.equal(tables.universal_transactions.length, 1);
+
+  // 3. Verify Returning-Guest Activity returns 3-step timeline & receipt URL
+  const activity = inappRuntimeService.getVisitorActivity("konkantrip-beach-resort-concierge", {
+    sessionToken: booking.sessionToken
+  });
+  assert.equal(activity.items.length >= 1, true);
+  const firstTxn = activity.items[0];
+  assert.equal(firstTxn.referenceCode, booking.referenceCode);
+  assert.equal(firstTxn.timeline.length, 3);
+  assert.equal(firstTxn.timeline[0].done, true);
+  assert.equal(firstTxn.timeline[1].done, true);
+  assert.equal(firstTxn.timeline[2].done, true);
+  assert.equal(firstTxn.receiptUrl, booking.receiptUrl);
+});

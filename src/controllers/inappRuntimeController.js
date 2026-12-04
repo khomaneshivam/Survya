@@ -140,12 +140,77 @@ async function switchChannel(req, res) {
   }
 }
 
+async function getManifest(req, res) {
+  try {
+    const { slug } = req.params;
+    const manifest = inappRuntimeService.getExperienceManifest(slug);
+    res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return res.status(200).json(manifest);
+  } catch (err) {
+    const statusCode = err.statusCode || 404;
+    return res.status(statusCode).json({ success: false, message: err.message });
+  }
+}
+
+async function getAvailability(req, res) {
+  try {
+    const { slug } = req.params;
+    const result = inappRuntimeService.getPublicAvailability(slug, req.query || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function calculateQuote(req, res) {
+  try {
+    const { slug } = req.params;
+    const quote = inappRuntimeService.calculatePublicQuote(slug, req.body || {});
+    return res.status(200).json({ success: true, quote });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function getActivity(req, res) {
+  try {
+    const { slug } = req.params;
+    const result = inappRuntimeService.getVisitorActivity(slug, {
+      sessionToken: req.query?.sessionToken || req.headers["x-session-token"] || null,
+      phone: req.query?.phone || null
+    });
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function bookExperience(req, res) {
+  try {
+    const { slug } = req.params;
+    const result = await inappRuntimeService.completePublicBooking(slug, req.body || {});
+    return res.status(200).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({
+      success: false,
+      code: err.code || undefined,
+      message: err.message
+    });
+  }
+}
+
 module.exports = {
   getExperience,
   handleSession,
   getCatalog,
   handleNavigate,
   redeemContinuation,
-  switchChannel
+  switchChannel,
+  getManifest,
+  getAvailability,
+  calculateQuote,
+  getActivity,
+  bookExperience
 };
 
