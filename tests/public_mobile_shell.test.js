@@ -339,6 +339,16 @@ function createMobileShellTestHarness() {
           if (norm.includes("FROM business_entities WHERE id = ?")) {
             return tables.business_entities.find((b) => Number(b.id) === Number(params[0])) || null;
           }
+          if (norm.includes("SELECT COUNT(*) as c FROM room_types WHERE property_id = ?")) {
+            return { c: tables.room_types.filter((r) => Number(r.property_id) === Number(params[0])).length };
+          }
+          if (norm.includes("FROM properties p JOIN room_types rt")) {
+            const activePropIds = new Set(tables.room_types.map((r) => Number(r.property_id)));
+            return tables.properties.find((p) => activePropIds.has(Number(p.id))) || null;
+          }
+          if (norm.includes("FROM properties WHERE id = ?")) {
+            return tables.properties.find((p) => Number(p.id) === Number(params[0])) || null;
+          }
           if (norm.includes("FROM properties")) {
             return tables.properties[0] || null;
           }
@@ -913,4 +923,33 @@ test("QA P1/P2 Regression Guards: Rate Discussion Floor Check, Authorized Owner 
   assert.equal(capturedJson.authorizedStaff.length, 1);
   assert.equal(capturedJson.authorizedStaff[0].phone, "9307382030");
   assert.equal(capturedJson.authorizedStaff[0].role, "OWNER");
+});
+
+test("DEF-002 Property Location Priority: Active Dapoli property with rooms overrides stale Alibaug entity reference", () => {
+  const { tables } = createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+
+  // Simulate stale Property #1 (Alibaug, 0 rooms) referenced by entity, while Property #2 (Dapoli) owns all active room_types
+  tables.properties = [
+    {
+      ...tables.properties[0],
+      id: 1,
+      city: "Alibaug",
+      state: "Maharashtra",
+      publication_status: "PUBLISHED"
+    },
+    {
+      ...tables.properties[0],
+      id: 2,
+      name: "KonkanTrip Beach Resort Dapoli",
+      city: "Palande Beach, Dapoli",
+      state: "Maharashtra",
+      publication_status: "PUBLISHED"
+    }
+  ];
+  tables.room_types = tables.room_types.map((r) => ({ ...r, property_id: 2 }));
+
+  const expPayload = inappRuntimeService.getPublicExperience("konkantrip-beach-resort-concierge");
+  assert.equal(expPayload.linkedProperty.id, 2);
+  assert.equal(expPayload.linkedProperty.locationLabel, "Palande Beach, Dapoli, Maharashtra");
 });

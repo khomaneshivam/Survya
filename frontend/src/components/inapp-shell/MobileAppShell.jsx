@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   X
 } from 'lucide-react';
-import { resolveDomainShellConfig, formatMoney, isDarkColor } from './domainConfig';
+import { resolveDomainShellConfig, formatMoney, isDarkColor, isMidToneColor } from './domainConfig';
 import ExploreTab from './ExploreTab';
 import GalleryTab from './GalleryTab';
 import OfferingsTab from './OfferingsTab';
@@ -44,6 +44,7 @@ export default function MobileAppShell({
   const primaryColor = theme.primaryColor || '#2F5219';
   const secondaryColor = theme.secondaryColor || '#F8FAFC';
   const isDarkCanvas = isDarkColor(secondaryColor);
+  const isMidToneCanvas = isMidToneColor(secondaryColor);
 
   const domainCfg = useMemo(
     () => resolveDomainShellConfig(experience, offerings),
@@ -424,6 +425,7 @@ export default function MobileAppShell({
               selectedOfferingId={selectedOffering?.id || null}
               selectedQuantities={selectedQuantities}
               isDarkCanvas={isDarkCanvas}
+              isMidToneCanvas={isMidToneCanvas}
               onChangeOfferingQty={handleSetOfferingQty}
               onChangeDates={({ checkIn: ci, checkOut: co }) => {
                 setCheckIn(ci);
@@ -444,6 +446,7 @@ export default function MobileAppShell({
               galleryPhotos={liveGalleryPhotos}
               domainCfg={domainCfg}
               isDarkCanvas={isDarkCanvas}
+              isMidToneCanvas={isMidToneCanvas}
               onOpenOfferingSheet={(item) => setSheetOffering(item)}
               onGoToOfferings={() => setActiveTab('offerings')}
             />

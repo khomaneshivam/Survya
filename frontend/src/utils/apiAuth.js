@@ -19,16 +19,26 @@ export function getAuthToken(overrideToken) {
 
 export function getAuthHeaders(overrideToken, extraHeaders = {}) {
   const token = getAuthToken(overrideToken);
+  let wsId = null;
+  try {
+    wsId = localStorage.getItem('workspace_id');
+  } catch (_) {}
   return {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(wsId ? { 'x-workspace-id': wsId } : {}),
     ...extraHeaders
   };
 }
 
 export async function fetchWithAuth(url, options = {}, overrideToken) {
   const token = getAuthToken(overrideToken);
+  let wsId = null;
+  try {
+    wsId = localStorage.getItem('workspace_id');
+  } catch (_) {}
   const headers = {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(wsId ? { 'x-workspace-id': wsId } : {}),
     ...(options.headers || {})
   };
   return fetch(url, {

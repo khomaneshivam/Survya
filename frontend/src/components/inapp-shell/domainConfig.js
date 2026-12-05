@@ -98,21 +98,48 @@ export function formatMoney(amount, currency = 'INR') {
   return `${symbol}${Math.round(num).toLocaleString('en-IN')}`;
 }
 
+function parseColorLuminance(colorStr = '') {
+  const raw = String(colorStr || '').trim();
+  if (!raw) return null;
+
+  const hexMatch = raw.match(/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/);
+  let r;
+  let g;
+  let b;
+  if (hexMatch) {
+    let hex = hexMatch[1];
+    if (hex.length === 3) {
+      hex = hex.split('').map((c) => c + c).join('');
+    }
+    r = parseInt(hex.slice(0, 2), 16) / 255;
+    g = parseInt(hex.slice(2, 4), 16) / 255;
+    b = parseInt(hex.slice(4, 6), 16) / 255;
+  } else {
+    const rgbMatch = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (!rgbMatch) return null;
+    r = Math.min(255, Number(rgbMatch[1])) / 255;
+    g = Math.min(255, Number(rgbMatch[2])) / 255;
+    b = Math.min(255, Number(rgbMatch[3])) / 255;
+  }
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 /**
- * Returns true if a CSS hex color is dark enough to require white/light-95 text for >= 4.5:1 / 7:1 contrast.
- * Treats mid/deep brand greens (e.g., #10B981, #059669, #0F766E, #2F5219) and dark slate/navy tones cleanly.
+ * Returns true for any colored/dark brand canvas (including emerald greens like #10B981,
+ * #059669, #16A34A, #0F766E, #2F5219) so headers/subtitles use high-contrast white text.
  */
 export function isDarkColor(colorStr = '') {
-  const raw = String(colorStr || '').trim();
-  const hexMatch = raw.match(/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/);
-  if (!hexMatch) return false;
-  let hex = hexMatch[1];
-  if (hex.length === 3) {
-    hex = hex.split('').map((c) => c + c).join('');
-  }
-  const r = parseInt(hex.slice(0, 2), 16) / 255;
-  const g = parseInt(hex.slice(2, 4), 16) / 255;
-  const b = parseInt(hex.slice(4, 6), 16) / 255;
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum < 0.42;
+  const lum = parseColorLuminance(colorStr);
+  if (lum === null) return false;
+  return lum < 0.72;
+}
+
+/**
+ * Returns true when a colored background has mid-tone luminance (0.22–0.72, e.g. #10B981)
+ * where white text benefits from a dark-green scrim to achieve >= 7:1 WCAG AAA contrast.
+ */
+export function isMidToneColor(colorStr = '') {
+  const lum = parseColorLuminance(colorStr);
+  if (lum === null) return false;
+  return lum >= 0.22 && lum < 0.72;
 }

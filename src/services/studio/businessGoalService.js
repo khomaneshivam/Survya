@@ -489,6 +489,8 @@ function recordGoalCompletion({
           `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`,
           JSON.stringify({
             experienceId: experience.id,
+            experience_id: experience.id,
+            inapp_session_id: inappSessionId ? Number(inappSessionId) : null,
             slug: experience.slug,
             goalType,
             nights,
