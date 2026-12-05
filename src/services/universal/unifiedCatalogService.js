@@ -744,27 +744,99 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
 }
 
 /**
- * Resolves a single unified offering by ID (matching room_types.id, catalog_items.id, or linked attributes_json.room_type_id).
+ * Parses numeric or prefixed offering references such as "room_2", "rt_2", "item_12", or "2".
+ */
+function parseOfferingIdRef(idOrRef) {
+  if (idOrRef === undefined || idOrRef === null || idOrRef === "") {
+    return { kindPrefix: null, numericId: 0, raw: "" };
+  }
+  const raw = String(idOrRef).trim();
+  if (/^\d+$/.test(raw)) {
+    return { kindPrefix: null, numericId: Number(raw), raw };
+  }
+  const roomMatch = raw.match(/^(?:room|rt|roomtype|category)[_-]?(\d+)$/i);
+  if (roomMatch) {
+    return { kindPrefix: "ROOM", numericId: Number(roomMatch[1]), raw };
+  }
+  const itemMatch = raw.match(/^(?:item|cat|catalog)[_-]?(\d+)$/i);
+  if (itemMatch) {
+    return { kindPrefix: "ITEM", numericId: Number(itemMatch[1]), raw };
+  }
+  const trailingDigits = raw.match(/(\d+)$/);
+  return { kindPrefix: null, numericId: trailingDigits ? Number(trailingDigits[1]) : 0, raw };
+}
+
+/**
+ * Resolves a single unified offering by ID or prefixed reference (e.g., 2, "room_2", "item_12", room_code/slug).
  */
 function getUnifiedOfferingById(tenantId = 1, idOrRef, options = {}) {
   const numericTenantId = Number(tenantId) || 1;
-  const numId = Number(idOrRef);
-  if (!numId) return null;
+  const parsed = parseOfferingIdRef(idOrRef);
+  const numId = parsed.numericId;
+  const rawStr = parsed.raw;
+  if (!numId && !rawStr) return null;
 
   const res = getUnifiedOfferings(numericTenantId, options);
-  const exact = res.offerings.find(o => Number(o.id) === numId || Number(o.catalog_item_id) === numId || Number(o.room_type_id) === numId);
+  const exact = res.offerings.find((o) => {
+    if (numId > 0) {
+      if (parsed.kindPrefix === "ROOM" && Number(o.room_type_id || o.id) === numId) return true;
+      if (parsed.kindPrefix === "ITEM" && Number(o.catalog_item_id || o.id) === numId) return true;
+      if (Number(o.id) === numId || Number(o.catalog_item_id) === numId || Number(o.room_type_id) === numId) return true;
+    }
+    if (rawStr && (String(o.code || "").toLowerCase() === rawStr.toLowerCase() || String(o.slug || "").toLowerCase() === rawStr.toLowerCase())) {
+      return true;
+    }
+    return false;
+  });
   if (exact) return exact;
 
-  // Fallback direct lookup in catalog_items (e.g., if entityId wasn't scoped to Hospitality)
-  const item = db.prepare(`
-    SELECT i.*, c.name as category_name
-    FROM catalog_items i
-    LEFT JOIN catalog_categories c ON c.id = i.category_id
-    WHERE i.id = ? AND i.tenant_id = ? AND COALESCE(i.delete_status, 0) = 0
-    LIMIT 1
-  `).get(numId, numericTenantId);
+  // Fallback direct lookup in room_types (pooled or unlinked property scope)
+  if (numId > 0 && parsed.kindPrefix !== "ITEM") {
+    const directRoom = db.prepare(`
+      SELECT rt.*, p.name as property_name, p.currency as property_currency
+      FROM room_types rt
+      LEFT JOIN properties p ON p.id = rt.property_id
+      WHERE rt.id = ? AND rt.tenant_id = ? AND COALESCE(rt.active, 1) = 1 AND COALESCE(rt.status, 'ACTIVE') != 'ARCHIVED'
+      LIMIT 1
+    `).get(numId, numericTenantId);
+    if (directRoom) {
+      return {
+        id: Number(directRoom.id),
+        room_type_id: Number(directRoom.id),
+        property_id: Number(directRoom.property_id || 1),
+        property_name: directRoom.property_name || null,
+        title: directRoom.name,
+        name: directRoom.name,
+        price: Number(directRoom.base_rate || 0),
+        basePrice: Number(directRoom.base_rate || 0),
+        base_price: Number(directRoom.base_rate || 0),
+        currency: directRoom.property_currency || "INR",
+        source: "HOSPITALITY_INVENTORY"
+      };
+    }
+  }
 
-  return item || null;
+  // Fallback direct lookup in catalog_items (e.g., if entityId wasn't scoped)
+  if (numId > 0) {
+    const item = db.prepare(`
+      SELECT i.*, c.name as category_name
+      FROM catalog_items i
+      LEFT JOIN catalog_categories c ON c.id = i.category_id
+      WHERE i.id = ? AND i.tenant_id = ? AND COALESCE(i.delete_status, 0) = 0
+      LIMIT 1
+    `).get(numId, numericTenantId);
+
+    if (item) {
+      const linkedRtId = Number(safeJsonParse(item.attributes_json, {})?.room_type_id || 0);
+      return {
+        ...item,
+        room_type_id: linkedRtId > 0 ? linkedRtId : undefined,
+        source: linkedRtId > 0 ? "HOSPITALITY_INVENTORY" : "CATALOG_ITEMS"
+      };
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -773,39 +845,66 @@ function getUnifiedOfferingById(tenantId = 1, idOrRef, options = {}) {
 /**
  * Resolves a booking/quote item entry to a Hospitality room_types row if applicable.
  */
-function resolveRoomTypeForEntry(entry = {}, numericTenantId = 1) {
-  const roomCandidate = Number(entry?.roomTypeId || entry?.room_type_id || 0);
-  if (roomCandidate > 0) {
+function resolveRoomTypeForEntry(entry = {}, numericTenantId = 1, options = {}) {
+  const roomRef = entry?.roomTypeId || entry?.room_type_id || entry?.roomCategoryId || entry?.room_category_id || null;
+  const parsedRoomRef = parseOfferingIdRef(roomRef);
+  if (parsedRoomRef.numericId > 0) {
     const directRoom = db.prepare(`
       SELECT * FROM room_types
-      WHERE id = ? AND tenant_id = ? AND active = 1
+      WHERE id = ? AND tenant_id = ? AND COALESCE(active, 1) = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
       LIMIT 1
-    `).get(roomCandidate, numericTenantId);
+    `).get(parsedRoomRef.numericId, numericTenantId);
     if (directRoom) return directRoom;
   }
 
-  const targetId = Number(entry?.offeringId || entry?.itemId || entry?.catalogItemId || roomCandidate || 0);
-  if (targetId <= 0) return null;
+  const targetRaw = entry?.offeringId || entry?.itemId || entry?.catalogItemId || entry?.resourceId || roomRef || null;
+  const parsedTarget = parseOfferingIdRef(targetRaw);
+  const targetId = parsedTarget.numericId;
+  if (!targetId && !parsedTarget.raw) return null;
 
-  const byTarget = db.prepare(`
-    SELECT * FROM room_types
-    WHERE id = ? AND tenant_id = ? AND active = 1
-    LIMIT 1
-  `).get(targetId, numericTenantId);
-  if (byTarget) return byTarget;
-
-  const catRow = db.prepare(`
-    SELECT attributes_json FROM catalog_items
-    WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
-    LIMIT 1
-  `).get(targetId, numericTenantId);
-  const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
-  if (linkedRtId > 0) {
-    return db.prepare(`
+  // Prefer unified offering resolution first (prevents room_types vs catalog_items ID collisions & handles prefixed refs)
+  const unifiedMatch = getUnifiedOfferingById(numericTenantId, targetRaw, options);
+  if (unifiedMatch && Number(unifiedMatch.room_type_id || 0) > 0) {
+    const rt = db.prepare(`
       SELECT * FROM room_types
-      WHERE id = ? AND tenant_id = ? AND active = 1
+      WHERE id = ? AND tenant_id = ? AND COALESCE(active, 1) = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
       LIMIT 1
-    `).get(linkedRtId, numericTenantId) || null;
+    `).get(Number(unifiedMatch.room_type_id), numericTenantId);
+    if (rt) return rt;
+  }
+
+  if (targetId > 0 && parsedTarget.kindPrefix !== "ITEM") {
+    const byTarget = db.prepare(`
+      SELECT * FROM room_types
+      WHERE id = ? AND tenant_id = ? AND COALESCE(active, 1) = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
+      LIMIT 1
+    `).get(targetId, numericTenantId);
+    if (byTarget) return byTarget;
+  }
+
+  if (targetId > 0) {
+    const catRow = db.prepare(`
+      SELECT title, attributes_json FROM catalog_items
+      WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(targetId, numericTenantId);
+    const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
+    if (linkedRtId > 0) {
+      const rt = db.prepare(`
+        SELECT * FROM room_types
+        WHERE id = ? AND tenant_id = ? AND COALESCE(active, 1) = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
+        LIMIT 1
+      `).get(linkedRtId, numericTenantId);
+      if (rt) return rt;
+    }
+    if (catRow?.title) {
+      const byTitle = db.prepare(`
+        SELECT * FROM room_types
+        WHERE tenant_id = ? AND LOWER(name) = LOWER(?) AND COALESCE(active, 1) = 1
+        LIMIT 1
+      `).get(numericTenantId, catRow.title);
+      if (byTitle) return byTitle;
+    }
   }
   return null;
 }
@@ -1013,9 +1112,14 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
   const roomRequestsMap = new Map();
   const catalogRequests = [];
 
+  const lookupOptions = {
+    propertyId: bookingPayload.propertyId || null,
+    entityId: bookingPayload.entityId || null
+  };
+
   for (const entry of rawItemsInput) {
     const qty = Math.max(1, Number(entry.quantity || entry.rooms || bookingPayload.quantity || bookingPayload.rooms || 1));
-    const matchedRoom = resolveRoomTypeForEntry(entry, numericTenantId);
+    const matchedRoom = resolveRoomTypeForEntry(entry, numericTenantId, lookupOptions);
     if (matchedRoom) {
       const prev = roomRequestsMap.get(matchedRoom.id);
       if (prev) {
@@ -1024,7 +1128,7 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
         roomRequestsMap.set(matchedRoom.id, { room: matchedRoom, quantity: qty });
       }
     } else {
-      const targetItemIdRaw = entry.itemId || entry.catalogItemId || entry.offeringId || null;
+      const targetItemIdRaw = entry.itemId || entry.catalogItemId || entry.offeringId || entry.resourceId || null;
       const slotId = entry.slotId || entry.slot_id || bookingPayload.slotId || bookingPayload.slot_id || null;
       if (targetItemIdRaw || slotId) {
         catalogRequests.push({ targetItemIdRaw, slotId, quantity: qty });
@@ -1055,7 +1159,7 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
         for (const reqRoom of roomRequests) {
           const resolvedRoom = reqRoom.room;
           const reqQty = reqRoom.quantity;
-          const propId = Number(bookingPayload.propertyId || resolvedRoom.property_id || 1);
+          const propId = Number(resolvedRoom.property_id || bookingPayload.propertyId || 1);
 
           const [roomRows] = await conn.query(
             `SELECT id, name, base_rate, status FROM room_types WHERE id = ? AND property_id = ? AND tenant_id = ? FOR UPDATE`,
@@ -1231,15 +1335,26 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
         }
 
         if (targetItemIdRaw) {
-          const [itemRows] = await conn.query(
-            `SELECT id, title, pricing_mode, min_order_qty, track_inventory, stock_qty, reserved_qty, is_sold_out
-             FROM catalog_items
-             WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
-            [Number(targetItemIdRaw), numericTenantId]
-          );
+          const parsedCatalogRef = parseOfferingIdRef(targetItemIdRaw);
+          const catalogNumericId = parsedCatalogRef.numericId || Number(targetItemIdRaw);
+          const [itemRows] = catalogNumericId > 0
+            ? await conn.query(
+                `SELECT id, title, pricing_mode, min_order_qty, track_inventory, stock_qty, reserved_qty, is_sold_out
+                 FROM catalog_items
+                 WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
+                [catalogNumericId, numericTenantId]
+              )
+            : [[]];
           const item = itemRows?.[0];
           if (!item) {
-            const err = new Error("Catalog item not found.");
+            console.error("[unifiedCatalogService] Offering/catalog reservation lookup failed:", {
+              slug: bookingPayload.slug || null,
+              tenantId: numericTenantId,
+              domainType: bookingPayload.domainType || null,
+              receivedItemId: targetItemIdRaw,
+              businessEntityId: bookingPayload.entityId || null
+            });
+            const err = new Error("Selected offering or room category was not found.");
             err.statusCode = 404;
             throw err;
           }

@@ -192,6 +192,13 @@ async function bookExperience(req, res) {
     const result = await inappRuntimeService.completePublicBooking(slug, req.body || {});
     return res.status(200).json(result);
   } catch (err) {
+    console.error("[inappRuntimeController] bookExperience failed:", {
+      slug: req.params?.slug,
+      receivedItemId: req.body?.offeringId || req.body?.roomTypeId || req.body?.itemId || req.body?.items?.[0]?.offeringId || null,
+      statusCode: err.statusCode || 500,
+      code: err.code || null,
+      message: err.message
+    });
     return res.status(err.statusCode || 500).json({
       success: false,
       code: err.code || undefined,
