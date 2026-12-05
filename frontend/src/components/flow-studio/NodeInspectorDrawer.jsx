@@ -1676,7 +1676,7 @@ export default function NodeInspectorDrawer({
                   >
                     <option value="NEW_LEAD">New Inbound Lead</option>
                     <option value="QUALIFIED">Qualified Prospect</option>
-                    <option value="IN_DISCUSSION">In Discussion / Negotiation</option>
+                    <option value="IN_DISCUSSION">In Discussion / Follow-Up</option>
                     <option value="WON">Deal Closed / Won</option>
                   </select>
                 </div>

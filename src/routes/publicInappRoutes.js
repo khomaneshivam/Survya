@@ -1,7 +1,6 @@
 const express = require("express");
 const router = express.Router();
 const runtimeController = require("../controllers/inappRuntimeController");
-const inappNegotiationService = require("../services/inapp/inappNegotiationService");
 const inappCallService = require("../services/inapp/inappCallService");
 const inappSseManager = require("../services/inapp/inappSseManager");
 const { db } = require("../config/database");
@@ -45,40 +44,6 @@ router.get("/:slug/stream", (req, res) => {
   res.flushHeaders();
 
   inappSseManager.addVisitorClient(sessionToken, res);
-});
-
-// =========================================================================
-// Interactive Rate Negotiation Engine
-// =========================================================================
-router.post("/:slug/negotiations", (req, res) => {
-  try {
-    const { slug } = req.params;
-    const result = inappNegotiationService.submitOffer(slug, req.body);
-    return res.status(200).json(result);
-  } catch (err) {
-    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
-  }
-});
-
-router.get("/:slug/negotiations/:id", (req, res) => {
-  try {
-    const { slug, id } = req.params;
-    const { sessionToken } = req.query;
-    const result = inappNegotiationService.getNegotiation(slug, id, sessionToken);
-    return res.status(200).json({ success: true, data: result });
-  } catch (err) {
-    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
-  }
-});
-
-router.post("/:slug/negotiations/:id/respond", (req, res) => {
-  try {
-    const { slug, id } = req.params;
-    const result = inappNegotiationService.respondToNegotiation(slug, id, req.body);
-    return res.status(200).json(result);
-  } catch (err) {
-    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
-  }
 });
 
 // =========================================================================

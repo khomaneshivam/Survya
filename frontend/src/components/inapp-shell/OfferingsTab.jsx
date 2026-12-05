@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Share2, Sparkles, SlidersHorizontal, Check } from 'lucide-react';
+import { Search, Share2, SlidersHorizontal, Check } from 'lucide-react';
 import PhotoCarouselLightbox from '../inapp-runtime/PhotoCarouselLightbox';
 import { formatMoney } from './domainConfig';
 
@@ -140,7 +140,6 @@ export default function OfferingsTab({
                 height="185px"
                 borderRadius="0px"
                 soldOut={Boolean(item.isSoldOutToday)}
-                overlayBadge={item.allowRateNegotiation ? 'Rate Discussable' : null}
               />
 
               <div style={{ padding: '12px 14px' }}>
@@ -207,8 +206,8 @@ export default function OfferingsTab({
                         cursor: 'pointer'
                       }}
                     >
-                      {item.allowRateNegotiation ? <Sparkles size={13} /> : <SlidersHorizontal size={13} />}
-                      <span>{item.allowRateNegotiation ? 'Customize & Negotiate' : 'Customize'}</span>
+                      <SlidersHorizontal size={13} />
+                      <span>Customize</span>
                     </button>
 
                     <button

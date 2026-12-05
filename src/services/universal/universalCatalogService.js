@@ -1149,7 +1149,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 18,
         description: "1,200 sq ft private villa with plunge pool, King bed, sea-view deck, and private butler service.",
         stock_qty: 4,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         auto_approve_min_price: 13000,
         hard_floor_price: 11500,
         media: [
@@ -1166,7 +1166,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 12,
         description: "Cozy cottage amidst coconut groves with private open-air jacuzzi, rain shower, and veranda.",
         stock_qty: 8,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         auto_approve_min_price: 7800,
         hard_floor_price: 7000,
         media: [
@@ -1581,7 +1581,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 5,
         description: "4,600 sq ft duplex penthouse with private sky deck, home automation, Italian marble, and 3 reserved parking bays.",
         stock_qty: 2,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         auto_approve_min_price: 36000000,
         hard_floor_price: 34000000,
         media: [
@@ -1598,7 +1598,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 5,
         description: "2,350 sq ft 3 BHK with wraparound balcony, modular kitchen, EV charger, and clubhouse membership.",
         stock_qty: 6,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         media: [
           { media_url: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800", is_primary: 1 }
         ]
@@ -1635,7 +1635,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 18,
         description: "Hands-on mastery of LangChain, LlamaIndex, MCP servers, multi-agent swarms, and fine-tuning with GPU access.",
         stock_qty: 30,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         auto_approve_min_price: 29999,
         hard_floor_price: 26000,
         media: [
@@ -1707,7 +1707,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 18,
         description: "180 GSM Kraft paper with 24 BF bursting factor, ideal for export shipments and e-commerce heavy parcels.",
         stock_qty: 25000,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         auto_approve_min_price: 24,
         hard_floor_price: 21,
         media: [
@@ -1724,7 +1724,7 @@ const SECTOR_BLUEPRINTS = {
         gst_percent: 18,
         description: "Plastic-free FSC certified paper mailer with self-adhesive tamper-proof strip.",
         stock_qty: 50000,
-        allow_rate_discussion: 1,
+        allow_rate_discussion: 0,
         auto_approve_min_price: 12,
         hard_floor_price: 10,
         media: [

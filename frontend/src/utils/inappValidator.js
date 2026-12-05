@@ -119,18 +119,20 @@ export function validateFormSubmission(fields = [], submittedValues = {}) {
       normalizedValues[key] = digitsOnly;
     }
 
-    // 6. Date Rules
-    if (inputType === "DATE" || rules.date_min_today || rules.date_after_field) {
+    // 6. Date Rules (past dates disabled by default for booking/schedule inputs unless explicitly allowed or DOB)
+    if (inputType === "DATE" || inputType === "DATE_RANGE" || rules.date_min_today || rules.date_after_field) {
       const parsed = new Date(rawVal);
       if (isNaN(parsed.getTime())) {
         fieldErrors[key] = customError || `${label} must be a valid date`;
         continue;
       }
 
-      if (rules.date_min_today) {
-        const todayUtc = new Date().toISOString().split("T")[0];
+      const allowPast = Boolean(rules.allow_past_dates) || /dob|birth/i.test(String(key));
+      if (rules.date_min_today || !allowPast) {
+        const now = new Date();
+        const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
         const valDateStr = typeof rawVal === "string" ? rawVal.split("T")[0] : parsed.toISOString().split("T")[0];
-        if (valDateStr < todayUtc) {
+        if (valDateStr < todayLocal) {
           fieldErrors[key] = customError || `${label} cannot be in the past`;
           continue;
         }

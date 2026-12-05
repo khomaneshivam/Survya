@@ -73,7 +73,6 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
     },
     features: {
       enablePriceFilter: initialFeatures.enablePriceFilter !== false,
-      enableRateDiscussion: initialFeatures.enableRateDiscussion !== false,
       enableCallbacks: initialFeatures.enableCallbacks !== false,
       enableLiveChat: initialFeatures.enableLiveChat !== false
     },
@@ -597,7 +596,7 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
       <Card>
         <CardHeader
           title="Interactive Feature Toggles & Business Hours"
-          subtitle="Enable dynamic price sliders, live negotiations, and Indian Standard Time operational hours."
+          subtitle="Enable dynamic price sliders, callback requests, live chat, and Indian Standard Time operational hours."
         />
         <CardBody>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginBottom: '20px' }}>
@@ -608,15 +607,6 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
                 onChange={() => handleFeatureToggle('enablePriceFilter')}
               />
               <span style={{ fontSize: '13px', fontWeight: '500' }}>Price Range Slider Filter</span>
-            </label>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={formData.features.enableRateDiscussion}
-                onChange={() => handleFeatureToggle('enableRateDiscussion')}
-              />
-              <span style={{ fontSize: '13px', fontWeight: '500' }}>Live Rate Negotiation</span>
             </label>
 
             <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>

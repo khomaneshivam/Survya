@@ -73,7 +73,7 @@ const DOMAIN_CATALOG = Object.freeze([
     sidebarLabel: "Wholesale & RFQs",
     studioBlueprintKey: "service-quotation",
     tagline: "Tiered bulk MOQ pricing, dynamic RFQ quotations, and lead qualification",
-    highlights: ["Bulk Tier Volume Discounts", "Instant RFQ Quotations", "Rate Negotiation Desk"]
+    highlights: ["Bulk Tier Volume Discounts", "Instant RFQ Quotations", "Dedicated B2B Intake"]
   }
 ]);
 

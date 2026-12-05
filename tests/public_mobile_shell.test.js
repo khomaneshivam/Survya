@@ -444,9 +444,10 @@ test("Mobile Shell PWA Manifest, Enriched Experience Metadata, and Live December
   assert.equal(manifest.background_color, "#FFFFFF");
   assert.equal(manifest.icons[0].src, "https://cdn.example.com/konkan-logo.png");
 
-  // 2. Verify Experience Metadata Enrichment
+  // 2. Verify Experience Metadata Enrichment (with Rate Discussion disabled)
   const expPayload = inappRuntimeService.getPublicExperience("konkantrip-beach-resort-concierge");
   assert.equal(expPayload.experience.pricingMode, "PER_NIGHT");
+  assert.equal(expPayload.experience.features.enableRateDiscussion, false);
   assert.equal(expPayload.ratePlans.length, 2);
   assert.equal(expPayload.addOns.length, 1);
   assert.equal(expPayload.faqs.length, 1);
@@ -467,15 +468,18 @@ test("Mobile Shell PWA Manifest, Enriched Experience Metadata, and Live December
   assert.equal(byDate["2026-12-22"].soldOut, false);
 });
 
-test("Mobile Shell Quote Calculation (Negotiation + Add-Ons + GST), Checkout Booking & Activity Timeline", async () => {
+test("Mobile Shell Standard Tariff Quote (+ Add-Ons + GST), Today Date Support, Past Date Block & Activity Timeline", async () => {
   const { tables } = createMobileShellTestHarness();
   const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const tom = new Date(Date.now() + 86400000);
+  const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
 
-  // 1. Negotiated quote with approved negotiation #77 (₹2700 instead of ₹3000) + Airport Ferry (₹600)
+  // 1. Standard list quote (₹3000 Couple Room) from today + Airport Ferry (₹600) — no negotiation discount applied
   const quote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
     offeringId: 101,
-    checkIn: "2026-12-18",
-    checkOut: "2026-12-19",
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
     quantity: 1,
     adults: 2,
     ratePlanId: 1,
@@ -483,22 +487,35 @@ test("Mobile Shell Quote Calculation (Negotiation + Add-Ons + GST), Checkout Boo
     negotiationId: 77
   });
 
-  assert.equal(quote.itemsSubtotal, 2700);
-  assert.equal(quote.negotiatedSavings, 300);
+  assert.equal(quote.itemsSubtotal, 3000);
+  assert.equal(quote.negotiatedSavings, 0);
   assert.equal(quote.addonsSubtotal, 600);
-  assert.equal(quote.netSubtotal, 3300);
-  assert.ok(quote.grandTotal > 3300);
+  assert.equal(quote.netSubtotal, 3600);
+  assert.ok(quote.grandTotal > 3600);
 
-  // 2. Complete Checkout Booking cleanly in simulation mode (zero WhatsApp API calls)
+  // 1b. Past dates must be rejected cleanly with statusCode 400
+  await assert.rejects(
+    async () => inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+      offeringId: 101,
+      checkIn: "2020-01-01",
+      checkOut: "2020-01-02",
+      quantity: 1,
+      guestName: "Shivam",
+      guestPhone: "919307382030",
+      isSimulation: true
+    }),
+    (err) => err.statusCode === 400 && /Past dates/i.test(err.message)
+  );
+
+  // 2. Complete Checkout Booking starting from TODAY cleanly in simulation mode (zero WhatsApp API calls)
   const booking = await inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
     offeringId: 101,
-    checkIn: "2026-12-18",
-    checkOut: "2026-12-19",
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
     quantity: 1,
     adults: 2,
     ratePlanId: 1,
     addOns: [{ addonId: 501, id: 501, quantity: 1 }],
-    negotiationId: 77,
     guestName: "Shivam",
     guestPhone: "919307382030",
     isSimulation: true

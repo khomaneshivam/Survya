@@ -126,112 +126,27 @@ describe("In-App Rate Negotiation, Callbacks & Real-Time Live Sync Test Suite", 
     }
   });
 
-  test("1. Rate Negotiation - Outcome 1: Auto-Approve (Offer >= 90% of base rate)", () => {
-    // Base is 5000. 90% is 4500. Offer is 4600 for 2 units.
-    const result = inappNegotiationService.submitOffer(testExp.slug, {
+  test("1. Rate Negotiation - Disabled globally across WebView & WhatsApp", () => {
+    const webRes = inappNegotiationService.submitOffer(testExp.slug, {
       sessionToken: testSession.sessionToken,
       catalogItemId: testItem.id,
       quantity: 2,
       customerOfferPrice: 4600,
       notes: "Family weekend trip"
     });
+    assert.equal(webRes.success, false);
+    assert.equal(webRes.status, "NEGOTIATION_DISABLED");
 
-    assert.equal(result.success, true);
-    assert.equal(result.status, "AUTO_APPROVED");
-    assert.equal(result.customerOfferPrice, 4600);
-    assert.equal(result.approvedFinalPrice, 4600);
-    assert.equal(result.quantity, 2);
-    assert.equal(result.subtotal, 9200); // 4600 * 2
-    assert.equal(result.gstAmount, 1656); // 18% of 9200
-    assert.equal(result.grandTotal, 10856); // 9200 + 1656
-
-    // Verify row in inapp_rate_negotiations
-    const row = db.prepare("SELECT * FROM inapp_rate_negotiations WHERE id = ?").get(result.negotiationId);
-    assert.ok(row, "Negotiation row must exist");
-    assert.equal(row.status, "AUTO_APPROVED");
-    assert.equal(Number(row.approved_final_price), 4600);
+    const waRes = inappNegotiationService.submitWhatsAppOffer(tenantId, "919876543210", {
+      offeredPrice: 4600
+    });
+    assert.equal(waRes.success, false);
+    assert.equal(waRes.status, "NEGOTIATION_DISABLED");
   });
 
-  test("2. Rate Negotiation - Outcome 3: Below-Floor Price Rejection without spam rows", () => {
-    // Floor is 75% of 5000 = 3750. Offer is 3000.
-    const beforeCount = db.prepare("SELECT COUNT(*) as cnt FROM inapp_rate_negotiations WHERE experience_id = ?").get(testExp.id).cnt;
-
-    const result = inappNegotiationService.submitOffer(testExp.slug, {
-      sessionToken: testSession.sessionToken,
-      catalogItemId: testItem.id,
-      quantity: 1,
-      customerOfferPrice: 3000,
-      notes: "Very low offer"
-    });
-
-    assert.equal(result.success, true);
-    assert.equal(result.status, "OFFER_TOO_LOW");
-    assert.equal(result.suggestedMinPrice, 3750);
-    assert.ok(result.message.includes("We cannot accept offers below") || result.message.includes("3,750"));
-
-    const afterCount = db.prepare("SELECT COUNT(*) as cnt FROM inapp_rate_negotiations WHERE experience_id = ?").get(testExp.id).cnt;
-    assert.equal(afterCount, beforeCount, "Offer below floor must not create spam row in inapp_rate_negotiations");
-  });
-
-  test("3. Rate Negotiation - Outcome 2: Pending Agent Review -> Agent Counter -> Customer Accept -> CRM Won Update", () => {
-    // Offer is 4000 (between 3750 and 4500)
-    const result = inappNegotiationService.submitOffer(testExp.slug, {
-      sessionToken: testSession.sessionToken,
-      catalogItemId: testItem.id,
-      quantity: 1,
-      customerOfferPrice: 4000,
-      notes: "Can we get 4000 per night?"
-    });
-
-    assert.equal(result.success, true);
-    assert.equal(result.status, "PENDING_AGENT");
-    assert.ok(result.negotiationId);
-
-    // Verify Agent can list negotiations filtered by phone
-    const list = inappNegotiationService.listNegotiations(tenantId, {
-      phone: "919876543210",
-      status: "PENDING_AGENT"
-    });
-    assert.ok(list.length > 0, "Agent should find pending negotiation by visitor phone");
-    const found = list.find(n => n.id === result.negotiationId);
-    assert.ok(found, "Pending negotiation should match ID");
-    assert.equal(Number(found.customer_offer_price), 4000);
-
-    // Agent takes action: COUNTER with 4200
-    const counterRes = inappNegotiationService.agentAction(tenantId, result.negotiationId, {
-      action: "COUNTER",
-      counterPrice: 4200,
-      agentNote: "Best discounted rate with breakfast included",
-      userId: "manager_agent"
-    });
-
-    assert.equal(counterRes.success, true);
-    assert.equal(counterRes.data.status, "AGENT_COUNTERED");
-    assert.equal(Number(counterRes.data.agent_counter_price), 4200);
-
-    // Customer views negotiation status
-    const fetchedNeg = inappNegotiationService.getNegotiation(testExp.slug, result.negotiationId, testSession.sessionToken);
-    assert.equal(fetchedNeg.status, "AGENT_COUNTERED");
-    assert.equal(fetchedNeg.agentCounterPrice, 4200);
-    assert.equal(fetchedNeg.subtotal, 4200);
-    assert.equal(fetchedNeg.gstAmount, 756); // 18% of 4200
-    assert.equal(fetchedNeg.grandTotal, 4956);
-
-    // Customer ACCEPTS agent counter offer
-    const acceptRes = inappNegotiationService.respondToNegotiation(testExp.slug, result.negotiationId, {
-      sessionToken: testSession.sessionToken,
-      response: "ACCEPT"
-    });
-
-    assert.equal(acceptRes.success, true);
-    assert.equal(acceptRes.status, "ACCEPTED");
-    assert.equal(acceptRes.approvedFinalPrice, 4200);
-    assert.equal(acceptRes.grandTotal, 4956);
-
-    // Verify linked CRM record is updated to WON with deal_value = grandTotal
-    const crmRecord = db.prepare("SELECT * FROM crm_records WHERE id = ?").get(testCrmRecord.id);
-    assert.equal(crmRecord.stage_key, "WON");
-    assert.equal(Number(crmRecord.deal_value), 4956);
+  test("2. Public Experience forces enableRateDiscussion=false even when DB flag is set", () => {
+    const expRes = inappRuntimeService.getPublicExperience(testExp.slug);
+    assert.equal(expRes.experience.features.enableRateDiscussion, false);
   });
 
   test("4. Call Availability Evaluation in Asia/Kolkata (IST)", () => {

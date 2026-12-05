@@ -1382,7 +1382,7 @@ export default function SettingsPage() {
                     <li>✓ 50,000 Messages / month</li>
                     <li>✓ <strong>Meta v4 Coexistence Mode</strong></li>
                     <li>✓ AI Knowledge Agent &amp; Copilot</li>
-                    <li>✓ Rate Discussion &amp; Negotiation Engine</li>
+                    <li>✓ Live Availability &amp; Dynamic Quote Engine</li>
                     <li>✓ Priority Support (4h SLA)</li>
                   </ul>
                 </div>

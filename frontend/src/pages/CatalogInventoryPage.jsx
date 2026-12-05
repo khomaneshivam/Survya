@@ -137,9 +137,6 @@ export default function CatalogInventoryPage() {
     pricing_mode: 'PER_UNIT_MOQ',
     unit_label: 'unit',
     min_order_qty: 1,
-    allow_rate_discussion: false,
-    min_floor_price: '',
-    max_auto_discount_pct: 15,
     gallery: []
   });
 
@@ -495,9 +492,6 @@ export default function CatalogInventoryPage() {
       pricing_mode: item.pricing_mode || item.pricingMode || 'PER_UNIT_MOQ',
       unit_label: item.unit_label || item.unitLabel || 'unit',
       min_order_qty: item.min_order_qty || item.minOrderQty || 1,
-      allow_rate_discussion: Boolean(item.allow_rate_discussion || item.allowRateDiscussion),
-      min_floor_price: item.min_floor_price ?? item.minFloorPrice ?? '',
-      max_auto_discount_pct: item.max_auto_discount_pct ?? item.maxAutoDiscountPct ?? 15,
       gallery: parsedGallery
     });
     setShowItemModal(true);
@@ -1498,9 +1492,9 @@ export default function CatalogInventoryPage() {
                 </div>
               )}
 
-              {/* Dynamic Pricing Mode & Rate Discussion Guardrails */}
+              {/* Dynamic Pricing Mode Settings */}
               <div style={{ marginBottom: '12px', padding: '10px 12px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 'var(--radius-md)' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
                   <div>
                     <label className="sarvya-field-label">Pricing Mode</label>
                     <select
@@ -1536,41 +1530,6 @@ export default function CatalogInventoryPage() {
                     />
                   </div>
                 </div>
-
-                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer', marginBottom: itemForm.allow_rate_discussion ? '8px' : '0' }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(itemForm.allow_rate_discussion)}
-                    onChange={(e) => setItemForm({ ...itemForm, allow_rate_discussion: e.target.checked })}
-                  />
-                  <span>Allow Rate Discussion (Guardrailed Offer / Counter Negotiation)</span>
-                </label>
-
-                {itemForm.allow_rate_discussion && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <div>
-                      <label className="sarvya-field-label">Min Floor Price (₹)</label>
-                      <input
-                        type="number"
-                        placeholder="Auto-approve offers >="
-                        value={itemForm.min_floor_price ?? ''}
-                        onChange={(e) => setItemForm({ ...itemForm, min_floor_price: e.target.value })}
-                        className="sarvya-input"
-                      />
-                    </div>
-                    <div>
-                      <label className="sarvya-field-label">Max Auto-Discount (%)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="80"
-                        value={itemForm.max_auto_discount_pct ?? 15}
-                        onChange={(e) => setItemForm({ ...itemForm, max_auto_discount_pct: Number(e.target.value) || 0 })}
-                        className="sarvya-input"
-                      />
-                    </div>
-                  </div>
-                )}
               </div>
 
               {/* Item Photo & Multi-Image Gallery */}

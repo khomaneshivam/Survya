@@ -124,12 +124,32 @@ export default function DynamicFormScreen({
           const fieldKey = field.fieldKey;
           const label = field.label || fieldKey;
           const inputType = field.inputType || 'text';
+          const lowerInputType = String(inputType).toLowerCase();
           const placeholder = field.placeholder || '';
           const rules = field.validationRules || {};
           const isRequired = Boolean(rules.required);
           const errorMsg = errors[fieldKey];
           const hasError = Boolean(errorMsg);
           const currentValue = formValues[fieldKey] !== undefined ? formValues[fieldKey] : '';
+          const todayLocal = (() => {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          })();
+          const allowPastDate = Boolean(rules.allow_past_dates) || /dob|birth/i.test(String(fieldKey));
+          let resolvedMin = (lowerInputType === 'number' || lowerInputType === 'date') ? rules.min : undefined;
+          if (lowerInputType === 'date' && !allowPastDate) {
+            let baseMin = rules.min && rules.min > todayLocal ? rules.min : todayLocal;
+            if (rules.date_after_field && formValues[rules.date_after_field]) {
+              const priorYmd = String(formValues[rules.date_after_field]).split('T')[0];
+              if (/^\d{4}-\d{2}-\d{2}$/.test(priorYmd) && priorYmd >= todayLocal) {
+                const nextD = new Date(`${priorYmd}T00:00:00`);
+                nextD.setDate(nextD.getDate() + 1);
+                const nextMin = `${nextD.getFullYear()}-${String(nextD.getMonth() + 1).padStart(2, '0')}-${String(nextD.getDate()).padStart(2, '0')}`;
+                if (nextMin > baseMin) baseMin = nextMin;
+              }
+            }
+            resolvedMin = baseMin;
+          }
 
           return (
             <div key={field.id || fieldKey} style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
@@ -237,11 +257,11 @@ export default function DynamicFormScreen({
               ) : (
                 <input
                   id={`field_${fieldKey}`}
-                  type={inputType}
+                  type={lowerInputType}
                   value={currentValue}
                   placeholder={placeholder}
-                  min={inputType === 'number' || inputType === 'date' ? rules.min : undefined}
-                  max={inputType === 'number' || inputType === 'date' ? rules.max : undefined}
+                  min={resolvedMin}
+                  max={lowerInputType === 'number' || lowerInputType === 'date' ? rules.max : undefined}
                   onChange={(e) => handleFieldChange(fieldKey, e.target.value, field)}
                   onBlur={() => handleFieldBlur(fieldKey, field)}
                   style={{

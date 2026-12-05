@@ -37,10 +37,7 @@ function safeJsonParse(raw, fallback) {
 const DEFAULT_COMMANDS = [
   { keyword: "MENU", aliases: ["START", "BOOK"], audience: "CUSTOMER", action_type: "LAUNCH_ROOT_FLOW", response_template: "Opening main booking & catalog menu..." },
   { keyword: "STATUS", aliases: ["MY BOOKINGS"], audience: "CUSTOMER", action_type: "BOOKING_STATUS", response_template: "Checking your latest bookings and status..." },
-  { keyword: "OFFER", aliases: [], audience: "CUSTOMER", action_type: "SUBMIT_OFFER", response_template: "Submitting your rate offer..." },
   { keyword: "AGENT", aliases: ["SUPPORT"], audience: "CUSTOMER", action_type: "AGENT_HANDOFF", response_template: "Connecting you to our team right away. Someone will reply shortly!" },
-  { keyword: "/approve", aliases: [], audience: "STAFF", action_type: "STAFF_APPROVE", response_template: null },
-  { keyword: "/counter", aliases: [], audience: "STAFF", action_type: "STAFF_COUNTER", response_template: null },
   { keyword: "/block", aliases: [], audience: "STAFF", action_type: "STAFF_BLOCK", response_template: null },
   { keyword: "/unblock", aliases: [], audience: "STAFF", action_type: "STAFF_UNBLOCK", response_template: null },
   { keyword: "/price", aliases: [], audience: "STAFF", action_type: "STAFF_PRICE", response_template: null },
@@ -378,145 +375,7 @@ async function tryHandleInboundCommand({
 
     const staffMember = auth.member;
 
-    // 1. /approve <ref>
-    if (lowerFirst === "/approve") {
-      const refToken = tokens[1];
-      if (!refToken) {
-        return await dispatchAndLogReply({
-          tenantId: numericTenantId,
-          incomingPhoneId: phoneNumberId,
-          cleanPhone,
-          customerName: staffMember.name,
-          replyRecord,
-          messageBody: "Usage: /approve <offer_id_or_ref>",
-          customCredentials,
-          sendTextFn
-        });
-      }
-
-      const neg = findNegotiationByRef(numericTenantId, refToken);
-      if (!neg) {
-        return await dispatchAndLogReply({
-          tenantId: numericTenantId,
-          incomingPhoneId: phoneNumberId,
-          cleanPhone,
-          customerName: staffMember.name,
-          replyRecord,
-          messageBody: `⚠️ Rate offer '${refToken}' was not found for your workspace.`,
-          customCredentials,
-          sendTextFn
-        });
-      }
-
-      const inappNegotiationService = require("./inapp/inappNegotiationService");
-      inappNegotiationService.agentAction(numericTenantId, neg.id, {
-        action: "APPROVE",
-        userId: `wa_staff:${staffMember.phone}`,
-        agentNote: `Approved via WhatsApp by ${staffMember.name}`
-      });
-
-      const approvedPrice = Number(neg.customer_offer_price || neg.base_unit_price || 0);
-      logStaffAudit(numericTenantId, staffMember, "STAFF_CMD_APPROVE", neg.reference_code || neg.id, { approvedPrice });
-
-      // Notify customer if customer phone is available (either neg.phone or linked inapp_sessions)
-      let targetCustomerPhone = neg.phone || null;
-      if (!targetCustomerPhone && neg.session_id) {
-        const sess = db.prepare("SELECT customer_phone FROM inapp_sessions WHERE id = ? LIMIT 1").get(neg.session_id);
-        targetCustomerPhone = sess?.customer_phone || null;
-      }
-      if (targetCustomerPhone && normalizePhone(targetCustomerPhone) !== cleanPhone) {
-        const sender = typeof sendTextFn === "function" ? sendTextFn : sendTextMessage;
-        try {
-          await sender({
-            to: normalizePhone(targetCustomerPhone),
-            body: `✅ Great news! Your offer of *₹${approvedPrice.toLocaleString("en-IN")}* for *${neg.item_title}* (Ref: #${neg.reference_code || neg.id}) has been *approved*! Your special rate is held for 30 minutes.`,
-            customCredentials
-          });
-        } catch (_) {}
-      }
-
-      return await dispatchAndLogReply({
-        tenantId: numericTenantId,
-        incomingPhoneId: phoneNumberId,
-        cleanPhone,
-        customerName: staffMember.name,
-        replyRecord,
-        messageBody: `✅ Approved offer #${neg.reference_code || neg.id} (${neg.item_title}) at ₹${approvedPrice.toLocaleString("en-IN")}. Hold active for 30 mins & customer notified.`,
-        customCredentials,
-        sendTextFn
-      });
-    }
-
-    // 2. /counter <ref> <amount>
-    if (lowerFirst === "/counter") {
-      const refToken = tokens[1];
-      const counterAmt = Number(String(tokens[2] || "").replace(/[^0-9.]/g, ""));
-      if (!refToken || Number.isNaN(counterAmt) || counterAmt <= 0) {
-        return await dispatchAndLogReply({
-          tenantId: numericTenantId,
-          incomingPhoneId: phoneNumberId,
-          cleanPhone,
-          customerName: staffMember.name,
-          replyRecord,
-          messageBody: "Usage: /counter <offer_id_or_ref> <amount>",
-          customCredentials,
-          sendTextFn
-        });
-      }
-
-      const neg = findNegotiationByRef(numericTenantId, refToken);
-      if (!neg) {
-        return await dispatchAndLogReply({
-          tenantId: numericTenantId,
-          incomingPhoneId: phoneNumberId,
-          cleanPhone,
-          customerName: staffMember.name,
-          replyRecord,
-          messageBody: `⚠️ Offer '${refToken}' not found.`,
-          customCredentials,
-          sendTextFn
-        });
-      }
-
-      const inappNegotiationService = require("./inapp/inappNegotiationService");
-      inappNegotiationService.agentAction(numericTenantId, neg.id, {
-        action: "COUNTER",
-        counterPrice: counterAmt,
-        userId: `wa_staff:${staffMember.phone}`,
-        agentNote: `Counter offer via WhatsApp by ${staffMember.name}`
-      });
-
-      logStaffAudit(numericTenantId, staffMember, "STAFF_CMD_COUNTER", neg.reference_code || neg.id, { counterAmt });
-
-      let targetCustomerPhone = neg.phone || null;
-      if (!targetCustomerPhone && neg.session_id) {
-        const sess = db.prepare("SELECT customer_phone FROM inapp_sessions WHERE id = ? LIMIT 1").get(neg.session_id);
-        targetCustomerPhone = sess?.customer_phone || null;
-      }
-      if (targetCustomerPhone && normalizePhone(targetCustomerPhone) !== cleanPhone) {
-        const sender = typeof sendTextFn === "function" ? sendTextFn : sendTextMessage;
-        try {
-          await sender({
-            to: normalizePhone(targetCustomerPhone),
-            body: `💬 *Counter Offer Received* for *${neg.item_title}* (#${neg.reference_code || neg.id}): Our team can offer *₹${counterAmt.toLocaleString("en-IN")}*. Reply *OFFER ${counterAmt}* or confirm in chat!`,
-            customCredentials
-          });
-        } catch (_) {}
-      }
-
-      return await dispatchAndLogReply({
-        tenantId: numericTenantId,
-        incomingPhoneId: phoneNumberId,
-        cleanPhone,
-        customerName: staffMember.name,
-        replyRecord,
-        messageBody: `💬 Counter-offer of ₹${counterAmt.toLocaleString("en-IN")} sent for #${neg.reference_code || neg.id} (${neg.item_title}).`,
-        customCredentials,
-        sendTextFn
-      });
-    }
-
-    // 3. /block <code> <YYYY-MM-DD> & /unblock <code> <YYYY-MM-DD>
+    // 1. /block <code> <YYYY-MM-DD> & /unblock <code> <YYYY-MM-DD>
     if (lowerFirst === "/block" || lowerFirst === "/unblock") {
       const codeToken = tokens[1];
       const dateStr = tokens[2];
@@ -737,7 +596,6 @@ async function tryHandleInboundCommand({
   const effectiveAction = matchedCmd?.action_type || (
     ["MENU", "START", "BOOK"].includes(upperFirst) ? "LAUNCH_ROOT_FLOW" :
     (upperFirst === "STATUS" || upperFull.startsWith("MY BOOKINGS")) ? "BOOKING_STATUS" :
-    upperFirst === "OFFER" ? "SUBMIT_OFFER" :
     ["AGENT", "SUPPORT"].includes(upperFirst) ? "AGENT_HANDOFF" : null
   );
 
@@ -889,70 +747,6 @@ async function tryHandleInboundCommand({
       customerName,
       replyRecord,
       messageBody: lines.join("\n"),
-      customCredentials,
-      sendTextFn
-    });
-  }
-
-  // 5. OFFER <amount> -> submits guardrailed offer into inapp_rate_negotiations
-  if (effectiveAction === "SUBMIT_OFFER") {
-    let offerAmount = null;
-    let itemCode = null;
-    if (tokens.length >= 3) {
-      itemCode = tokens[1];
-      offerAmount = Number(String(tokens[2] || "").replace(/[^0-9.]/g, ""));
-    } else if (tokens.length === 2) {
-      offerAmount = Number(String(tokens[1] || "").replace(/[^0-9.]/g, ""));
-    }
-
-    if (!offerAmount || Number.isNaN(offerAmount) || offerAmount <= 0) {
-      return await dispatchAndLogReply({
-        tenantId: numericTenantId,
-        incomingPhoneId: phoneNumberId,
-        cleanPhone,
-        customerName,
-        replyRecord,
-        messageBody: "Usage: *OFFER <amount>* (e.g. `OFFER 2700`) or *OFFER <code> <amount>*.",
-        customCredentials,
-        sendTextFn
-      });
-    }
-
-    const inappNegotiationService = require("./inapp/inappNegotiationService");
-    const result = inappNegotiationService.submitWhatsAppOffer(numericTenantId, cleanPhone, {
-      offeredPrice: offerAmount,
-      itemCode,
-      customerName
-    });
-
-    if (!result.success) {
-      return await dispatchAndLogReply({
-        tenantId: numericTenantId,
-        incomingPhoneId: phoneNumberId,
-        cleanPhone,
-        customerName,
-        replyRecord,
-        messageBody: `ℹ️ ${result.message || "Could not submit rate offer."}`,
-        customCredentials,
-        sendTextFn
-      });
-    }
-
-    const neg = result.negotiation;
-    let msg;
-    if (result.status === "AUTO_APPROVED") {
-      msg = `🎉 *Instant Rate Approved!* (#${neg.reference_code})\nItem: *${neg.item_title}*\nApproved Rate: *₹${Number(neg.approved_final_price).toLocaleString("en-IN")}*\n⏳ This special rate is held for *30 minutes*. Reply *MENU* or tap your booking card to confirm!`;
-    } else {
-      msg = `📩 *Offer Submitted for Host Review* (#${neg.reference_code})\nItem: *${neg.item_title}*\nYour Offer: *₹${Number(neg.customer_offer_price).toLocaleString("en-IN")}*\nOur team is reviewing your request and will reply here shortly.`;
-    }
-
-    return await dispatchAndLogReply({
-      tenantId: numericTenantId,
-      incomingPhoneId: phoneNumberId,
-      cleanPhone,
-      customerName,
-      replyRecord,
-      messageBody: msg,
       customCredentials,
       sendTextFn
     });

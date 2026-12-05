@@ -167,16 +167,16 @@ function submitOffer(slug, {
   notes,
   basePrice
 } = {}) {
-  const { experience, screens } = inappRuntimeService.getPublicExperience(slug);
-  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
-  const entityId = experience.businessEntityId || experience.business_entity_id || null;
-  const targetOfferingId = offeringId || roomTypeId || catalogItemId;
+  return {
+    success: false,
+    status: "NEGOTIATION_DISABLED",
+    message: "Rate negotiation is disabled. Standard tariff applies."
+  };
+}
 
-  if (!sessionToken) {
-    const err = new Error("sessionToken is required");
-    err.statusCode = 400;
-    throw err;
-  }
+/* Legacy negotiation submission disabled */
+function _legacySubmitOfferDisabled(slug, {
+  sessionToken,
 
   const session = db.prepare(`
     SELECT * FROM inapp_sessions
@@ -428,7 +428,11 @@ function submitOffer(slug, {
 /**
  * WhatsApp Customer Command: OFFER <amount> (or OFFER <code> <amount>)
  */
-function submitWhatsAppOffer(tenantId = 1, senderPhone = "", { offeredPrice, itemCode = null, customerName = "Guest" } = {}) {
+function submitWhatsAppOffer() {
+  return { success: false, status: "NEGOTIATION_DISABLED", message: "Rate negotiation is disabled. Standard tariff applies." };
+}
+
+function _legacySubmitWhatsAppOfferDisabled(tenantId = 1, senderPhone = "", { offeredPrice, itemCode = null, customerName = "Guest" } = {}) {
   const numTenantId = Number(tenantId) || 1;
   const offer = Number(offeredPrice);
   if (!offer || Number.isNaN(offer) || offer <= 0) {

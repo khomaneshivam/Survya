@@ -156,13 +156,14 @@ function validateFormSubmission(fields = [], submittedValues = {}) {
       }
     }
 
-    // 5. Date Rules (date_min_today, date_after_field)
-    if (inputType === "DATE" || inputType === "DATE_RANGE") {
+    // 5. Date Rules (past dates blocked by default for booking inputs unless explicitly allowed or DOB)
+    if (inputType === "DATE" || inputType === "DATE_RANGE" || rules.date_min_today || rules.date_after_field) {
       const dateStr = String(rawVal).split("T")[0];
+      const allowPast = Boolean(rules.allow_past_dates) || /dob|birth/i.test(String(key));
 
-      if (rules.date_min_today) {
-        const todayStr = new Date().toISOString().split("T")[0];
-        if (dateStr < todayStr) {
+      if (rules.date_min_today || !allowPast) {
+        const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+        if (dateStr < todayIst) {
           fieldErrors[key] = customError || `${label} cannot be in the past`;
           continue;
         }

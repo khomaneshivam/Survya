@@ -225,7 +225,6 @@ const TRIGGER_EVENT = {
       options: [
         { label: "booking.confirmed", value: "booking.confirmed" },
         { label: "lead.created", value: "lead.created" },
-        { label: "negotiation.pending", value: "negotiation.pending" },
         { label: "custom.event", value: "custom.event" }
       ]
     },

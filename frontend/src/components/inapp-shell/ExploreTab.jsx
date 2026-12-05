@@ -2,7 +2,6 @@ import React from 'react';
 import {
   MapPin,
   ShieldCheck,
-  Sparkles,
   Clock,
   ChevronRight,
   CheckCircle2,
@@ -186,11 +185,6 @@ export default function ExploreTab({
                   <div style={{ height: '115px', background: '#F1F5F9', position: 'relative' }}>
                     {imgUrl && (
                       <img src={imgUrl} alt={item.title || item.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-                    )}
-                    {item.allowRateNegotiation && (
-                      <span style={{ position: 'absolute', bottom: '6px', left: '6px', fontSize: '10px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: 'rgba(15,23,42,0.78)', color: '#FFFFFF', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                        <Sparkles size={10} color="#FDE047" /> Negotiable
-                      </span>
                     )}
                   </div>
                   <div style={{ padding: '10px' }}>

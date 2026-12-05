@@ -53,7 +53,7 @@ const PLANS = {
       "50,000 Messages / month",
       "Meta v4 Coexistence Mode",
       "AI Knowledge Agent & Copilot",
-      "Advanced Rate Negotiation Engine",
+      "Live Availability & Quote Engine",
       "Priority Support (4h SLA)"
     ]
   },

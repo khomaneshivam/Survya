@@ -21,7 +21,6 @@ const SCREEN_TYPES = [
   { value: 'CATALOG_EXPLORER', label: 'Catalog & Item Explorer', desc: 'Browse catalog items with price-range sliders & filter tags' },
   { value: 'ITEM_DETAIL', label: 'Item Detail & Photo Gallery', desc: 'High-res gallery, amenities/specs, and availability status' },
   { value: 'DYNAMIC_FORM', label: 'Validated Dynamic Intake Form', desc: 'Customer data collection with database-driven validation rules' },
-  { value: 'RATE_NEGOTIATION', label: 'Live Rate Discussion & Offer', desc: 'Allow customer to submit custom price offer with floor protection' },
   { value: 'CALL_CONNECT', label: 'Callback & Phone Dispatch', desc: 'Direct dial, instant callback SLA, and WhatsApp voice connect' },
   { value: 'LIVE_CHAT', label: 'Live Concierge Chat', desc: 'Real-time multi-channel conversational chat' },
   { value: 'CONFIRMATION', label: 'Order / Booking Confirmation', desc: 'Reference voucher, summary breakdown, and WhatsApp handover' }
@@ -424,7 +423,7 @@ export default function MultiScreenFlowTab({
 
           <div>
             <label style={{ display: 'block', fontSize: '13px', fontWeight: '500', marginBottom: '6px' }}>
-              Screen Config JSON (Price Sliders, Galleries, Negotiation Floor)
+              Screen Config JSON (Price Sliders, Galleries, Availability)
             </label>
             <textarea
               className="input-field"
