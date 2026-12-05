@@ -221,6 +221,18 @@ async function pauseFlow(req, res) {
   }
 }
 
+async function unpublishFlow(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const user = req.user || { id: "admin", name: "Administrator" };
+    const flowId = req.params.id;
+    const data = flowService.unpublishFlow(flowId, user, tenantId);
+    return res.json({ success: true, message: "Flow unpublished and moved back to Draft", ...data });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+}
+
 async function archiveFlow(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
@@ -626,6 +638,7 @@ module.exports = {
   validateFlow,
   publishFlow,
   pauseFlow,
+  unpublishFlow,
   archiveFlow,
   deleteFlow,
   rollbackFlow,

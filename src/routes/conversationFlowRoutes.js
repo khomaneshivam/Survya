@@ -67,6 +67,7 @@ router.post(["/flows/conversation-flows/:id(\\d+)/duplicate", "/conversation-flo
 router.post(["/flows/conversation-flows/:id(\\d+)/draft", "/conversation-flows/:id(\\d+)/draft", "/:id(\\d+)/draft"], authenticateToken, flowController.saveFlowDraft);
 router.post(["/flows/conversation-flows/:id(\\d+)/validate", "/conversation-flows/:id(\\d+)/validate", "/:id(\\d+)/validate"], authenticateToken, flowController.validateFlow);
 router.post(["/flows/conversation-flows/:id(\\d+)/publish", "/conversation-flows/:id(\\d+)/publish", "/:id(\\d+)/publish"], authenticateToken, requireWorkspaceAdmin, flowController.publishFlow);
+router.post(["/flows/conversation-flows/:id(\\d+)/unpublish", "/conversation-flows/:id(\\d+)/unpublish", "/:id(\\d+)/unpublish"], authenticateToken, requireWorkspaceAdmin, flowController.unpublishFlow);
 router.post(["/flows/conversation-flows/:id(\\d+)/pause", "/conversation-flows/:id(\\d+)/pause", "/:id(\\d+)/pause"], authenticateToken, requireWorkspaceAdmin, flowController.pauseFlow);
 router.post(["/flows/conversation-flows/:id(\\d+)/archive", "/conversation-flows/:id(\\d+)/archive", "/:id(\\d+)/archive"], authenticateToken, requireWorkspaceAdmin, flowController.archiveFlow);
 router.delete(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, requireWorkspaceAdmin, flowController.deleteFlow);

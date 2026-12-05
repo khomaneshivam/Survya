@@ -135,6 +135,13 @@ export const automationApi = {
     return res.json();
   },
 
+  async unpublishFlow(id) {
+    const res = await fetchWithAuth(`/api/flows/conversation-flows/${id}/unpublish`, {
+      method: 'POST'
+    });
+    return res.json();
+  },
+
   async deleteFlow(id) {
     const res = await fetchWithAuth(`/api/flows/conversation-flows/${id}`, {
       method: 'DELETE'
