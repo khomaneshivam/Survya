@@ -128,6 +128,12 @@ function createDagTestHarness() {
           if (norm.includes("SELECT * FROM conversation_flows WHERE id = ? AND tenant_id = ?")) {
             return tables.conversation_flows.find((f) => Number(f.id) === Number(params[0]) && Number(f.tenant_id) === Number(params[1])) || null;
           }
+          if (norm.includes("FROM conversation_flows f") && norm.includes("WHERE f.id = ?")) {
+            return tables.conversation_flows.find((f) => Number(f.id) === Number(params[0]) && Number(f.tenant_id) === Number(params[1])) || null;
+          }
+          if (norm.includes("FROM conversation_flow_versions WHERE id = ?")) {
+            return tables.conversation_flow_versions.find((v) => Number(v.id) === Number(params[0])) || null;
+          }
           if (norm.includes("FROM workflow_triggers t") && norm.includes("WHERE t.tenant_id = ? AND t.trigger_key = ?")) {
             const trg = tables.workflow_triggers.find(
               (t) => Number(t.tenant_id) === Number(params[0]) && t.trigger_key === params[1] && t.active_status === 1 && t.delete_status === 0
@@ -211,6 +217,31 @@ function createDagTestHarness() {
             tables.workflow_triggers = tables.workflow_triggers.filter(
               (t) => !(Number(t.tenant_id) === Number(params[0]) && String(t.flow_id) === String(params[1]))
             );
+            return { changes: 1 };
+          }
+          if (norm.startsWith("UPDATE workflow_triggers SET active_status = 0")) {
+            let changes = 0;
+            for (const t of tables.workflow_triggers) {
+              if (Number(t.tenant_id) === Number(params[0]) && String(t.flow_id) === String(params[1])) {
+                t.active_status = 0;
+                changes += 1;
+              }
+            }
+            return { changes };
+          }
+          if (norm.startsWith("UPDATE conversation_flows SET status = ?, is_default = 0")) {
+            const target = tables.conversation_flows.find((f) => Number(f.id) === Number(params[2]));
+            if (!target) return { changes: 0 };
+            target.status = params[0];
+            target.is_default = 0;
+            target.updated_by = params[1];
+            return { changes: 1 };
+          }
+          if (norm.startsWith("UPDATE conversation_flows SET status = ?")) {
+            const target = tables.conversation_flows.find((f) => Number(f.id) === Number(params[2]));
+            if (!target) return { changes: 0 };
+            target.status = params[0];
+            target.updated_by = params[1];
             return { changes: 1 };
           }
           if (norm.startsWith("INSERT INTO workflow_triggers")) {
@@ -723,4 +754,15 @@ test("Phase 3: Tenant Webhook HMAC-SHA256 verification, Internal Event emission 
   const nextRun = computeNextRunAt("0 9 * * *", { fromDate: new Date("2026-12-04T00:00:00Z"), timeZone: "Asia/Kolkata" });
   assert.ok(nextRun instanceof Date && !Number.isNaN(nextRun.getTime()));
   assert.equal(nextRun.toISOString(), "2026-12-04T03:30:00.000Z"); // 09:00 IST = 03:30 UTC
+
+  // Unpublish Flow 601 -> reverts to DRAFT, clears is_default, deactivates workflow_triggers, stops future triggers
+  const conversationFlowService = require("../src/services/conversationFlowService");
+  tables.conversation_flows[tables.conversation_flows.length - 1].is_default = 1;
+  const unpubRes = conversationFlowService.unpublishFlow(601, { id: "admin_1", name: "Workspace Admin" }, 1);
+  assert.equal(unpubRes.flow.status, "DRAFT");
+  assert.equal(unpubRes.flow.is_default, 0);
+  const flow601Triggers = tables.workflow_triggers.filter((t) => String(t.flow_id) === "601");
+  assert.equal(flow601Triggers.every((t) => Number(t.active_status) === 0), true);
+  const postUnpubRuns = await triggerService.emitWorkflowEvent(1, "booking.confirmed", { referenceCode: "KT-9902" });
+  assert.equal(postUnpubRuns.length, 0);
 });

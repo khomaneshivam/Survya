@@ -950,19 +950,28 @@ function setDefaultFlow(flowId, user = { id: "admin", name: "Administrator" }, t
 }
 
 /**
- * Pause an active flow
+ * Shared helper for pausing, unpublishing, or archiving a conversation flow cleanly:
+ * updates flow status, deactivates indexed triggers, invalidates caches, and writes an audit entry.
  */
-function pauseFlow(flowId, user = { id: "admin", name: "Administrator" }, tenantId = 1) {
+function transitionFlowInactiveStatus(flowId, targetStatus, auditAction, user = { id: "admin", name: "Administrator" }, tenantId = 1, opts = {}) {
   const flow = db.prepare("SELECT * FROM conversation_flows WHERE id = ? AND tenant_id = ?").get(flowId, tenantId);
   if (!flow) throw new Error("Conversation flow not found.");
 
-  db.prepare(`
-    UPDATE conversation_flows
-    SET status = 'PAUSED', updated_by = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-  `).run(user.name || user.id || "admin", flowId);
+  const actor = user.name || user.id || "admin";
+  if (opts.clearDefault) {
+    db.prepare(`
+      UPDATE conversation_flows
+      SET status = ?, is_default = 0, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(targetStatus, actor, flowId);
+  } else {
+    db.prepare(`
+      UPDATE conversation_flows
+      SET status = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(targetStatus, actor, flowId);
+  }
 
-  // Deactivate triggers for paused flow
   try {
     const workflowTriggerService = require("./workflow/workflowTriggerService");
     workflowTriggerService.deactivateFlowTriggers(tenantId, flowId);
@@ -973,36 +982,29 @@ function pauseFlow(flowId, user = { id: "admin", name: "Administrator" }, tenant
   invalidateFlow(flowId);
   invalidateTriggers(tenantId);
 
-  logAudit(tenantId, user.id, "PAUSE_CONVERSATION_FLOW", flowId, null);
+  logAudit(tenantId, user.id, auditAction, flowId, null);
   return getFlowById(flowId, tenantId);
+}
+
+/**
+ * Pause an active flow
+ */
+function pauseFlow(flowId, user = { id: "admin", name: "Administrator" }, tenantId = 1) {
+  return transitionFlowInactiveStatus(flowId, "PAUSED", "PAUSE_CONVERSATION_FLOW", user, tenantId);
+}
+
+/**
+ * Unpublish a live flow back to DRAFT state and deactivate all inbound triggers
+ */
+function unpublishFlow(flowId, user = { id: "admin", name: "Administrator" }, tenantId = 1) {
+  return transitionFlowInactiveStatus(flowId, "DRAFT", "UNPUBLISH_CONVERSATION_FLOW", user, tenantId, { clearDefault: true });
 }
 
 /**
  * Archive a flow
  */
 function archiveFlow(flowId, user = { id: "admin", name: "Administrator" }, tenantId = 1) {
-  const flow = db.prepare("SELECT * FROM conversation_flows WHERE id = ? AND tenant_id = ?").get(flowId, tenantId);
-  if (!flow) throw new Error("Conversation flow not found.");
-
-  db.prepare(`
-    UPDATE conversation_flows
-    SET status = 'ARCHIVED', is_default = 0, updated_by = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-  `).run(user.name || user.id || "admin", flowId);
-
-  // Deactivate triggers for archived flow
-  try {
-    const workflowTriggerService = require("./workflow/workflowTriggerService");
-    workflowTriggerService.deactivateFlowTriggers(tenantId, flowId);
-  } catch (trgErr) {
-    console.warn(`[ConversationFlowService] Warning: Failed to deactivate triggers for flow ${flowId}:`, trgErr.message);
-  }
-
-  invalidateFlow(flowId);
-  invalidateTriggers(tenantId);
-
-  logAudit(tenantId, user.id, "ARCHIVE_CONVERSATION_FLOW", flowId, null);
-  return getFlowById(flowId, tenantId);
+  return transitionFlowInactiveStatus(flowId, "ARCHIVED", "ARCHIVE_CONVERSATION_FLOW", user, tenantId, { clearDefault: true });
 }
 
 /**
@@ -1559,6 +1561,7 @@ module.exports = {
   assignFlowToLine,
   setDefaultFlow,
   pauseFlow,
+  unpublishFlow,
   archiveFlow,
   deleteFlow,
   rollbackFlow,

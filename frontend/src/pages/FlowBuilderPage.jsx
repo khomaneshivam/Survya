@@ -17,7 +17,8 @@ import {
   Save,
   ArrowLeft,
   RotateCcw,
-  Clock
+  Clock,
+  EyeOff
 } from 'lucide-react';
 import DataTable from '../components/ui/DataTable';
 import FlowCanvas from '../components/flow-studio/FlowCanvas';
@@ -61,6 +62,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
   const [selectedNodeId, setSelectedNodeId] = useState(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [flowVersions, setFlowVersions] = useState([]);
   const [rollingBackVersion, setRollingBackVersion] = useState(null);
@@ -378,6 +380,36 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
     }
   };
 
+  // Handle Unpublish (both from Canvas toolbar and Flows table row)
+  const handleUnpublish = async (targetFlow = null) => {
+    const flowObj = targetFlow && typeof targetFlow === 'object' ? targetFlow : selectedFlow;
+    const targetId = flowObj?.id || selectedFlowId;
+    if (!targetId) return;
+    const flowLabel = flowObj?.name || `Flow #${targetId}`;
+    if (!window.confirm(`Unpublish "${flowLabel}"? It will revert to Draft and stop responding to triggers until republished.`)) {
+      return;
+    }
+
+    setUnpublishing(true);
+    try {
+      const res = await automationApi.unpublishFlow(targetId);
+      if (res && res.success) {
+        setBannerNotice({ type: 'success', text: `"${flowLabel}" unpublished and moved back to Draft.` });
+        setTimeout(() => setBannerNotice(null), 3500);
+        await loadFlows();
+        if (String(selectedFlowId) === String(targetId) && res.flow) {
+          setSelectedFlow(res.flow);
+        }
+      } else {
+        alert(res?.error || 'Unpublish failed');
+      }
+    } catch (err) {
+      alert('Unpublish error: ' + err.message);
+    } finally {
+      setUnpublishing(false);
+    }
+  };
+
   // Handle Save Global Settings
   const handleSaveGlobalSettings = async (e) => {
     e.preventDefault();
@@ -662,6 +694,26 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
             >
               Test
             </button>
+            {(r.status === 'PUBLISHED' || r.status === 'ACTIVE') && (
+              <button
+                type="button"
+                disabled={unpublishing}
+                onClick={() => handleUnpublish(r)}
+                title="Unpublish Flow (Revert to Draft)"
+                style={{
+                  padding: '3px 7px',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  background: '#FEF3C7',
+                  color: '#B45309',
+                  border: '1px solid #FCD34D',
+                  borderRadius: '4px',
+                  cursor: 'pointer'
+                }}
+              >
+                Unpublish
+              </button>
+            )}
             <button
               type="button"
               onClick={async () => {
@@ -1263,6 +1315,29 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
                 <Save size={12} />
                 <span>{savingDraft ? 'Saving...' : 'Save Draft'}</span>
               </button>
+              {(selectedFlow?.status === 'PUBLISHED' || selectedFlow?.status === 'ACTIVE') && (
+                <button
+                  type="button"
+                  onClick={() => handleUnpublish(selectedFlow)}
+                  disabled={unpublishing}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    border: '1px solid #F59E0B',
+                    background: '#FFFBEB',
+                    color: '#B45309',
+                    padding: '5px 12px',
+                    borderRadius: '5px',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <EyeOff size={12} />
+                  <span>{unpublishing ? 'Unpublishing...' : 'Unpublish'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handlePublish}

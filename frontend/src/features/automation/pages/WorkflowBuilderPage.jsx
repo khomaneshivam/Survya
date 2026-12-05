@@ -11,7 +11,8 @@ import {
   AlertCircle,
   Layers,
   Settings,
-  ChevronRight
+  ChevronRight,
+  EyeOff
 } from 'lucide-react';
 import { Button, Badge } from '../../../components/ui/Primitives';
 import FlowCanvas from '../../../components/flow-studio/FlowCanvas';
@@ -27,6 +28,7 @@ export function WorkflowBuilderPage({ flowId, onBack, onSaved }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [showSimulator, setShowSimulator] = useState(false);
   const [flowName, setFlowName] = useState('');
   const [triggerKeyword, setTriggerKeyword] = useState('');
@@ -130,6 +132,26 @@ export function WorkflowBuilderPage({ flowId, onBack, onSaved }) {
     }
   };
 
+  const handleUnpublish = async () => {
+    if (!window.confirm('Unpublish this workflow? It will move back to Draft and stop handling live triggers.')) return;
+    setUnpublishing(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await automationApi.unpublishFlow(flowId);
+      if (res && res.success) {
+        setStatusMsg('Workflow unpublished and moved back to Draft.');
+        setFlow((prev) => ({ ...prev, status: 'DRAFT' }));
+      } else {
+        setErrorMsg(res?.error || 'Failed to unpublish workflow');
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Error unpublishing workflow');
+    } finally {
+      setUnpublishing(false);
+    }
+  };
+
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
 
   const handleUpdateNode = (updatedNode) => {
@@ -225,6 +247,19 @@ export function WorkflowBuilderPage({ flowId, onBack, onSaved }) {
             <Save size={13} className="mr-1 text-slate-500" />
             <span>Save Draft</span>
           </Button>
+
+          {isFlowActive && (
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={unpublishing}
+              onClick={handleUnpublish}
+              className="border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold py-1.5"
+            >
+              <EyeOff size={13} className="mr-1" />
+              <span>Unpublish</span>
+            </Button>
+          )}
 
           <Button
             variant="primary"
