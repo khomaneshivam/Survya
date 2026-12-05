@@ -16,12 +16,10 @@ import ConciergeChatTab from './ConciergeChatTab';
 import OfferingDetailBottomSheet from './OfferingDetailBottomSheet';
 import CheckoutBottomSheet from './CheckoutBottomSheet';
 
-function addDaysYmd(baseDate, days) {
-  const d = new Date(baseDate.getTime());
-  d.setDate(d.getDate() + days);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+function toLocalYmd(baseDate = new Date()) {
+  const y = baseDate.getFullYear();
+  const m = String(baseDate.getMonth() + 1).padStart(2, '0');
+  const day = String(baseDate.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
@@ -50,14 +48,19 @@ export default function MobileAppShell({
 
   const [activeTab, setActiveTab] = useState('explore'); // 'explore' | 'offerings' | 'activity' | 'chat'
 
-  // Shared booking selection state across tabs & bottom sheets
+  const todayStr = useMemo(() => toLocalYmd(new Date()), []);
+
+  // Free date selection from today onwards (no hardcoded 2-day preset; ignore stale past state dates)
   const defaultDates = useMemo(() => {
-    const now = new Date();
+    const rawIn = String(stateData?.check_in_date || stateData?.check_in || '').slice(0, 10);
+    const rawOut = String(stateData?.check_out_date || stateData?.check_out || '').slice(0, 10);
+    const validIn = /^\d{4}-\d{2}-\d{2}$/.test(rawIn) && rawIn >= todayStr ? rawIn : '';
+    const validOut = validIn && /^\d{4}-\d{2}-\d{2}$/.test(rawOut) && rawOut >= validIn ? rawOut : '';
     return {
-      checkIn: stateData?.check_in_date || stateData?.check_in || addDaysYmd(now, 1),
-      checkOut: stateData?.check_out_date || stateData?.check_out || addDaysYmd(now, 2)
+      checkIn: validIn,
+      checkOut: validOut
     };
-  }, [stateData?.check_in_date, stateData?.check_out_date]);
+  }, [stateData?.check_in_date, stateData?.check_out_date, todayStr]);
 
   const [checkIn, setCheckIn] = useState(defaultDates.checkIn);
   const [checkOut, setCheckOut] = useState(defaultDates.checkOut);
@@ -73,16 +76,6 @@ export default function MobileAppShell({
   const [selectedRatePlanId, setSelectedRatePlanId] = useState(ratePlans[0]?.id || null);
   const [selectedMealPlan, setSelectedMealPlan] = useState(ratePlans[0]?.meal_plan || null);
   const [selectedAddOnIds, setSelectedAddOnIds] = useState([]);
-  const [activeNegotiation, setActiveNegotiation] = useState(() => {
-    if (stateData?.negotiationId && stateData?.approvedFinalPrice) {
-      return {
-        negotiationId: stateData.negotiationId,
-        approvedFinalPrice: stateData.approvedFinalPrice,
-        offeringId: stateData.selectedItemId || null
-      };
-    }
-    return null;
-  });
   const [liveQuote, setLiveQuote] = useState(null);
 
   // Slide-up bottom sheets & confirmation banner
@@ -98,14 +91,14 @@ export default function MobileAppShell({
     }
   }, [stateData?.selectedItemId, offerings.length]);
 
-  // Keep sticky quote bar synced live whenever dates/qty/offering/plan/add-ons/negotiation update
+  // Keep sticky quote bar synced live whenever dates/qty/offering/plan/add-ons update
   useEffect(() => {
     if (!selectedOffering || !slug) {
       setLiveQuote(null);
       return undefined;
     }
     if (isPreview) {
-      const base = Number(activeNegotiation?.approvedFinalPrice ?? selectedOffering.price ?? selectedOffering.basePrice ?? 0);
+      const base = Number(selectedOffering.price ?? selectedOffering.basePrice ?? 0);
       const nights = checkIn && checkOut && checkOut > checkIn
         ? Math.max(1, Math.round((new Date(checkOut) - new Date(checkIn)) / 86400000))
         : 1;
@@ -135,17 +128,13 @@ export default function MobileAppShell({
       body: JSON.stringify({
         offeringId: selectedOffering.id,
         roomTypeId: selectedOffering.roomTypeId || selectedOffering.room_type_id || undefined,
-        checkIn,
-        checkOut,
+        checkIn: checkIn || undefined,
+        checkOut: checkOut || undefined,
         quantity,
         adults,
         ratePlanId: selectedRatePlanId || undefined,
         mealPlan: selectedMealPlan || undefined,
-        addOns: selectedAddOnIds.map((id) => ({ addonId: id, id, quantity: 1 })),
-        negotiationId:
-          activeNegotiation && String(activeNegotiation.offeringId) === String(selectedOffering.id)
-            ? activeNegotiation.negotiationId
-            : undefined
+        addOns: selectedAddOnIds.map((id) => ({ addonId: id, id, quantity: 1 }))
       })
     })
       .then((r) => r.json())
@@ -167,17 +156,14 @@ export default function MobileAppShell({
     adults,
     selectedRatePlanId,
     selectedMealPlan,
-    JSON.stringify(selectedAddOnIds),
-    activeNegotiation?.negotiationId,
-    activeNegotiation?.approvedFinalPrice
+    JSON.stringify(selectedAddOnIds)
   ]);
 
-  const handleApplySheetSelection = ({ offering, ratePlanId: rpId, mealPlan: mp, addOnIds: aIds, negotiation: neg, quote: q }) => {
+  const handleApplySheetSelection = ({ offering, ratePlanId: rpId, mealPlan: mp, addOnIds: aIds, quote: q }) => {
     setSelectedOffering(offering);
     setSelectedRatePlanId(rpId);
     setSelectedMealPlan(mp);
     setSelectedAddOnIds(aIds || []);
-    if (neg) setActiveNegotiation(neg);
     if (q) setLiveQuote(q);
   };
 
@@ -395,7 +381,12 @@ export default function MobileAppShell({
           >
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.78)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {selectedOffering.title || selectedOffering.name} · {domainCfg.calendarMode === 'RANGE' ? `${nightsCount} ${nightsCount === 1 ? domainCfg.unitSingular : domainCfg.unitPlural}` : `${quantity} ${domainCfg.quantityLabel}`}
+                {selectedOffering.title || selectedOffering.name} ·{' '}
+                {domainCfg.calendarMode === 'RANGE'
+                  ? (checkIn && checkOut
+                      ? `${nightsCount} ${nightsCount === 1 ? domainCfg.unitSingular : domainCfg.unitPlural}`
+                      : (checkIn ? `From ${checkIn} (pick check-out)` : 'Select dates'))
+                  : (checkIn ? checkIn : `${quantity} ${domainCfg.quantityLabel}`)}
               </div>
               <div style={{ fontSize: '15px', fontWeight: 800 }}>
                 {formatMoney(quoteTotal, selectedOffering.currency)} <span style={{ fontSize: '10.5px', fontWeight: 500, color: '#94A3B8' }}>incl. GST</span>
@@ -475,7 +466,7 @@ export default function MobileAppShell({
           })}
         </nav>
 
-        {/* Slide-Up Offering Details / Rate Plan / Add-On / Rate Discussion Sheet */}
+        {/* Slide-Up Offering Details / Rate Plan / Add-On Sheet */}
         <OfferingDetailBottomSheet
           isOpen={Boolean(sheetOffering)}
           offering={sheetOffering}
@@ -484,16 +475,18 @@ export default function MobileAppShell({
           addOns={addOns}
           slug={slug}
           isPreview={isPreview}
-          sessionToken={sessionToken}
-          stateData={stateData}
           domainCfg={domainCfg}
           checkIn={checkIn}
           checkOut={checkOut}
+          todayStr={todayStr}
+          onChangeDates={({ checkIn: ci, checkOut: co }) => {
+            if (ci !== undefined) setCheckIn(ci);
+            if (co !== undefined) setCheckOut(co);
+          }}
           quantity={quantity}
           adults={adults}
           selectedRatePlanId={selectedRatePlanId}
           selectedAddOnIds={selectedAddOnIds}
-          activeNegotiation={activeNegotiation}
           onClose={() => setSheetOffering(null)}
           onApplySelection={handleApplySheetSelection}
         />
@@ -511,12 +504,16 @@ export default function MobileAppShell({
           domainCfg={domainCfg}
           checkIn={checkIn}
           checkOut={checkOut}
+          todayStr={todayStr}
+          onChangeDates={({ checkIn: ci, checkOut: co }) => {
+            if (ci !== undefined) setCheckIn(ci);
+            if (co !== undefined) setCheckOut(co);
+          }}
           quantity={quantity}
           adults={adults}
           ratePlanId={selectedRatePlanId}
           mealPlan={selectedMealPlan}
           addOnIds={selectedAddOnIds}
-          negotiation={activeNegotiation}
           onClose={() => setCheckoutOpen(false)}
           onBookingCompleted={handleBookingCompleted}
         />

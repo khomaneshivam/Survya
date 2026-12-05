@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Check,
   PhoneCall,
-  MessageSquareDiff,
   ArrowRight,
   Sparkles
 } from 'lucide-react';
@@ -27,13 +26,6 @@ export default function ItemDetailScreen({
     onAction && onAction('NEXT', {
       selectedItemId: item.id,
       selectedVariantId
-    });
-  };
-
-  const handleDiscussRate = () => {
-    onAction && onAction('JUMP', {
-      targetScreenKey: 'rate_negotiation',
-      selectedItemId: item.id
     });
   };
 
@@ -250,31 +242,6 @@ export default function ItemDetailScreen({
 
         {/* Secondary CTAs */}
         <div style={{ display: 'flex', gap: '10px' }}>
-          {experience.features?.enableRateDiscussion && (
-            <button
-              type="button"
-              onClick={handleDiscussRate}
-              style={{
-                flex: 1,
-                height: '42px',
-                borderRadius: '10px',
-                border: '1px solid #e2e8f0',
-                backgroundColor: '#ffffff',
-                color: '#334155',
-                fontSize: '13px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px'
-              }}
-            >
-              <MessageSquareDiff size={15} color={primaryColor} />
-              <span>Discuss Rate</span>
-            </button>
-          )}
-
           {experience.features?.enableCallbacks && (
             <button
               type="button"

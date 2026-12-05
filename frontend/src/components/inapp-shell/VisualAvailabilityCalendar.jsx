@@ -58,6 +58,13 @@ export default function VisualAvailabilityCalendar({
 
   const bounds = useMemo(() => getMonthGridBounds(viewYear, viewMonth), [viewYear, viewMonth]);
   const todayStr = useMemo(() => toYmd(new Date()), []);
+  const currentMonthFloor = useMemo(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  }, []);
+  const canGoPrevMonth =
+    viewYear > currentMonthFloor.year ||
+    (viewYear === currentMonthFloor.year && viewMonth > currentMonthFloor.month);
 
   useEffect(() => {
     if (!slug || isPreview) return undefined;
@@ -89,6 +96,7 @@ export default function VisualAvailabilityCalendar({
   }, [slug, isPreview, bounds.startStr, bounds.endStr, selectedOfferingId, quantity]);
 
   const prevMonth = () => {
+    if (!canGoPrevMonth) return;
     setRangeError('');
     if (viewMonth === 0) {
       setViewYear((y) => y - 1);
@@ -121,12 +129,15 @@ export default function VisualAvailabilityCalendar({
       return;
     }
 
-    // RANGE selection: start fresh if no checkIn, completed range, or tapping before/equal checkIn
-    if (!checkIn || (checkIn && checkOut && checkOut > checkIn) || dateStr <= checkIn) {
-      const nextDate = new Date(`${dateStr}T00:00:00`);
-      nextDate.setDate(nextDate.getDate() + 1);
-      const nextStr = toYmd(nextDate);
-      onChangeDates?.({ checkIn: dateStr, checkOut: nextStr });
+    // Free 2-tap RANGE selection starting from today onwards (no hardcoded 2-day preset):
+    // 1st tap: select checkIn only and let user freely choose checkOut (or clear by tapping same checkIn again)
+    if (checkIn && !checkOut && dateStr === checkIn) {
+      onChangeDates?.({ checkIn: '', checkOut: '' });
+      return;
+    }
+
+    if (!checkIn || (checkIn && checkOut) || dateStr < checkIn) {
+      onChangeDates?.({ checkIn: dateStr, checkOut: '' });
       return;
     }
 
@@ -170,8 +181,20 @@ export default function VisualAvailabilityCalendar({
           <button
             type="button"
             aria-label="Previous month"
+            disabled={!canGoPrevMonth}
             onClick={prevMonth}
-            style={{ width: '28px', height: '28px', borderRadius: '8px', border: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            style={{
+              width: '28px',
+              height: '28px',
+              borderRadius: '8px',
+              border: '1px solid #E2E8F0',
+              background: '#F8FAFC',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: canGoPrevMonth ? 1 : 0.4,
+              cursor: canGoPrevMonth ? 'pointer' : 'not-allowed'
+            }}
           >
             <ChevronLeft size={15} color="#334155" />
           </button>
@@ -197,7 +220,9 @@ export default function VisualAvailabilityCalendar({
         {mode === 'RANGE' && (
           <div style={{ flex: 1, background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '6px 8px' }}>
             <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B', textTransform: 'uppercase' }}>Check-Out</div>
-            <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{checkOut || 'Select date'}</div>
+            <div style={{ fontSize: '12.5px', fontWeight: 700, color: checkOut ? '#0F172A' : '#64748B' }}>
+              {checkOut || (checkIn ? 'Tap check-out' : 'Select date')}
+            </div>
           </div>
         )}
       </div>
@@ -243,8 +268,9 @@ export default function VisualAvailabilityCalendar({
               key={dateStr}
               type="button"
               disabled={disabled}
+              aria-disabled={disabled}
               onClick={() => handleDateTap(dateStr, info)}
-              title={soldOut ? 'Sold out / Blocked' : info?.minRate ? `From ₹${info.minRate}` : dateStr}
+              title={isPast ? 'Past dates cannot be selected' : soldOut ? 'Sold out / Blocked' : info?.minRate ? `From ₹${info.minRate}` : dateStr}
               style={{
                 height: '34px',
                 borderRadius: isStart || isEnd ? '8px' : '6px',

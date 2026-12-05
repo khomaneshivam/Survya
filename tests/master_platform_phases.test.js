@@ -567,38 +567,22 @@ test("Phase 2: Customer & authorized Staff WhatsApp commands + strict authorizat
   assert.equal(mocks.tables.room_types[0].base_rate, 3400);
 });
 
-test("Phase 3: Guardrailed rate negotiation auto-approves within floor with 30m hold & routes below-floor to PENDING_HOST_REVIEW", async () => {
+test("Phase 3: Rate negotiation submissions are cleanly disabled (standard tariff applies)", async () => {
   const mocks = createOfflineTestHarness();
   const inappNegotiationService = loadWithMocks(path.join(ROOT, "src/services/inapp/inappNegotiationService.js"), mocks);
 
-  // 1. Within guardrail (>= 2550 & <= 15% off 3000) -> AUTO_APPROVED + 30-min hold
-  const autoRes = inappNegotiationService.submitOffer("konkantrip-beach-resort-concierge", {
+  const webRes = inappNegotiationService.submitOffer("konkantrip-beach-resort-concierge", {
     sessionToken: "sess_tok_1",
     catalogItemId: 101,
     quantity: 1,
     customerOfferPrice: 2700
   });
-  assert.equal(autoRes.status, "AUTO_APPROVED");
-  assert.equal(autoRes.holdMinutes, 30);
-  assert.equal(autoRes.approvedFinalPrice, 2700);
-  assert.equal(autoRes.taxAmount, 324);
+  assert.equal(webRes.success, false);
+  assert.equal(webRes.status, "NEGOTIATION_DISABLED");
 
-  // 2. Below guardrail (< 2550) -> PENDING_HOST_REVIEW (visible in #inbox for Approve/Counter/Decline)
-  const pendingRes = inappNegotiationService.submitOffer("konkantrip-beach-resort-concierge", {
-    sessionToken: "sess_tok_1",
-    catalogItemId: 101,
-    quantity: 1,
-    customerOfferPrice: 2100
-  });
-  assert.equal(pendingRes.status, "PENDING_HOST_REVIEW");
-
-  // 3. Agent approves via inbox action
-  const approved = inappNegotiationService.agentAction(1, pendingRes.negotiationId, {
-    action: "APPROVE",
-    userId: "owner_1"
-  });
-  assert.equal(approved.data.status, "AGENT_APPROVED");
-  assert.equal(Number(approved.data.approved_final_price), 2100);
+  const waRes = inappNegotiationService.submitWhatsAppOffer(1, "919876543210", { offeredPrice: 2700 });
+  assert.equal(waRes.success, false);
+  assert.equal(waRes.status, "NEGOTIATION_DISABLED");
 });
 
 test("Phase 4: Dynamic Meta Flow Compiler (v4.0) & Encrypted Data Exchange Endpoint end-to-end", async () => {
@@ -693,7 +677,7 @@ test("Static UI integrity: Promo UI removed, Theme Presets + Trust Badges + Swip
   assert.ok(settingsUi.includes("/api/v1/commands/bulk"));
 });
 
-test("Regression: getDatesInRange is exported & rate negotiation prevents room/catalog ID collision", () => {
+test("Regression: getDatesInRange is exported, unified offering lookup avoids room/catalog ID collision & negotiation UI is removed", () => {
   const hospitalityAvailabilityService = require(path.join(ROOT, "src/services/hospitalityAvailabilityService.js"));
   assert.equal(typeof hospitalityAvailabilityService.getDatesInRange, "function");
   assert.deepEqual(
@@ -702,78 +686,36 @@ test("Regression: getDatesInRange is exported & rate negotiation prevents room/c
   );
 
   const mocks = createOfflineTestHarness();
-  // Simulate camelCase tenantId: 4 (KonkanTrip Beach Resort) + colliding catalog_items.id = 1 under tenant 1 with negotiation disabled
-  mocks.tables.inapp_experiences[0] = {
-    id: 5, tenant_id: 4, tenantId: 4, business_entity_id: 40, businessEntityId: 40,
-    slug: "konkantrip-beach-resort-concierge", name: "KonkanTrip Beach Resort Concierge",
-    domain_type: "HOSPITALITY", domainType: "HOSPITALITY",
-    features_json: JSON.stringify({ enableRateDiscussion: true }), status: "PUBLISHED", delete_status: 0
-  };
   mocks.tables.properties.push({ id: 4, tenant_id: 4, name: "KonkanTrip Beach Resort", currency: "INR", publication_status: "PUBLISHED", delete_status: 0, active_status: 1 });
   mocks.tables.business_entities.push({ id: 40, tenant_id: 4, domain: "HOSPITALITY", name: "KonkanTrip Beach Resort", settings_json: JSON.stringify({ property_id: 4 }), active_status: 1, delete_status: 0 });
   mocks.tables.room_types.push({
     id: 1, tenant_id: 4, property_id: 4, name: "Couple Room", room_code: "COUPLE",
     base_rate: 3000, description: "Sea breeze room", pricing_mode: "PER_NIGHT", unit_label: "night",
-    allow_rate_discussion: 1, min_floor_price: 2550, max_auto_discount_pct: 15,
-    amenities_json: "[]", active: 1, status: "ACTIVE"
+    allow_rate_discussion: 0, amenities_json: "[]", active: 1, status: "ACTIVE"
   });
   mocks.tables.catalog_items.push({
     id: 1, tenant_id: 1, entity_id: 1, item_type: "FOOD", title: "Authentic Surmai Fish Thali",
     base_price: 450, allow_rate_discussion: 0, is_active: 1, active_status: 1, delete_status: 0
   });
-  mocks.tables.inapp_sessions.push({
-    id: 99, tenant_id: 4, experience_id: 5, session_token: "sess_kt_4",
-    visitor_name: "Konkan Guest", visitor_phone: "919999900099", state_data_json: "{}", delete_status: 0
-  });
 
-  // Load real inappNegotiationService with offline DB/SSE mocks + real unifiedCatalogService lookup
-  const originalGetUnifiedById = loadWithMocks(path.join(ROOT, "src/services/universal/unifiedCatalogService.js"), mocks);
-  const origLoad = Module._load;
-  Module._load = function (request) {
-    if (request.endsWith("config/database")) return { db: mocks.mockDb };
-    if (request.endsWith("inappSseManager")) return { notifyStaff: () => {}, sendToVisitor: () => {} };
-    if (request.endsWith("unifiedCatalogService")) return originalGetUnifiedById;
-    if (request.endsWith("inappRuntimeService")) {
-      return {
-        getPublicExperience: () => ({ experience: mocks.tables.inapp_experiences[0], screens: [] })
-      };
-    }
-    return origLoad.apply(this, arguments);
-  };
-  let negSvc;
-  try {
-    const svcPath = path.join(ROOT, "src/services/inapp/inappNegotiationService.js");
-    delete require.cache[require.resolve(svcPath)];
-    negSvc = require(svcPath);
-  } finally {
-    Module._load = origLoad;
-  }
+  const unifiedCatalog = loadWithMocks(path.join(ROOT, "src/services/universal/unifiedCatalogService.js"), mocks);
+  const foundOffering = unifiedCatalog.getUnifiedOfferingById(4, 1);
+  assert.ok(foundOffering);
+  assert.equal(foundOffering.name, "Couple Room");
+  assert.equal(foundOffering.allowRateDiscussion, false);
 
-  // Must match Tenant 4 Couple Room (NOT Tenant 1 id=1 Authentic Surmai Fish Thali)
-  const offerOk = negSvc.submitOffer("konkantrip-beach-resort-concierge", {
-    sessionToken: "sess_kt_4",
-    offeringId: 1,
-    catalogItemId: 1,
-    quantity: 1,
-    customerOfferPrice: 2700
-  });
-  assert.equal(offerOk.status, "AUTO_APPROVED");
-  assert.equal(offerOk.itemTitle, "Couple Room");
-  assert.equal(offerOk.approvedFinalPrice, 2700);
-
-  // Verify RateNegotiationScreen, Modal & NegotiationsAndCallsModal layout/status fixes
+  // Verify Callbacks Modal & Modal UI updates and legacy negotiation screens removed
   const negModalUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/inapp-studio/NegotiationsAndCallsModal.jsx"), "utf8");
-  assert.ok(negModalUi.includes("PENDING_HOST_REVIEW"));
+  assert.ok(negModalUi.includes("Callbacks & Scheduled Calls"));
+  assert.ok(!negModalUi.includes("Rate Negotiations"));
   assert.ok(negModalUi.includes('size="xl"'));
+
+  assert.equal(fs.existsSync(path.join(ROOT, "frontend/src/components/inapp-runtime/RateNegotiationScreen.jsx")), false);
+  assert.equal(fs.existsSync(path.join(ROOT, "frontend/src/components/studio-chat/RequestRatePanel.jsx")), false);
 
   const modalUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/ui/Modal.jsx"), "utf8");
   assert.ok(modalUi.includes("maxWidth"));
   assert.ok(modalUi.includes("sarvya-dialog-xl"));
-
-  const rateScreenUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/inapp-runtime/RateNegotiationScreen.jsx"), "utf8");
-  assert.ok(rateScreenUi.includes("AGENT_APPROVED"));
-  assert.ok(rateScreenUi.includes("Special Rate Locked for 30 mins!"));
-  assert.ok(!rateScreenUi.includes("(incl. 18% GST)"));
 
   const cssUi = fs.readFileSync(path.join(ROOT, "frontend/src/index.css"), "utf8");
   assert.ok(cssUi.includes(".sarvya-table-compact.sarvya-table-responsive tbody td"));

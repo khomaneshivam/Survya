@@ -50,7 +50,7 @@ const FALLBACK_DOMAINS = [
     code: 'B2B_WHOLESALE',
     name: 'B2B Wholesale & Manufacturing',
     tagline: 'Tiered bulk MOQ pricing, dynamic RFQ quotations, and lead qualification',
-    highlights: ['Bulk Tier Volume Discounts', 'Instant RFQ Quotations', 'Rate Negotiation Desk']
+    highlights: ['Bulk Tier Volume Discounts', 'Instant RFQ Quotations', 'Dedicated B2B Intake']
   }
 ];
 

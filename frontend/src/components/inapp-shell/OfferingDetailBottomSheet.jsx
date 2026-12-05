@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Check, Sparkles } from 'lucide-react';
+import { X, Check } from 'lucide-react';
 import PhotoCarouselLightbox from '../inapp-runtime/PhotoCarouselLightbox';
-import RequestRatePanel from '../studio-chat/RequestRatePanel';
 import { formatMoney } from './domainConfig';
 
 export default function OfferingDetailBottomSheet({
@@ -12,8 +11,6 @@ export default function OfferingDetailBottomSheet({
   addOns = [],
   slug = '',
   isPreview = false,
-  sessionToken = null,
-  stateData = {},
   domainCfg = {},
   checkIn,
   checkOut,
@@ -21,14 +18,12 @@ export default function OfferingDetailBottomSheet({
   adults = 2,
   selectedRatePlanId = null,
   selectedAddOnIds = [],
-  activeNegotiation = null,
   onClose,
   onApplySelection
 }) {
   const [mounted, setMounted] = useState(false);
   const [ratePlanId, setRatePlanId] = useState(selectedRatePlanId || ratePlans[0]?.id || null);
   const [addonIds, setAddonIds] = useState(selectedAddOnIds || []);
-  const [negotiation, setNegotiation] = useState(activeNegotiation || null);
   const [liveQuote, setLiveQuote] = useState(null);
   const [quoting, setQuoting] = useState(false);
 
@@ -47,18 +42,13 @@ export default function OfferingDetailBottomSheet({
     if (!isOpen || !offering) return;
     setRatePlanId(selectedRatePlanId || ratePlans[0]?.id || null);
     setAddonIds(Array.isArray(selectedAddOnIds) ? selectedAddOnIds : []);
-    if (activeNegotiation && String(activeNegotiation.offeringId) === String(offering.id)) {
-      setNegotiation(activeNegotiation);
-    } else {
-      setNegotiation(null);
-    }
   }, [isOpen, offering?.id]);
 
-  // Live quote recalculation on plan / add-on / negotiation change
+  // Live quote recalculation on plan / add-on change
   useEffect(() => {
     if (!isOpen || !offering || !slug) return undefined;
     if (isPreview) {
-      const base = Number(negotiation?.approvedFinalPrice ?? offering.price ?? offering.basePrice ?? 0);
+      const base = Number(offering.price ?? offering.basePrice ?? 0);
       const nights = checkIn && checkOut && checkOut > checkIn
         ? Math.max(1, Math.round((new Date(checkOut) - new Date(checkIn)) / 86400000))
         : 1;
@@ -75,8 +65,7 @@ export default function OfferingDetailBottomSheet({
         netSubtotal: sub,
         gstPercent: gstPct,
         totalGst: gst,
-        grandTotal: Math.round((sub + gst) * 100) / 100,
-        negotiatedSavings: 0
+        grandTotal: Math.round((sub + gst) * 100) / 100
       });
       return undefined;
     }
@@ -100,8 +89,7 @@ export default function OfferingDetailBottomSheet({
         adults,
         ratePlanId: ratePlanId || undefined,
         mealPlan: chosenPlan?.meal_plan || undefined,
-        addOns: chosenAddons,
-        negotiationId: negotiation?.negotiationId || undefined
+        addOns: chosenAddons
       })
     })
       .then((r) => r.json())
@@ -116,7 +104,7 @@ export default function OfferingDetailBottomSheet({
       });
 
     return () => { active = false; };
-  }, [isOpen, offering?.id, slug, isPreview, checkIn, checkOut, quantity, adults, ratePlanId, JSON.stringify(addonIds), negotiation?.negotiationId, negotiation?.approvedFinalPrice]);
+  }, [isOpen, offering?.id, slug, isPreview, checkIn, checkOut, quantity, adults, ratePlanId, JSON.stringify(addonIds)]);
 
   if (!isOpen || !offering) return null;
 
@@ -134,7 +122,6 @@ export default function OfferingDetailBottomSheet({
       ratePlanId,
       mealPlan: ratePlans.find((rp) => String(rp.id) === String(ratePlanId))?.meal_plan || null,
       addOnIds: addonIds,
-      negotiation,
       quote: liveQuote
     });
     onClose?.();
@@ -309,23 +296,6 @@ export default function OfferingDetailBottomSheet({
             </div>
           )}
 
-          {/* Inline Request Better Rate / Group Quote Widget */}
-          <RequestRatePanel
-            experience={experience}
-            item={offering}
-            sessionToken={sessionToken}
-            slug={slug}
-            stateData={stateData}
-            primaryColor={primaryColor}
-            quantity={quantity}
-            onRateUpdated={(negData) => {
-              setNegotiation({
-                ...negData,
-                offeringId: offering.id
-              });
-            }}
-          />
-
           {/* Live Calculated Breakdown Preview */}
           {liveQuote && (
             <div style={{ background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0', padding: '12px', fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
@@ -333,12 +303,6 @@ export default function OfferingDetailBottomSheet({
                 <span>Subtotal ({liveQuote.nights || 1} {domainCfg.unitPlural} × {quantity})</span>
                 <strong>{formatMoney(liveQuote.itemsSubtotal ?? liveQuote.netSubtotal, liveQuote.currency)}</strong>
               </div>
-              {Number(liveQuote.negotiatedSavings || 0) > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803D', fontWeight: 700 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Sparkles size={12} /> Negotiated Savings</span>
-                  <span>-{formatMoney(liveQuote.negotiatedSavings, liveQuote.currency)}</span>
-                </div>
-              )}
               {Number(liveQuote.addonsSubtotal || 0) > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
                   <span>Selected Add-Ons</span>

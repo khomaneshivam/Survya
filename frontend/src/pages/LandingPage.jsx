@@ -105,7 +105,7 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
       bulletPoints: [
         'Live room category sync & seasonal calendar rate rules',
         'Interactive WhatsApp Flow for instant room quotations & intake',
-        'Dynamic Multi-Screen Runtime (/x/:slug) with photo carousels & rate negotiation',
+        'Dynamic Multi-Screen Runtime (/x/:slug) with photo carousels & live quotes',
         'Automated stay lifecycle triggers: directions, welcome greeting, review requests'
       ],
       sampleStat: '64% fewer OTA commissions on direct re-bookings'

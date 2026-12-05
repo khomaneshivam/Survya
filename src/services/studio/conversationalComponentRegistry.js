@@ -331,9 +331,6 @@ function mapLegacyScreenToComponent(screen = {}, fields = []) {
         ? COMPONENT_TYPES.DATE_PICKER
         : COMPONENT_TYPES.REQUIREMENT_COLLECTION;
       break;
-    case "RATE_NEGOTIATION":
-      mappedType = COMPONENT_TYPES.QUOTATION_PREVIEW;
-      break;
     case "CALL_CONNECT":
     case "LIVE_CHAT":
       mappedType = COMPONENT_TYPES.HUMAN_ASSISTANCE;

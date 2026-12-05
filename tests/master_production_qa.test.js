@@ -444,40 +444,18 @@ describe('Task 6: Master Production QA & End-to-End Regression Suite', () => {
       }
     );
 
-    // 5c. Rate Negotiation: Auto-Approve deterministic outcome
-    const autoApproveRes = await inappNegotiationService.createNegotiation({
+    // 5c. Rate Negotiation is disabled globally
+    const negRes = await inappNegotiationService.createNegotiation({
       slug,
       sessionToken: visitorToken,
       itemTitle: 'Ocean Villa Stay',
       catalogItemId: 1,
       basePrice: 5000,
-      customerOfferPrice: 4800, // Above auto-approve floor
+      customerOfferPrice: 4800,
       notes: 'Family weekend vacation'
     });
-    assert.equal(autoApproveRes.status, 'AUTO_APPROVED', 'Offer above floor must be AUTO_APPROVED');
-    assert.equal(autoApproveRes.approvedFinalPrice, 4800);
-    assert.ok(autoApproveRes.grandTotal > 4800, 'Grand total must include 18% GST');
-
-    // 5d. Rate Negotiation: Pending Agent Counter outcome
-    const pendingRes = await inappNegotiationService.createNegotiation({
-      slug,
-      sessionToken: visitorToken,
-      itemTitle: 'Ocean Villa Stay',
-      catalogItemId: 1,
-      basePrice: 5000,
-      customerOfferPrice: 3800, // Below auto-approve price -> requires agent review
-      notes: 'Group discount'
-    });
-    assert.equal(pendingRes.status, 'PENDING_AGENT', 'Lower offer must remain PENDING_AGENT');
-
-    // Agent counters the offer
-    const counterRes = await inappNegotiationService.agentCounterOffer({
-      negotiationId: pendingRes.negotiationId,
-      agentCounterPrice: 4200,
-      notes: 'Best possible rate including complimentary breakfast'
-    });
-    assert.equal(counterRes.status, 'AGENT_COUNTERED', 'Agent response must transition to AGENT_COUNTERED');
-    assert.equal(counterRes.agentCounterPrice, 4200);
+    assert.equal(negRes.success, false);
+    assert.equal(negRes.status, 'NEGOTIATION_DISABLED');
   });
 
   // =========================================================================

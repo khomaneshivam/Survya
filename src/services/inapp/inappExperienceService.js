@@ -142,7 +142,7 @@ class InappExperienceService {
 
     const featuresJson = typeof data.features_json === "object" ? JSON.stringify(data.features_json) : (data.features_json || JSON.stringify({
       enablePriceFilter: true,
-      enableRateDiscussion: true,
+      enableRateDiscussion: false,
       enableCallbacks: true,
       enableLiveChat: true
     }));
@@ -710,7 +710,7 @@ class InappExperienceService {
       },
       features_json: {
         enablePriceFilter: true,
-        enableRateDiscussion: true,
+        enableRateDiscussion: false,
         enableCallbacks: true,
         enableLiveChat: true
       },
@@ -776,9 +776,9 @@ class InappExperienceService {
       subtitle: "Enter your contact and stay dates to check exact rates.",
       screen_type: "DYNAMIC_FORM",
       config_json: {
-        submitButtonText: "Proceed to Rate Summary ➡️"
+        submitButtonText: "Proceed ➡️"
       },
-      navigation_rules_json: { nextScreenKey: "rate_discussion" },
+      navigation_rules_json: { nextScreenKey: "call_or_chat" },
       display_order: 4
     }, tenantId, createdBy);
 
@@ -853,23 +853,7 @@ class InappExperienceService {
       display_order: 7
     }, tenantId, createdBy);
 
-    // 5. Rate Negotiation
-    this.createScreen(exp.id, {
-      screen_key: "rate_discussion",
-      title: "Direct Villa Booking Quote",
-      subtitle: "Best rate guarantee. You can request a special group or extended stay offer.",
-      screen_type: "RATE_NEGOTIATION",
-      config_json: {
-        allowOffer: true,
-        minDiscountPercent: 5,
-        maxDiscountPercent: 20,
-        autoApproveFloorPercent: 10
-      },
-      navigation_rules_json: { nextScreenKey: "call_or_chat" },
-      display_order: 5
-    }, tenantId, createdBy);
-
-    // 6. Call Connect / Live Assistance
+    // 5. Call Connect / Live Assistance
     this.createScreen(exp.id, {
       screen_key: "call_or_chat",
       title: "Concierge Assistance",
@@ -882,10 +866,10 @@ class InappExperienceService {
         conciergePhone: "+919922157931"
       },
       navigation_rules_json: { nextScreenKey: "confirmation" },
-      display_order: 6
+      display_order: 5
     }, tenantId, createdBy);
 
-    // 7. Confirmation
+    // 6. Confirmation
     this.createScreen(exp.id, {
       screen_key: "confirmation",
       title: "Booking Request Confirmed! 🎉",
@@ -896,7 +880,7 @@ class InappExperienceService {
         showWhatsAppContinueButton: true
       },
       navigation_rules_json: {},
-      display_order: 7
+      display_order: 6
     }, tenantId, createdBy);
 
     return this.getExperienceById(exp.id, tenantId);
@@ -916,7 +900,7 @@ class InappExperienceService {
       },
       features_json: {
         enablePriceFilter: true,
-        enableRateDiscussion: true,
+        enableRateDiscussion: false,
         enableCallbacks: true,
         enableLiveChat: true
       },
@@ -1072,7 +1056,7 @@ class InappExperienceService {
       },
       features_json: {
         enablePriceFilter: false,
-        enableRateDiscussion: true,
+        enableRateDiscussion: false,
         enableCallbacks: true,
         enableLiveChat: true
       },
@@ -1115,7 +1099,7 @@ class InappExperienceService {
       config_json: {
         submitButtonText: "Get Custom Quote & Proposal 📈"
       },
-      navigation_rules_json: { nextScreenKey: "custom_pricing" },
+      navigation_rules_json: { nextScreenKey: "schedule_call" },
       display_order: 3
     }, tenantId, createdBy);
 
@@ -1179,21 +1163,7 @@ class InappExperienceService {
       display_order: 6
     }, tenantId, createdBy);
 
-    // 4. Custom Pricing & Offer Discussion
-    this.createScreen(exp.id, {
-      screen_key: "custom_pricing",
-      title: "Enterprise Rate Discussion",
-      subtitle: "Negotiate volume tiers or SLA commitments directly.",
-      screen_type: "RATE_NEGOTIATION",
-      config_json: {
-        allowOffer: true,
-        baseUnitPrice: 19999
-      },
-      navigation_rules_json: { nextScreenKey: "schedule_call" },
-      display_order: 4
-    }, tenantId, createdBy);
-
-    // 5. Schedule Call
+    // 4. Schedule Call
     this.createScreen(exp.id, {
       screen_key: "schedule_call",
       title: "Schedule Architecture Review",
@@ -1204,10 +1174,10 @@ class InappExperienceService {
         enableScheduledCall: true
       },
       navigation_rules_json: { nextScreenKey: "b2b_confirmation" },
-      display_order: 5
+      display_order: 4
     }, tenantId, createdBy);
 
-    // 6. Confirmation
+    // 5. Confirmation
     this.createScreen(exp.id, {
       screen_key: "b2b_confirmation",
       title: "Enterprise Request Logged! 🤝",
@@ -1217,7 +1187,7 @@ class InappExperienceService {
         showReferenceNumber: true
       },
       navigation_rules_json: {},
-      display_order: 6
+      display_order: 5
     }, tenantId, createdBy);
 
     return this.getExperienceById(exp.id, tenantId);

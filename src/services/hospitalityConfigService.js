@@ -584,9 +584,9 @@ function syncRoomTypeToCatalog(tenantId, room, previousName = null) {
         room.bed_type || null,
         room.pricing_mode || "PER_NIGHT",
         room.unit_label || "night",
-        room.allow_rate_discussion !== undefined ? (room.allow_rate_discussion ? 1 : 0) : 1,
-        room.min_floor_price !== undefined ? room.min_floor_price : null,
-        room.max_auto_discount_pct !== undefined ? Number(room.max_auto_discount_pct) : 15,
+        0,
+        null,
+        15,
         isAct,
         isAct,
         mergedAttrs,
@@ -718,10 +718,7 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
     base_rate = 3500,
     description = "",
     pricing_mode = "PER_NIGHT",
-    unit_label = "night",
-    allow_rate_discussion = 1,
-    min_floor_price = null,
-    max_auto_discount_pct = 15
+    unit_label = "night"
   } = data;
 
   if (!name || !String(name).trim()) {
@@ -760,7 +757,7 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
     Number(extra_adult_price) || 0, Number(extra_child_price) || 0, Number(bathroom_count) || 1, view_type,
     smoking_policy, accessibility_info, amenities_json, primary_image_url,
     cleanRate, description || "", pricing_mode || "PER_NIGHT", unit_label || "night",
-    allow_rate_discussion ? 1 : 0, min_floor_price !== null && min_floor_price !== "" ? Number(min_floor_price) : null, Number(max_auto_discount_pct ?? 15)
+    0, null, 15
   );
 
   const newId = result.lastInsertRowid;
@@ -819,9 +816,9 @@ function updateRoomCategory(roomTypeId, propertyId = 1, data = {}, tenantId = 1,
     data.status !== undefined ? data.status : existing.status,
     data.pricing_mode !== undefined ? data.pricing_mode : (existing.pricing_mode || "PER_NIGHT"),
     data.unit_label !== undefined ? data.unit_label : (existing.unit_label || "night"),
-    data.allow_rate_discussion !== undefined ? (data.allow_rate_discussion ? 1 : 0) : (existing.allow_rate_discussion ?? 1),
-    data.min_floor_price !== undefined ? (data.min_floor_price === "" || data.min_floor_price === null ? null : Number(data.min_floor_price)) : existing.min_floor_price,
-    data.max_auto_discount_pct !== undefined ? Number(data.max_auto_discount_pct) : (existing.max_auto_discount_pct ?? 15),
+    0,
+    null,
+    15,
     roomTypeId,
     propertyId,
     tenantId

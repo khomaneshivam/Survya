@@ -198,7 +198,7 @@ export const PAGE_REGISTRY = {
     badge: 'Dynamic',
     badgeTone: 'purple',
     icon: Smartphone,
-    description: 'WhatsApp-Flows-style multi-screen web experiences with validated forms, catalog browsing, image galleries, price-range filters, rate discussions, and calls.',
+    description: 'WhatsApp-Flows-style multi-screen web experiences with validated forms, catalog browsing, image galleries, price-range filters, live quotes, and calls.',
     adminOnly: false,
     workspaceAdminOnly: true,
     component: InAppStudioPage

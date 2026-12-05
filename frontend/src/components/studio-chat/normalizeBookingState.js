@@ -17,10 +17,7 @@ export function normalizeBookingState(sessionData = {}, selectedItem = null) {
   }
 
   const baseRate = Number(item?.price ?? item?.basePrice ?? form.selectedItemPrice ?? 0);
-  const negotiatedRate = Number(form.negotiatedPrice ?? safeData.negotiatedPrice ?? safeData.approvedFinalPrice ?? form.approvedFinalPrice ?? 0);
-  const negotiationStatus = safeData.negotiationStatus || form.negotiationStatus || null;
-  const isApprovedNegotiation = ['AUTO_APPROVED', 'AGENT_APPROVED', 'ACCEPTED'].includes(negotiationStatus) && negotiatedRate > 0;
-  const effectiveUnitRate = isApprovedNegotiation ? negotiatedRate : baseRate;
+  const effectiveUnitRate = baseRate;
   const taxRate = Number(item?.taxPercent ?? item?.taxRate ?? form.taxRate ?? (effectiveUnitRate > 7500 ? 18 : 12));
   const rawSubtotal = effectiveUnitRate * nights;
   const fallbackTotal = Number(form.grand_total ?? form.quote_total ?? 0);
@@ -38,9 +35,6 @@ export function normalizeBookingState(sessionData = {}, selectedItem = null) {
     guestPhone: form.whatsapp_phone || form.phone || form.contact_phone || form.mobile || '',
     guestEmail: form.email || form.contact_email || '',
     baseRate,
-    negotiatedRate: isApprovedNegotiation ? negotiatedRate : null,
-    negotiationStatus,
-    holdValidUntil: safeData.holdValidUntil || null,
     taxRate,
     subtotal,
     taxAmount,

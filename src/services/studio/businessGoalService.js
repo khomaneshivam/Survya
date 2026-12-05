@@ -131,7 +131,6 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
             quantity: qty,
             ratePlanId: stateData.ratePlanId || stateData.rate_plan_id || null,
             mealPlan: stateData.mealPlan || stateData.meal_plan || null,
-            negotiationId: stateData.negotiationId || null,
             promoCode: stateData.promo_code || null
           })
         : null;
@@ -475,7 +474,6 @@ function recordGoalCompletion({
             goalType,
             nights,
             selectedItemTitle: stateData.selectedItemTitle || null,
-            negotiationId: stateData.negotiationId || null,
             mealPlan: stateData.mealPlan || null,
             ratePlanId: stateData.ratePlanId || null
           })

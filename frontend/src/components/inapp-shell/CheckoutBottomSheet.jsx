@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, ShieldCheck, Loader2, Sparkles, AlertCircle } from 'lucide-react';
+import { X, CheckCircle2, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
 import { formatMoney } from './domainConfig';
 
 export default function CheckoutBottomSheet({
@@ -14,12 +14,13 @@ export default function CheckoutBottomSheet({
   domainCfg = {},
   checkIn,
   checkOut,
+  todayStr = '',
+  onChangeDates,
   quantity = 1,
   adults = 2,
   ratePlanId = null,
   mealPlan = null,
   addOnIds = [],
-  negotiation = null,
   onClose,
   onBookingCompleted
 }) {
@@ -57,14 +58,38 @@ export default function CheckoutBottomSheet({
   const grandTotal = Number(quote?.grandTotal ?? selectedOffering.price ?? selectedOffering.basePrice ?? 0);
   const itemsSubtotal = Number(quote?.itemsSubtotal ?? quote?.netSubtotal ?? grandTotal);
   const addonsSubtotal = Number(quote?.addonsSubtotal || 0);
-  const savings = Number(quote?.negotiatedSavings || 0);
   const taxAmount = Number(quote?.totalGst || 0);
   const gstPct = Number(quote?.gstPercent ?? quote?.taxPercent ?? selectedOffering.taxRate ?? 12);
   const currency = quote?.currency || selectedOffering.currency || 'INR';
 
+  const localTodayStr = todayStr || (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (domainCfg.calendarMode !== 'NONE') {
+      if (!checkIn) {
+        setError(domainCfg.calendarMode === 'RANGE' ? 'Please select your check-in date.' : 'Please select a date.');
+        return;
+      }
+      if (checkIn < localTodayStr) {
+        setError('Past dates cannot be selected for booking.');
+        return;
+      }
+      if (domainCfg.calendarMode === 'RANGE') {
+        if (!checkOut) {
+          setError('Please select your check-out date.');
+          return;
+        }
+        if (checkOut <= checkIn) {
+          setError('Check-out date must be after check-in date.');
+          return;
+        }
+      }
+    }
     if (!guestName.trim()) {
       setError('Please enter your name.');
       return;
@@ -102,8 +127,6 @@ export default function CheckoutBottomSheet({
           ratePlanId,
           mealPlan,
           addOns: addOnIds.map((id) => ({ addonId: id, id, quantity: 1 })),
-          negotiationId: negotiation?.negotiationId || quote?.negotiationId || undefined,
-          negotiatedPrice: negotiation?.approvedFinalPrice || quote?.negotiatedUnitPrice || undefined,
           guestName: guestName.trim(),
           guestPhone: guestPhone.trim(),
           guestEmail: guestEmail.trim() || undefined,
@@ -176,9 +199,54 @@ export default function CheckoutBottomSheet({
             <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
               {selectedOffering.title || selectedOffering.name}
             </div>
-            {checkIn && (
               <div style={{ color: '#64748B', fontSize: '12px' }}>
-                {checkIn}{checkOut && checkOut !== checkIn ? ` → ${checkOut}` : ''} · {quantity} {domainCfg.quantityLabel} {domainCfg.showGuestStepper ? `· ${adults} ${domainCfg.guestLabel}` : ''}
+                {quantity} {domainCfg.quantityLabel} {domainCfg.showGuestStepper ? `· ${adults} ${domainCfg.guestLabel}` : ''}
+              </div>
+              {domainCfg.calendarMode !== 'NONE' && (
+              <div style={{ display: 'grid', gridTemplateColumns: domainCfg.calendarMode === 'RANGE' ? '1fr 1fr' : '1fr', gap: '8px', marginTop: '2px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>
+                    {domainCfg.calendarMode === 'RANGE' ? 'Check-In (Today or later)' : 'Booking Date (Today or later)'}
+                  </label>
+                  <input
+                    type="date"
+                    min={localTodayStr}
+                    value={checkIn || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val && val < localTodayStr) return;
+                      if (domainCfg.calendarMode === 'SINGLE_DATE') {
+                        onChangeDates?.({ checkIn: val, checkOut: val });
+                      } else {
+                        onChangeDates?.({ checkIn: val, checkOut: checkOut && val && checkOut > val ? checkOut : '' });
+                      }
+                    }}
+                    style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box', background: '#FFFFFF' }}
+                  />
+                </div>
+                {domainCfg.calendarMode === 'RANGE' && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>
+                      Check-Out
+                    </label>
+                    <input
+                      type="date"
+                      min={(() => {
+                        const base = checkIn && checkIn >= localTodayStr ? checkIn : localTodayStr;
+                        const d = new Date(`${base}T00:00:00`);
+                        d.setDate(d.getDate() + 1);
+                        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                      })()}
+                      value={checkOut || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val && (val < localTodayStr || (checkIn && val <= checkIn))) return;
+                        onChangeDates?.({ checkIn, checkOut: val });
+                      }}
+                      style={{ width: '100%', padding: '6px 8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box', background: '#FFFFFF' }}
+                    />
+                  </div>
+                )}
               </div>
             )}
             <div style={{ borderTop: '1px dashed #CBD5E1', marginTop: '4px', paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
@@ -186,12 +254,6 @@ export default function CheckoutBottomSheet({
                 <span>Item / Tariff Subtotal</span>
                 <strong>{formatMoney(itemsSubtotal, currency)}</strong>
               </div>
-              {savings > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803D', fontWeight: 700 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Sparkles size={12} /> Negotiated Discount</span>
-                  <span>-{formatMoney(savings, currency)}</span>
-                </div>
-              )}
               {addonsSubtotal > 0 && (
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
                   <span>Add-Ons ({addOnIds.length})</span>

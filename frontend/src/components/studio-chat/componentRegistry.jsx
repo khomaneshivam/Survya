@@ -2,12 +2,10 @@ import React, { useState } from 'react';
 import DynamicFormScreen from '../inapp-runtime/DynamicFormScreen';
 import CatalogExplorerScreen from '../inapp-runtime/CatalogExplorerScreen';
 import ItemDetailScreen from '../inapp-runtime/ItemDetailScreen';
-import RateNegotiationScreen from '../inapp-runtime/RateNegotiationScreen';
 import CallConnectScreen from '../inapp-runtime/CallConnectScreen';
 import LiveChatScreen from '../inapp-runtime/LiveChatScreen';
 import { normalizeBookingState } from './normalizeBookingState';
 import { SuccessReceipt } from './SuccessReceipt';
-import RequestRatePanel from './RequestRatePanel';
 import {
   CheckCircle2,
   Calendar,
@@ -45,8 +43,7 @@ export function renderConversationalStep({
   onSelectItem,
   onAction,
   onSwitchChannel,
-  onReset,
-  onRateUpdated
+  onReset
 }) {
   if (!screen) return null;
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
@@ -74,7 +71,6 @@ export function renderConversationalStep({
             stateData={stateData}
             onSelectItem={onSelectItem}
             onAction={onAction}
-            onRateUpdated={onRateUpdated}
           />
         </div>
       );
@@ -86,21 +82,6 @@ export function renderConversationalStep({
     return (
       <div className="chat-card-embed">
         <ItemDetailScreen item={item} experience={experience} onAction={onAction} />
-      </div>
-    );
-  }
-
-  if (screenType === 'RATE_NEGOTIATION') {
-    return (
-      <div className="chat-card-embed">
-        <RateNegotiationScreen
-          screen={screen}
-          experience={experience}
-          item={stateData.selectedItem || catalogItems[0] || {}}
-          sessionToken={sessionToken}
-          slug={slug}
-          onAction={onAction}
-        />
       </div>
     );
   }
@@ -381,23 +362,15 @@ export function renderConversationalStep({
         <SummaryCardWidget
           componentType={componentType}
           screen={screen}
-          experience={experience}
           catalogItems={catalogItems}
           stateData={stateData}
-          sessionToken={sessionToken}
-          slug={slug}
           primaryColor={primaryColor}
           submitting={submitting}
           submitError={submitError}
-          onRateUpdated={onRateUpdated}
           onConfirm={() => onAction('NEXT', {
             formValues: {
-              summary_confirmed: true,
-              ...(stateData?.negotiatedPrice ? { negotiatedPrice: stateData.negotiatedPrice } : {}),
-              ...(stateData?.negotiationId ? { negotiationId: stateData.negotiationId } : {})
-            },
-            ...(stateData?.negotiatedPrice ? { negotiatedPrice: stateData.negotiatedPrice } : {}),
-            ...(stateData?.negotiationId ? { negotiationId: stateData.negotiationId } : {})
+              summary_confirmed: true
+            }
           })}
         />
       );
@@ -584,8 +557,17 @@ function MultiSelectWidget({ options = [], primaryColor, submitting, onSubmit })
   );
 }
 
+function getLocalTodayYmd() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function DatePickerWidget({ initialDate, error, primaryColor, submitting, onSubmit }) {
-  const [date, setDate] = useState(initialDate);
+  const todayStr = getLocalTodayYmd();
+  const safeInit = initialDate && initialDate >= todayStr ? initialDate : '';
+  const [date, setDate] = useState(safeInit);
+  const [localError, setLocalError] = useState('');
+  const activeError = localError || error;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       <label style={{ fontSize: '12.5px', fontWeight: 600, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -593,12 +575,21 @@ function DatePickerWidget({ initialDate, error, primaryColor, submitting, onSubm
       </label>
       <input
         type="date"
+        min={todayStr}
         value={date}
-        onChange={(e) => setDate(e.target.value)}
+        onChange={(e) => {
+          const val = e.target.value;
+          if (val && val < todayStr) {
+            setLocalError('Past dates cannot be selected.');
+            return;
+          }
+          setLocalError('');
+          setDate(val);
+        }}
         style={inputStyle()}
       />
-      {error && <div style={{ color: '#dc2626', fontSize: '12px' }}>{error}</div>}
-      <button type="button" disabled={submitting || !date} onClick={() => onSubmit(date)} style={btnPrimaryStyle(primaryColor)}>
+      {activeError && <div style={{ color: '#dc2626', fontSize: '12px' }}>{activeError}</div>}
+      <button type="button" disabled={submitting || !date || date < todayStr} onClick={() => onSubmit(date)} style={btnPrimaryStyle(primaryColor)}>
         Confirm Date
       </button>
     </div>
@@ -606,22 +597,56 @@ function DatePickerWidget({ initialDate, error, primaryColor, submitting, onSubm
 }
 
 function DateRangeWidget({ initialStart, initialEnd, error, primaryColor, submitting, onSubmit }) {
-  const [start, setStart] = useState(initialStart);
-  const [end, setEnd] = useState(initialEnd);
+  const todayStr = getLocalTodayYmd();
+  const safeStart = initialStart && initialStart >= todayStr ? initialStart : '';
+  const safeEnd = safeStart && initialEnd && initialEnd > safeStart ? initialEnd : '';
+  const [start, setStart] = useState(safeStart);
+  const [end, setEnd] = useState(safeEnd);
+  const [localError, setLocalError] = useState('');
+  const activeError = localError || error;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
         <div>
           <label style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>Check-in</label>
-          <input type="date" value={start} onChange={(e) => setStart(e.target.value)} style={inputStyle()} />
+          <input
+            type="date"
+            min={todayStr}
+            value={start}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val && val < todayStr) {
+                setLocalError('Past dates cannot be selected.');
+                return;
+              }
+              setLocalError('');
+              setStart(val);
+              if (end && val && end <= val) setEnd('');
+            }}
+            style={inputStyle()}
+          />
         </div>
         <div>
           <label style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>Check-out</label>
-          <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} style={inputStyle()} />
+          <input
+            type="date"
+            min={start && start >= todayStr ? start : todayStr}
+            value={end}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val && (val < todayStr || (start && val <= start))) {
+                setLocalError('Check-out must be after check-in and not in the past.');
+                return;
+              }
+              setLocalError('');
+              setEnd(val);
+            }}
+            style={inputStyle()}
+          />
         </div>
       </div>
-      {error && <div style={{ color: '#dc2626', fontSize: '12px' }}>{error}</div>}
-      <button type="button" disabled={submitting || !start || !end} onClick={() => onSubmit(start, end)} style={btnPrimaryStyle(primaryColor)}>
+      {activeError && <div style={{ color: '#dc2626', fontSize: '12px' }}>{activeError}</div>}
+      <button type="button" disabled={submitting || !start || !end || start < todayStr || end <= start} onClick={() => onSubmit(start, end)} style={btnPrimaryStyle(primaryColor)}>
         Confirm Dates
       </button>
     </div>
@@ -689,15 +714,11 @@ function AddressCollectionWidget({ initialAddress, initialCity, initialPincode, 
 function SummaryCardWidget({
   componentType,
   screen,
-  experience = {},
   catalogItems = [],
   stateData = {},
-  sessionToken = null,
-  slug = '',
   primaryColor,
   submitting,
   submitError: externalError,
-  onRateUpdated,
   onConfirm
 }) {
   const [localSubmitting, setLocalSubmitting] = useState(false);
@@ -754,30 +775,11 @@ function SummaryCardWidget({
         {booking.guestName && booking.guestName !== 'Guest' && (
           <div>Guest: <strong>{booking.guestName}</strong>{booking.guestPhone ? ` (${booking.guestPhone})` : ''}</div>
         )}
-        {booking.negotiatedRate && booking.baseRate > booking.negotiatedRate && (
-          <div style={{ color: '#15803D', fontWeight: 600 }}>
-            Rate: <span style={{ textDecoration: 'line-through', color: '#94A3B8', marginRight: '6px' }}>₹{booking.baseRate.toLocaleString('en-IN')}</span>
-            <strong>₹{booking.negotiatedRate.toLocaleString('en-IN')} / night</strong> (30m Hold Active)
-          </div>
-        )}
         {booking.subtotal > 0 && booking.taxAmount > 0 && (
           <div>Subtotal: <strong>₹{booking.subtotal.toLocaleString('en-IN')}</strong> + GST ({booking.taxRate}%): <strong>₹{booking.taxAmount.toLocaleString('en-IN')}</strong></div>
         )}
         {booking.grandTotal > 0 && <div>Estimated Total: <strong>₹{booking.grandTotal.toLocaleString('en-IN')}</strong></div>}
       </div>
-
-      {activeItem && (
-        <RequestRatePanel
-          experience={experience}
-          item={activeItem}
-          sessionToken={sessionToken}
-          slug={slug}
-          stateData={stateData}
-          primaryColor={primaryColor}
-          quantity={booking.nights || 1}
-          onRateUpdated={onRateUpdated}
-        />
-      )}
 
       {displayError && (
         <div style={{ color: '#dc2626', fontSize: '12px', fontWeight: 500 }}>

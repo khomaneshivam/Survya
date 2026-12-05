@@ -1,18 +1,12 @@
 import React, { useState, useMemo } from 'react';
 import { Search, SlidersHorizontal, Image as ImageIcon, ChevronRight, X } from 'lucide-react';
 import PhotoCarouselLightbox from './PhotoCarouselLightbox';
-import RequestRatePanel from '../studio-chat/RequestRatePanel';
 
 export default function CatalogExplorerScreen({
   experience = {},
   catalogItems = [],
   catalogMeta = {},
-  sessionToken = null,
-  slug = '',
-  stateData = {},
-  onSelectItem,
-  onAction,
-  onRateUpdated
+  onSelectItem
 }) {
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
 
@@ -405,27 +399,6 @@ export default function CatalogExplorerScreen({
                       + {gstRate}% GST
                     </span>
                   </div>
-
-                  {!isSoldOut && (
-                    <RequestRatePanel
-                      experience={experience}
-                      item={item}
-                      sessionToken={sessionToken}
-                      slug={slug}
-                      stateData={stateData}
-                      primaryColor={primaryColor}
-                      onRateUpdated={(upd) => {
-                        if (onRateUpdated) {
-                          onRateUpdated({
-                            selectedItemId: item.id,
-                            selectedItem: item,
-                            selectedItemTitle: item.title || item.name,
-                            ...upd
-                          });
-                        }
-                      }}
-                    />
-                  )}
                 </div>
               </div>
             );

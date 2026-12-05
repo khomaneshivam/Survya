@@ -9,9 +9,9 @@ const STARTER_PACKS = [
     icon: BedDouble,
     color: '#059669',
     badge: 'Recommended',
-    description: 'Direct resort booking journey with villa explorer, nightly price slider, photo galleries, guest intake with date validation, rate negotiation, and concierge callback.',
-    screensCount: 7,
-    screens: ['Welcome Hero', 'Villa Explorer (Price Slider)', 'Room Detail & Gallery', 'Guest Intake (Date Validated)', 'Rate Negotiation', 'Concierge Call/Chat', 'Booking Confirmation']
+    description: 'Direct resort booking journey with villa explorer, nightly price slider, photo galleries, guest intake with date validation, live quote, and concierge callback.',
+    screensCount: 6,
+    screens: ['Welcome Hero', 'Villa Explorer (Price Slider)', 'Room Detail & Gallery', 'Guest Intake (Date Validated)', 'Concierge Call/Chat', 'Booking Confirmation']
   },
   {
     type: 'RETAIL',
@@ -29,9 +29,9 @@ const STARTER_PACKS = [
     icon: Briefcase,
     color: '#4F46E5',
     badge: 'B2B CRM',
-    description: 'High-ticket sales pipeline with solution tier comparison, qualification intake (work email, team size, monthly volume), custom quote negotiation, and architect call scheduling.',
-    screensCount: 6,
-    screens: ['Enterprise Hero', 'Solution Tier Explorer', 'Qualification Intake Form', 'Custom Rate Negotiation', 'Schedule Architecture Review', 'Request Confirmed']
+    description: 'High-ticket sales pipeline with solution tier comparison, qualification intake (work email, team size, monthly volume), live quote review, and architect call scheduling.',
+    screensCount: 5,
+    screens: ['Enterprise Hero', 'Solution Tier Explorer', 'Qualification Intake Form', 'Schedule Architecture Review', 'Request Confirmed']
   },
   {
     type: 'SERVICES',

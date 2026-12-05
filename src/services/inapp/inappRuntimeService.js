@@ -293,7 +293,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
       assignedPhoneNumberId: exp.assigned_phone_number_id,
       entryScreenKey,
       theme: resolvedTheme,
-      features: JSON.parse(exp.features_json || "{}"),
+      features: { ...JSON.parse(exp.features_json || "{}"), enableRateDiscussion: false },
       businessHours: JSON.parse(exp.business_hours_json || "{}"),
       status: exp.status
     },
@@ -686,7 +686,7 @@ function getCatalogItems(slug, query = {}) {
 
     items = unified.offerings.map((o) => ({
       ...o,
-      allowRateNegotiation: Boolean(experience.features?.enableRateDiscussion && o.allowRateDiscussion !== false)
+      allowRateNegotiation: false
     }));
 
     return {
@@ -811,7 +811,7 @@ function getCatalogItems(slug, query = {}) {
       primaryImageUrl: images[0]?.url || item.image_url || null,
       variants,
       isSoldOutToday: Number(item.is_sold_out_today) || 0,
-      allowRateNegotiation: Boolean(experience.features?.enableRateDiscussion)
+      allowRateNegotiation: false
     };
   });
 
@@ -1982,64 +1982,6 @@ function calculatePublicQuote(slug, payload = {}) {
 
   const baseQuote = unifiedCatalogService.calculateUnifiedQuote(tenantId, resolvedPayload);
 
-  // Check if an approved, unexpired rate negotiation applies cleanly
-  let appliedNegotiation = null;
-  const negId = Number(payload.negotiationId || 0);
-  if (negId > 0) {
-    try {
-      const neg = db.prepare(`
-        SELECT * FROM inapp_rate_negotiations
-        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
-        LIMIT 1
-      `).get(negId, tenantId);
-
-      if (neg && ["AUTO_APPROVED", "AGENT_APPROVED", "ACCEPTED"].includes(neg.status)) {
-        const notExpired = !neg.valid_until || new Date(neg.valid_until).getTime() > Date.now();
-        if (notExpired) {
-          appliedNegotiation = neg;
-        }
-      }
-    } catch (_) {}
-  }
-
-  if (appliedNegotiation) {
-    const negUnit = Number(
-      appliedNegotiation.approved_final_price ??
-      appliedNegotiation.agent_counter_price ??
-      appliedNegotiation.customer_offer_price ??
-      0
-    );
-    const listSubtotal = Number(baseQuote.itemsSubtotal ?? baseQuote.netSubtotal ?? 0);
-    const nights = Number(baseQuote.nights || 1);
-    const qty = Math.max(1, Number(payload.quantity || payload.rooms || baseQuote.items?.[0]?.quantity || 1));
-    const addonsSub = Number(baseQuote.addonsSubtotal || 0);
-    const addonsGst = addonsSub > 0 && baseQuote.totalGst > 0
-      ? Number(((addonsSub / Math.max(1, listSubtotal + addonsSub)) * baseQuote.totalGst).toFixed(2))
-      : 0;
-
-    if (negUnit > 0) {
-      const newItemsSub = Math.round(negUnit * nights * qty * 100) / 100;
-      const savings = Math.max(0, Math.round((listSubtotal - newItemsSub) * 100) / 100);
-      const gstPct = Number(baseQuote.gstPercent ?? baseQuote.taxPercent ?? 12);
-      const newItemsGst = Math.round(((newItemsSub * gstPct) / 100) * 100) / 100;
-      const combinedSub = Math.round((newItemsSub + addonsSub) * 100) / 100;
-      const combinedGst = Math.round((newItemsGst + addonsGst) * 100) / 100;
-      const combinedGrand = Math.round((combinedSub + combinedGst) * 100) / 100;
-
-      return {
-        ...baseQuote,
-        listItemsSubtotal: listSubtotal,
-        itemsSubtotal: newItemsSub,
-        negotiatedSavings: savings,
-        negotiationId: appliedNegotiation.id,
-        negotiatedUnitPrice: negUnit,
-        netSubtotal: combinedSub,
-        totalGst: combinedGst,
-        grandTotal: combinedGrand
-      };
-    }
-  }
-
   return {
     ...baseQuote,
     listItemsSubtotal: Number(baseQuote.itemsSubtotal ?? baseQuote.netSubtotal ?? 0),
@@ -2105,7 +2047,7 @@ function getVisitorActivity(slug, { sessionToken = null, phone = null } = {}) {
 
     const fStatus = String(t.fulfillment_status || "NEW").toUpperCase();
     const isConfirmed = ["CONFIRMED", "CHECKED_IN", "COMPLETED"].includes(fStatus);
-    const hasRateLocked = Boolean(meta.negotiationId || meta.approvedFinalPrice || t.payment_status === "PAID" || isConfirmed);
+    const hasRateLocked = Boolean(t.payment_status === "PAID" || isConfirmed);
 
     return {
       id: t.id,
@@ -2135,44 +2077,6 @@ function getVisitorActivity(slug, { sessionToken = null, phone = null } = {}) {
     };
   });
 
-  // Also include recent un-checked-out rate negotiations for visibility
-  try {
-    if (session?.id) {
-      const negs = db.prepare(`
-        SELECT * FROM inapp_rate_negotiations
-        WHERE session_id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
-        ORDER BY id DESC LIMIT 5
-      `).all(session.id, tenantId);
-
-      for (const n of negs) {
-        if (items.some((x) => String(x.referenceCode) === String(n.reference_code))) continue;
-        const rateLocked = ["AUTO_APPROVED", "AGENT_APPROVED", "ACCEPTED"].includes(String(n.status || "").toUpperCase());
-        items.push({
-          id: `neg_${n.id}`,
-          referenceCode: n.reference_code,
-          title: `${n.item_title} (Rate Request)`,
-          customerName: session.visitor_name || "Guest",
-          customerPhone: n.phone || session.visitor_phone,
-          subtotal: Number(n.approved_final_price || n.customer_offer_price || 0) * Math.max(1, Number(n.quantity || 1)),
-          taxAmount: 0,
-          grandTotal: Number(n.approved_final_price || n.customer_offer_price || 0) * Math.max(1, Number(n.quantity || 1)),
-          currency: "INR",
-          paymentStatus: "UNPAID",
-          fulfillmentStatus: n.status,
-          receiptUrl: null,
-          directionsUrl: linkedProperty?.directionsUrl || null,
-          businessPhone: linkedProperty?.phone || null,
-          createdAt: n.created_at,
-          timeline: [
-            { key: "REQUEST_LOGGED", label: "Request Logged", done: true },
-            { key: "RATE_LOCKED", label: "Rate Locked", done: rateLocked },
-            { key: "CONFIRMED", label: "Confirmed / Check-In", done: false }
-          ]
-        });
-      }
-    }
-  } catch (_) {}
-
   return {
     success: true,
     phoneMatched: cleanPhoneDigits || null,
@@ -2197,6 +2101,21 @@ async function completePublicBooking(slug, payload = {}) {
   }
   if (cleanPhone.length < 8) {
     const err = new Error("Valid WhatsApp phone number is required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const rawCheckIn = payload.checkIn ? String(payload.checkIn).slice(0, 10) : "";
+  const rawCheckOut = payload.checkOut ? String(payload.checkOut).slice(0, 10) : "";
+  if ((rawCheckIn && /^\d{4}-\d{2}-\d{2}$/.test(rawCheckIn) && rawCheckIn < todayIst) ||
+      (rawCheckOut && /^\d{4}-\d{2}-\d{2}$/.test(rawCheckOut) && rawCheckOut < todayIst)) {
+    const err = new Error("Past dates cannot be selected for booking.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (rawCheckIn && rawCheckOut && rawCheckOut < rawCheckIn) {
+    const err = new Error("Check-out date cannot be before check-in date.");
     err.statusCode = 400;
     throw err;
   }
@@ -2237,9 +2156,6 @@ async function completePublicBooking(slug, payload = {}) {
     mealPlan: payload.mealPlan || undefined,
     addOns: Array.isArray(payload.addOns) ? payload.addOns : [],
     addonsSubtotal: quote.addonsSubtotal || 0,
-    negotiationId: quote.negotiationId || payload.negotiationId || undefined,
-    negotiatedPrice: quote.negotiatedUnitPrice || undefined,
-    negotiatedSavings: quote.negotiatedSavings || 0,
     subtotal: quote.netSubtotal || quote.itemsSubtotal || 0,
     taxAmount: quote.totalGst || 0,
     grandTotal: quote.grandTotal || 0,
@@ -2257,13 +2173,13 @@ async function completePublicBooking(slug, payload = {}) {
 
   // Patch discount/addons onto universal_transactions row when present
   const refCode = navRes.goalOutcome?.referenceCode || navRes.stateData?.referenceCode || null;
-  if (refCode && (quote.addonsSubtotal > 0 || quote.negotiatedSavings > 0)) {
+  if (refCode && quote.addonsSubtotal > 0) {
     try {
       db.prepare(`
         UPDATE universal_transactions
-        SET addons_amount = ?, discount_amount = ?
+        SET addons_amount = ?
         WHERE tenant_id = ? AND reference_code = ?
-      `).run(quote.addonsSubtotal || 0, quote.negotiatedSavings || 0, tenantId, refCode);
+      `).run(quote.addonsSubtotal || 0, tenantId, refCode);
     } catch (_) {}
   }
 

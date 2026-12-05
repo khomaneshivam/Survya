@@ -14,7 +14,7 @@ import {
   Layers,
   Smartphone,
   Check,
-  MessageSquareDiff
+  PhoneCall
 } from 'lucide-react';
 import LiveMobilePreviewModal from './LiveMobilePreviewModal';
 
@@ -288,7 +288,7 @@ export default function ExperiencesListView({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Button variant="secondary" onClick={onOpenNegotiationsModal} style={{ gap: '6px' }}>
-            <MessageSquareDiff size={16} /> Negotiations & Calls
+            <PhoneCall size={16} /> Callbacks & Calls
           </Button>
 
           <Button variant="secondary" onClick={onOpenStarterModal}>

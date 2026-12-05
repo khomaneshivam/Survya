@@ -455,9 +455,7 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       const gstPercent = resolveRoomTaxRate(numericTenantId, prop.id, r.base_rate, taxRules);
       const basePrice = Number(r.base_rate || 0);
       const amenities = safeJsonParse(r.amenities_json, []);
-      const allowRateDiscussion = r.allow_rate_discussion !== undefined && r.allow_rate_discussion !== null
-        ? Number(r.allow_rate_discussion) === 1
-        : true;
+      const allowRateDiscussion = false;
       const maxAutoDiscountPct = r.max_auto_discount_pct !== undefined && r.max_auto_discount_pct !== null
         ? Number(r.max_auto_discount_pct)
         : 15;
@@ -687,7 +685,7 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       : Math.round(basePrice * (1 - maxAutoDiscountPct / 100));
     const pricingTiers = safeJsonParse(item.pricing_tiers_json, []);
     const minOrderQty = Math.max(1, Number(item.min_order_qty || 1));
-    const allowRateDiscussion = Number(item.allow_rate_discussion || 0) === 1;
+    const allowRateDiscussion = false;
     const isSoldOut = Boolean(item.is_sold_out_today || item.is_sold_out || (item.track_inventory && availableUnits <= 0));
 
     return {
