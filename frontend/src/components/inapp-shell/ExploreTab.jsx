@@ -22,6 +22,8 @@ export default function ExploreTab({
   quantity,
   adults,
   selectedOfferingId,
+  selectedQuantities = {},
+  onChangeOfferingQty,
   onChangeDates,
   onChangeQuantity,
   onChangeAdults,
@@ -164,10 +166,10 @@ export default function ExploreTab({
             {offerings.slice(0, 6).map((item) => {
               const price = Number(item.price ?? item.basePrice ?? item.base_rate ?? 0);
               const imgUrl = item.primaryImageUrl || item.images?.[0]?.url || item.images?.[0] || '';
+              const itemQty = Number(selectedQuantities[String(item.id)] || 0);
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
                   onClick={() => onOpenOfferingSheet(item)}
                   style={{
                     flex: '0 0 210px',
@@ -175,7 +177,7 @@ export default function ExploreTab({
                     textAlign: 'left',
                     background: '#FFFFFF',
                     borderRadius: '14px',
-                    border: String(selectedOfferingId) === String(item.id) ? `2px solid ${primaryColor}` : '1px solid #E2E8F0',
+                    border: (itemQty > 0 || String(selectedOfferingId) === String(item.id)) ? `2px solid ${primaryColor}` : '1px solid #E2E8F0',
                     overflow: 'hidden',
                     padding: 0,
                     cursor: 'pointer',
@@ -186,16 +188,44 @@ export default function ExploreTab({
                     {imgUrl && (
                       <img src={imgUrl} alt={item.title || item.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                     )}
+                    {itemQty > 0 && (
+                      <span style={{ position: 'absolute', top: '6px', right: '6px', fontSize: '10.5px', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: primaryColor, color: '#FFFFFF' }}>
+                        ×{itemQty} added
+                      </span>
+                    )}
                   </div>
                   <div style={{ padding: '10px' }}>
                     <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {item.title || item.name}
                     </div>
-                    <div style={{ fontSize: '12px', color: '#475569', marginTop: '3px' }}>
-                      <strong style={{ color: primaryColor }}>{formatMoney(price, item.currency)}</strong> / {domainCfg.unitSingular}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', gap: '6px' }}>
+                      <div style={{ fontSize: '12px', color: '#475569' }}>
+                        <strong style={{ color: primaryColor }}>{formatMoney(price, item.currency)}</strong> / {domainCfg.unitSingular}
+                      </div>
+                      {onChangeOfferingQty && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChangeOfferingQty(item, itemQty + 1);
+                          }}
+                          style={{
+                            border: 'none',
+                            borderRadius: '7px',
+                            padding: '4px 8px',
+                            background: `${primaryColor}15`,
+                            color: primaryColor,
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {itemQty > 0 ? '+1' : '+ Add'}
+                        </button>
+                      )}
                     </div>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

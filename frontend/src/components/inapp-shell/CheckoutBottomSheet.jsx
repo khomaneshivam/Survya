@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
+import { X, CheckCircle2, ShieldCheck, Loader2, AlertCircle, Minus, Plus } from 'lucide-react';
 import { formatMoney } from './domainConfig';
 
 export default function CheckoutBottomSheet({
@@ -10,6 +10,8 @@ export default function CheckoutBottomSheet({
   sessionToken = null,
   stateData = {},
   selectedOffering = null,
+  selectedItems = [],
+  onChangeItemQty,
   quote = null,
   domainCfg = {},
   checkIn,
@@ -112,14 +114,35 @@ export default function CheckoutBottomSheet({
 
     setSubmitting(true);
     try {
+      const itemsPayload = selectedItems.length > 0
+        ? selectedItems.map((entry) => ({
+            offeringId: entry.offering.id,
+            roomTypeId: entry.offering.roomTypeId || entry.offering.room_type_id || undefined,
+            title: entry.offering.title || entry.offering.name,
+            quantity: entry.quantity,
+            ratePlanId: entry.ratePlanId || ratePlanId || undefined,
+            mealPlan: entry.mealPlan || mealPlan || undefined
+          }))
+        : [{
+            offeringId: selectedOffering.id,
+            roomTypeId: selectedOffering.roomTypeId || selectedOffering.room_type_id || undefined,
+            title: selectedOffering.title || selectedOffering.name,
+            quantity,
+            ratePlanId,
+            mealPlan
+          }];
+
       const res = await fetch(`/api/v1/public/x/${slug}/book`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sessionToken,
           offeringId: selectedOffering.id,
-          offeringTitle: selectedOffering.title || selectedOffering.name,
+          offeringTitle: itemsPayload.length > 1
+            ? itemsPayload.map((it) => `${it.quantity}x ${it.title}`).join(', ')
+            : (selectedOffering.title || selectedOffering.name),
           roomTypeId: selectedOffering.roomTypeId || selectedOffering.room_type_id || undefined,
+          items: itemsPayload,
           checkIn,
           checkOut,
           quantity,
@@ -194,13 +217,61 @@ export default function CheckoutBottomSheet({
         </div>
 
         <form onSubmit={handleSubmit} style={{ flex: 1, overflowY: 'auto', padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          {/* Selected Offering + Itemized Breakdown */}
-          <div style={{ background: '#F8FAFC', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '12.5px' }}>
-            <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-              {selectedOffering.title || selectedOffering.name}
-            </div>
+          {/* Selected Rooms / Offerings + Itemized Breakdown */}
+          <div style={{ background: '#F8FAFC', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }}>
+            {selectedItems.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {selectedItems.map((entry) => (
+                  <div key={entry.offering.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {entry.offering.title || entry.offering.name}
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                        {formatMoney(entry.offering.price ?? entry.offering.basePrice ?? 0, currency)} / {domainCfg.unitSingular}
+                      </div>
+                    </div>
+                    {onChangeItemQty ? (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${entry.offering.title || entry.offering.name}`}
+                          onClick={() => {
+                            const nextQ = entry.quantity - 1;
+                            if (selectedItems.length === 1 && nextQ <= 0) {
+                              onChangeItemQty(entry.offering, 0);
+                              onClose?.();
+                            } else {
+                              onChangeItemQty(entry.offering, nextQ);
+                            }
+                          }}
+                          style={{ width: '24px', height: '24px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <strong style={{ minWidth: '16px', textAlign: 'center', fontSize: '12.5px' }}>{entry.quantity}</strong>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${entry.offering.title || entry.offering.name}`}
+                          onClick={() => onChangeItemQty(entry.offering, entry.quantity + 1)}
+                          style={{ width: '24px', height: '24px', borderRadius: '6px', border: '1px solid #CBD5E1', background: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <strong>×{entry.quantity}</strong>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                {selectedOffering.title || selectedOffering.name}
+              </div>
+            )}
               <div style={{ color: '#64748B', fontSize: '12px' }}>
-                {quantity} {domainCfg.quantityLabel} {domainCfg.showGuestStepper ? `· ${adults} ${domainCfg.guestLabel}` : ''}
+                Total: {quantity} {domainCfg.quantityLabel} {domainCfg.showGuestStepper ? `· ${adults} ${domainCfg.guestLabel}` : ''}
               </div>
               {domainCfg.calendarMode !== 'NONE' && (
               <div style={{ display: 'grid', gridTemplateColumns: domainCfg.calendarMode === 'RANGE' ? '1fr 1fr' : '1fr', gap: '8px', marginTop: '2px' }}>

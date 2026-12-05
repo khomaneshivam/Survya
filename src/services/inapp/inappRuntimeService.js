@@ -1153,11 +1153,14 @@ async function navigateSession(slug, {
   const nextChannelOwner = isCompletionScreen ? "WHATSAPP" : (session.channel_owner || "SURVYA");
   const nextGoalStatus = isCompletionScreen ? "COMPLETED" : (session.goal_status || "PENDING");
 
-  // Atomically reserve unified inventory before completing booking/order goals
+  // Atomically reserve unified inventory before completing booking/order goals (supports multi-room & single-item)
   if (isCompletionScreen && !session.demo_mode && !stateData.unified_inventory_reserved) {
     const mergedForReserve = { ...stateData, ...safeFormValues };
+    const multiItems = Array.isArray(mergedForReserve.selectedItems) && mergedForReserve.selectedItems.length > 0
+      ? mergedForReserve.selectedItems
+      : null;
     const reserveTargetId = Number(mergedForReserve.selectedItemId || mergedForReserve.catalog_item_id || selectedItemId || 0);
-    if (reserveTargetId > 0) {
+    if (multiItems || reserveTargetId > 0) {
       const unifiedCatalogService = require("../universal/unifiedCatalogService");
       const rawExpRow = db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(experience.id);
       const expTenantId = Number(rawExpRow?.tenant_id || experience.tenantId || experience.tenant_id || session.tenant_id || 1);
@@ -1168,8 +1171,9 @@ async function navigateSession(slug, {
 
       const reserveResult = await unifiedCatalogService.reserveUnifiedInventory(expTenantId, {
         propertyId: linkedProp?.id || mergedForReserve.propertyId || null,
-        roomTypeId: isHosp ? (mergedForReserve.selectedItem?.room_type_id || reserveTargetId) : null,
-        itemId: reserveTargetId,
+        roomTypeId: isHosp ? (mergedForReserve.selectedItem?.room_type_id || reserveTargetId || multiItems?.[0]?.roomTypeId) : null,
+        itemId: reserveTargetId || multiItems?.[0]?.id || multiItems?.[0]?.offeringId || null,
+        items: multiItems || undefined,
         checkIn: checkInVal,
         checkOut: checkOutVal,
         nights: mergedForReserve.nights || 1,
@@ -2140,6 +2144,14 @@ async function completePublicBooking(slug, payload = {}) {
     screens[screens.length - 1] ||
     null;
 
+  const quoteItems = Array.isArray(quote.items) && quote.items.length > 0 ? quote.items : [];
+  const totalQty = quote.totalQuantity || quoteItems.reduce((sum, it) => sum + Math.max(1, Number(it.quantity || 1)), 0) || Math.max(1, Number(payload.quantity || payload.rooms || 1));
+  const summaryTitle = quoteItems.length > 1
+    ? quoteItems.map((it) => `${Math.max(1, Number(it.quantity || 1))}x ${it.title}`).join(", ")
+    : (quoteItems[0]?.title
+        ? (Number(quoteItems[0].quantity || 1) > 1 ? `${quoteItems[0].quantity}x ${quoteItems[0].title}` : quoteItems[0].title)
+        : (payload.offeringTitle || "Selection"));
+
   const bookingValues = {
     full_name: guestName,
     whatsapp_phone: cleanPhone,
@@ -2148,10 +2160,11 @@ async function completePublicBooking(slug, payload = {}) {
     check_in_date: payload.checkIn || quote.checkIn || undefined,
     check_out_date: payload.checkOut || quote.checkOut || undefined,
     nights: quote.nights || payload.nights || 1,
-    quantity: Math.max(1, Number(payload.quantity || payload.rooms || 1)),
+    quantity: totalQty,
     adults: Math.max(1, Number(payload.adults || payload.guests || 2)),
-    selectedItemId: payload.offeringId || payload.roomTypeId || quote.roomTypeId || undefined,
-    selectedItemTitle: quote.items?.[0]?.title || payload.offeringTitle || "Selection",
+    selectedItemId: quote.roomTypeId || payload.offeringId || payload.roomTypeId || quoteItems[0]?.id || undefined,
+    selectedItemTitle: summaryTitle,
+    selectedItems: quoteItems,
     ratePlanId: payload.ratePlanId || undefined,
     mealPlan: payload.mealPlan || undefined,
     addOns: Array.isArray(payload.addOns) ? payload.addOns : [],

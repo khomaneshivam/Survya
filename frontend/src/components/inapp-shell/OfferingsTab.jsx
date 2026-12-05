@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Share2, SlidersHorizontal, Check } from 'lucide-react';
+import { Search, Share2, SlidersHorizontal, Check, Minus, Plus } from 'lucide-react';
 import PhotoCarouselLightbox from '../inapp-runtime/PhotoCarouselLightbox';
 import { formatMoney } from './domainConfig';
 
@@ -8,7 +8,9 @@ export default function OfferingsTab({
   offerings = [],
   domainCfg = {},
   selectedOfferingId = null,
+  selectedQuantities = {},
   onOpenOfferingSheet,
+  onChangeOfferingQty,
   onQuickSelectOffering
 }) {
   const [search, setSearch] = useState('');
@@ -115,7 +117,8 @@ export default function OfferingsTab({
         </div>
       ) : (
         filtered.map((item) => {
-          const isSelected = String(selectedOfferingId) === String(item.id);
+          const itemQty = Number(selectedQuantities[String(item.id)] || 0);
+          const isSelected = itemQty > 0 || String(selectedOfferingId) === String(item.id);
           const price = Number(item.price ?? item.basePrice ?? item.base_rate ?? 0);
           const images = Array.isArray(item.images) && item.images.length > 0
             ? item.images
@@ -140,6 +143,7 @@ export default function OfferingsTab({
                 height="185px"
                 borderRadius="0px"
                 soldOut={Boolean(item.isSoldOutToday)}
+                overlayBadge={itemQty > 0 ? `${itemQty} Selected` : null}
               />
 
               <div style={{ padding: '12px 14px' }}>
@@ -210,22 +214,58 @@ export default function OfferingsTab({
                       <span>Customize</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => onQuickSelectOffering(item)}
-                      style={{
-                        padding: '8px 13px',
-                        borderRadius: '10px',
-                        border: 'none',
-                        background: primaryColor,
-                        color: '#FFFFFF',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {isSelected ? 'Selected' : 'Select'}
-                    </button>
+                    {itemQty > 0 ? (
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 6px',
+                          borderRadius: '10px',
+                          background: primaryColor,
+                          color: '#FFFFFF'
+                        }}
+                      >
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${item.title || item.name}`}
+                          onClick={() => (onChangeOfferingQty ? onChangeOfferingQty(item, itemQty - 1) : onQuickSelectOffering?.(item))}
+                          style={{ width: '24px', height: '24px', borderRadius: '7px', border: 'none', background: 'rgba(255,255,255,0.2)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <strong style={{ fontSize: '12.5px', minWidth: '16px', textAlign: 'center' }}>{itemQty}</strong>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${item.title || item.name}`}
+                          onClick={() => (onChangeOfferingQty ? onChangeOfferingQty(item, itemQty + 1) : onQuickSelectOffering?.(item))}
+                          style={{ width: '24px', height: '24px', borderRadius: '7px', border: 'none', background: 'rgba(255,255,255,0.2)', color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => (onChangeOfferingQty ? onChangeOfferingQty(item, 1) : onQuickSelectOffering?.(item))}
+                        style={{
+                          padding: '8px 13px',
+                          borderRadius: '10px',
+                          border: 'none',
+                          background: primaryColor,
+                          color: '#FFFFFF',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <Plus size={13} />
+                        <span>Add</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

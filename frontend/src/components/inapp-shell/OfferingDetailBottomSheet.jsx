@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Check } from 'lucide-react';
+import { X, Check, Minus, Plus } from 'lucide-react';
 import PhotoCarouselLightbox from '../inapp-runtime/PhotoCarouselLightbox';
 import { formatMoney } from './domainConfig';
 
@@ -15,6 +15,7 @@ export default function OfferingDetailBottomSheet({
   checkIn,
   checkOut,
   quantity = 1,
+  initialSelectedQty = 0,
   adults = 2,
   selectedRatePlanId = null,
   selectedAddOnIds = [],
@@ -22,6 +23,7 @@ export default function OfferingDetailBottomSheet({
   onApplySelection
 }) {
   const [mounted, setMounted] = useState(false);
+  const [sheetQty, setSheetQty] = useState(Math.max(1, Number(quantity || 1)));
   const [ratePlanId, setRatePlanId] = useState(selectedRatePlanId || ratePlans[0]?.id || null);
   const [addonIds, setAddonIds] = useState(selectedAddOnIds || []);
   const [liveQuote, setLiveQuote] = useState(null);
@@ -40,6 +42,7 @@ export default function OfferingDetailBottomSheet({
 
   useEffect(() => {
     if (!isOpen || !offering) return;
+    setSheetQty(Math.max(1, Number(initialSelectedQty || quantity || 1)));
     setRatePlanId(selectedRatePlanId || ratePlans[0]?.id || null);
     setAddonIds(Array.isArray(selectedAddOnIds) ? selectedAddOnIds : []);
   }, [isOpen, offering?.id]);
@@ -55,12 +58,12 @@ export default function OfferingDetailBottomSheet({
       const addonsSub = addOns
         .filter((a) => addonIds.includes(a.id))
         .reduce((sum, a) => sum + Number(a.price || 0), 0);
-      const sub = base * nights * quantity + addonsSub;
+      const sub = base * nights * sheetQty + addonsSub;
       const gstPct = Number(offering.taxRate || 12);
       const gst = Math.round(((sub * gstPct) / 100) * 100) / 100;
       setLiveQuote({
         nights,
-        itemsSubtotal: base * nights * quantity,
+        itemsSubtotal: base * nights * sheetQty,
         addonsSubtotal: addonsSub,
         netSubtotal: sub,
         gstPercent: gstPct,
@@ -83,9 +86,9 @@ export default function OfferingDetailBottomSheet({
       body: JSON.stringify({
         offeringId: offering.id,
         roomTypeId: offering.roomTypeId || offering.room_type_id || undefined,
-        checkIn,
-        checkOut,
-        quantity,
+        checkIn: checkIn || undefined,
+        checkOut: checkOut || undefined,
+        quantity: sheetQty,
         adults,
         ratePlanId: ratePlanId || undefined,
         mealPlan: chosenPlan?.meal_plan || undefined,
@@ -104,7 +107,7 @@ export default function OfferingDetailBottomSheet({
       });
 
     return () => { active = false; };
-  }, [isOpen, offering?.id, slug, isPreview, checkIn, checkOut, quantity, adults, ratePlanId, JSON.stringify(addonIds)]);
+  }, [isOpen, offering?.id, slug, isPreview, checkIn, checkOut, sheetQty, adults, ratePlanId, JSON.stringify(addonIds)]);
 
   if (!isOpen || !offering) return null;
 
@@ -119,6 +122,7 @@ export default function OfferingDetailBottomSheet({
   const handleConfirmSheet = () => {
     onApplySelection?.({
       offering,
+      quantity: sheetQty,
       ratePlanId,
       mealPlan: ratePlans.find((rp) => String(rp.id) === String(ratePlanId))?.meal_plan || null,
       addOnIds: addonIds,
@@ -193,6 +197,37 @@ export default function OfferingDetailBottomSheet({
               {offering.description || offering.shortDescription}
             </p>
           )}
+
+          {/* Quantity Stepper for Multi-Room / Multi-Unit */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <div>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
+                Select {domainCfg.quantityLabel || 'Quantity'}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                Add 1 or more of this option to your booking
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                aria-label="Decrease quantity"
+                onClick={() => setSheetQty((q) => Math.max(1, q - 1))}
+                style={{ width: '28px', height: '28px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+              >
+                <Minus size={14} />
+              </button>
+              <strong style={{ fontSize: '14px', minWidth: '20px', textAlign: 'center', color: '#0F172A' }}>{sheetQty}</strong>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                onClick={() => setSheetQty((q) => Math.min(20, q + 1))}
+                style={{ width: '28px', height: '28px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          </div>
 
           {/* Meal / Rate Plan Selector */}
           {ratePlans.length > 0 && (
@@ -300,7 +335,7 @@ export default function OfferingDetailBottomSheet({
           {liveQuote && (
             <div style={{ background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0', padding: '12px', fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                <span>Subtotal ({liveQuote.nights || 1} {domainCfg.unitPlural} × {quantity})</span>
+                <span>Subtotal ({liveQuote.nights || 1} {domainCfg.unitPlural} × {sheetQty})</span>
                 <strong>{formatMoney(liveQuote.itemsSubtotal ?? liveQuote.netSubtotal, liveQuote.currency)}</strong>
               </div>
               {Number(liveQuote.addonsSubtotal || 0) > 0 && (
@@ -341,7 +376,7 @@ export default function OfferingDetailBottomSheet({
               justifyContent: 'space-between'
             }}
           >
-            <span>Select {offering.title || offering.name}</span>
+            <span>{initialSelectedQty > 0 ? `Update ${sheetQty} × ${offering.title || offering.name}` : `Add ${sheetQty} × ${offering.title || offering.name}`}</span>
             <span>{formatMoney(displayTotal, offering.currency)}</span>
           </button>
         </div>
