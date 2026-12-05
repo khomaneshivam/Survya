@@ -51,7 +51,7 @@ function resolveOfferingForNegotiation(tenantId, domainType, catalogItemId, fall
     // 1. Canonical resolution via unifiedCatalogService (prevents ID collision between room_types & catalog_items)
     try {
       const unifiedCatalogService = require("../universal/unifiedCatalogService");
-      const unifiedItem = unifiedCatalogService.getUnifiedOfferingById(numTenantId, Number(catalogItemId), {
+      const unifiedItem = unifiedCatalogService.getUnifiedOfferingById(numTenantId, catalogItemId, {
         entityId,
         propertyId,
         readOnlySync: true
@@ -155,7 +155,7 @@ function resolveOfferingForNegotiation(tenantId, domainType, catalogItemId, fall
 }
 
 /**
- * Customer submits a rate offer (Survya Studio WebView)
+ * Customer submits a rate offer (Survya Studio WebView / Room Slide-Up Sheet)
  */
 function submitOffer(slug, {
   sessionToken,
@@ -165,23 +165,39 @@ function submitOffer(slug, {
   quantity = 1,
   customerOfferPrice,
   notes,
-  basePrice
+  basePrice,
+  contactPhone,
+  contactName
 } = {}) {
-  return {
-    success: false,
-    status: "NEGOTIATION_DISABLED",
-    message: "Rate negotiation is disabled. Standard tariff applies."
-  };
-}
+  const { experience, screens, linkedProperty } = inappRuntimeService.getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+  const entityId = experience.businessEntityId || experience.business_entity_id || null;
 
-/* Legacy negotiation submission disabled */
-function _legacySubmitOfferDisabled(slug, {
-  sessionToken,
+  if (experience.features && experience.features.enableRateDiscussion === false) {
+    return {
+      success: false,
+      status: "NEGOTIATION_DISABLED",
+      message: "Rate discussion is currently disabled for this experience. Standard tariff applies."
+    };
+  }
 
-  const session = db.prepare(`
-    SELECT * FROM inapp_sessions
-    WHERE session_token = ? AND experience_id = ? AND delete_status = 0
-  `).get(sessionToken.trim(), experience.id);
+  let session = null;
+  if (sessionToken && String(sessionToken).trim()) {
+    session = db.prepare(`
+      SELECT * FROM inapp_sessions
+      WHERE session_token = ? AND experience_id = ? AND delete_status = 0
+    `).get(String(sessionToken).trim(), experience.id);
+  }
+  if (!session) {
+    const started = inappRuntimeService.startOrResumeSession(slug, {
+      contactPhone: contactPhone || null,
+      contactName: contactName || "Guest"
+    });
+    session = db.prepare(`
+      SELECT * FROM inapp_sessions
+      WHERE session_token = ? AND experience_id = ? AND delete_status = 0
+    `).get(started.sessionToken, experience.id);
+  }
 
   if (!session) {
     const err = new Error("Session expired or invalid. Please refresh.");
@@ -197,8 +213,12 @@ function _legacySubmitOfferDisabled(slug, {
   }
 
   const qty = Math.max(1, parseInt(quantity, 10) || 1);
+  const targetOfferingId = offeringId || roomTypeId || catalogItemId || null;
 
-  const resolved = resolveOfferingForNegotiation(tenantId, experience.domainType, targetOfferingId, basePrice || 0, { entityId });
+  const resolved = resolveOfferingForNegotiation(tenantId, experience.domainType, targetOfferingId, basePrice || 0, {
+    entityId,
+    propertyId: linkedProperty?.id || null
+  });
   const itemTitle = resolved.itemTitle;
   let baseUnitPrice = resolved.baseUnitPrice;
   if (baseUnitPrice <= 0) baseUnitPrice = offer;
@@ -303,6 +323,7 @@ function _legacySubmitOfferDisabled(slug, {
 
     return {
       success: true,
+      sessionToken: session.session_token,
       status: "AUTO_APPROVED",
       negotiationId,
       referenceCode,
@@ -319,7 +340,7 @@ function _legacySubmitOfferDisabled(slug, {
       grandTotal,
       validUntil: holdValidUntil,
       holdMinutes: 30,
-      message: "Instant approval! Your special rate is locked for 30 minutes."
+      message: "Special rate locked for 30 mins!"
     };
   }
 
@@ -408,6 +429,7 @@ function _legacySubmitOfferDisabled(slug, {
 
   return {
     success: true,
+    sessionToken: session.session_token,
     status: "PENDING_HOST_REVIEW",
     negotiationId,
     referenceCode,
@@ -421,18 +443,14 @@ function _legacySubmitOfferDisabled(slug, {
     taxAmount,
     gstAmount: taxAmount,
     grandTotal,
-    message: "Your offer has been sent for host review in our Team Inbox. You will be notified as soon as the host responds."
+    message: "Sent to the resort manager for quick review."
   };
 }
 
 /**
  * WhatsApp Customer Command: OFFER <amount> (or OFFER <code> <amount>)
  */
-function submitWhatsAppOffer() {
-  return { success: false, status: "NEGOTIATION_DISABLED", message: "Rate negotiation is disabled. Standard tariff applies." };
-}
-
-function _legacySubmitWhatsAppOfferDisabled(tenantId = 1, senderPhone = "", { offeredPrice, itemCode = null, customerName = "Guest" } = {}) {
+function submitWhatsAppOffer(tenantId = 1, senderPhone = "", { offeredPrice, itemCode = null, customerName = "Guest" } = {}) {
   const numTenantId = Number(tenantId) || 1;
   const offer = Number(offeredPrice);
   if (!offer || Number.isNaN(offer) || offer <= 0) {

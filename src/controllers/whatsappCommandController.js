@@ -32,23 +32,26 @@ function getAuthorizedStaffSummary(tenantId) {
       FROM users u
       LEFT JOIN tenant_user_memberships tum ON tum.user_id = u.id AND tum.tenant_id = ?
       WHERE (u.tenant_id = ? OR tum.tenant_id = ?)
-        AND COALESCE(u.active_status, 1) = 1
+        AND COALESCE(UPPER(u.status), 'ACTIVE') NOT IN ('INACTIVE', 'DISABLED', 'SUSPENDED', 'DELETED')
         AND u.phone IS NOT NULL AND TRIM(u.phone) != ''
     `).all(numericTenantId, numericTenantId, numericTenantId);
     for (const u of users) {
       const digits = String(u.phone || "").replace(/\D/g, "");
       const key = digits.slice(-10);
       if (digits.length >= 8 && !byPhone.has(key)) {
+        const normRole = String(u.role || "OWNER").toUpperCase();
         byPhone.set(key, {
           id: u.id,
-          name: u.name || u.email || "Admin",
-          role: u.role || "OWNER",
+          name: u.name || u.email || "Workspace Owner",
+          role: normRole === "ADMIN" && byPhone.size === 0 ? "OWNER" : normRole,
           phone: u.phone,
           email: u.email || null
         });
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    console.warn("[whatsappCommandController] users staff phone lookup fallback:", err.message);
+  }
 
   return Array.from(byPhone.values());
 }

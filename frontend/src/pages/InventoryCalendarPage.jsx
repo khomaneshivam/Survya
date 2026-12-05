@@ -172,6 +172,9 @@ export default function InventoryCalendarPage() {
     accessibility_info: '',
     amenities: ['Wi-Fi', 'Air Conditioning', 'En-suite Bathroom', 'Balcony / Patio'],
     base_rate: 4500,
+    allow_rate_discussion: 0,
+    min_floor_price: '',
+    max_auto_discount_pct: 10,
     status: 'ACTIVE'
   });
 
@@ -611,7 +614,13 @@ export default function InventoryCalendarPage() {
 
       const payload = {
         ...roomForm,
-        allow_rate_discussion: 0
+        allow_rate_discussion: roomForm.allow_rate_discussion ? 1 : 0,
+        min_floor_price: roomForm.min_floor_price !== '' && roomForm.min_floor_price !== null
+          ? Number(roomForm.min_floor_price)
+          : null,
+        max_auto_discount_pct: roomForm.max_auto_discount_pct !== '' && roomForm.max_auto_discount_pct !== null
+          ? Number(roomForm.max_auto_discount_pct)
+          : 15
       };
 
       const res = await fetch(url, {
@@ -655,6 +664,9 @@ export default function InventoryCalendarPage() {
       accessibility_info: cat.accessibility_info || '',
       amenities: Array.isArray(cat.amenities) ? cat.amenities : ['Wi-Fi', 'Air Conditioning'],
       base_rate: cat.base_rate || 4500,
+      allow_rate_discussion: Number(cat.allow_rate_discussion || 0) === 1 ? 1 : 0,
+      min_floor_price: cat.min_floor_price !== undefined && cat.min_floor_price !== null ? cat.min_floor_price : '',
+      max_auto_discount_pct: cat.max_auto_discount_pct !== undefined && cat.max_auto_discount_pct !== null ? cat.max_auto_discount_pct : 10,
       status: cat.status || 'ACTIVE'
     });
     setShowRoomModal(true);
@@ -3548,6 +3560,44 @@ export default function InventoryCalendarPage() {
                   <option value="SMOKING">Smoking Allowed</option>
                 </select>
               </div>
+            </div>
+
+            {/* Rate Discussion Guardrails */}
+            <div style={{ padding: '0.75rem', borderRadius: '0.5rem', background: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, color: '#0F172A' }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(roomForm.allow_rate_discussion)}
+                  onChange={(e) => setRoomForm({ ...roomForm, allow_rate_discussion: e.target.checked ? 1 : 0 })}
+                />
+                <span>Allow Rate Discussion Guardrails (/x/:slug)</span>
+              </label>
+              {Boolean(roomForm.allow_rate_discussion) && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.2rem' }}>Minimum Floor Price (₹)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={roomForm.min_floor_price}
+                      onChange={(e) => setRoomForm({ ...roomForm, min_floor_price: e.target.value })}
+                      placeholder="Auto-approve above ₹"
+                      style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', background: '#FFFFFF' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.2rem' }}>Max Auto-Discount (%)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="80"
+                      value={roomForm.max_auto_discount_pct}
+                      onChange={(e) => setRoomForm({ ...roomForm, max_auto_discount_pct: e.target.value })}
+                      style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', background: '#FFFFFF' }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>

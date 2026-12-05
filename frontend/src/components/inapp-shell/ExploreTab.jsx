@@ -23,6 +23,7 @@ export default function ExploreTab({
   adults,
   selectedOfferingId,
   selectedQuantities = {},
+  isDarkCanvas = false,
   onChangeOfferingQty,
   onChangeDates,
   onChangeQuantity,
@@ -40,7 +41,15 @@ export default function ExploreTab({
     : ['Instant Confirmation', 'Best Direct Rate', 'WhatsApp Concierge'];
   const facilities = Array.isArray(linkedProperty?.facilities) ? linkedProperty.facilities : [];
   const policies = Array.isArray(linkedProperty?.policies) ? linkedProperty.policies : [];
-  const locationLabel = [linkedProperty?.city, linkedProperty?.state].filter(Boolean).join(', ');
+  const rawCity = String(linkedProperty?.city || '').trim();
+  const rawState = String(linkedProperty?.state || '').trim();
+  const locationLabel = linkedProperty?.locationLabel
+    || (rawCity && rawState && rawCity.toLowerCase().includes(rawState.toLowerCase()) ? rawCity : [rawCity, rawState].filter(Boolean).join(', '))
+    || linkedProperty?.address
+    || theme.location
+    || '';
+  const headingTextColor = isDarkCanvas ? '#FFFFFF' : '#0F172A';
+  const subtitleTextColor = isDarkCanvas ? 'rgba(255,255,255,0.95)' : '#334155';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '20px' }}>
@@ -53,11 +62,11 @@ export default function ExploreTab({
             style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
           />
         )}
-        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(15,23,42,0.18) 0%, rgba(15,23,42,0.82) 100%)' }} />
+        <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(0,0,0,0.10) 0%, rgba(0,0,0,0.38) 45%, rgba(0,0,0,0.86) 100%)' }} />
 
         <div style={{ position: 'relative', zIndex: 2, padding: '16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: '190px', boxSizing: 'border-box' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.92)', backdropFilter: 'blur(6px)', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, color: '#0F172A' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.95)', backdropFilter: 'blur(6px)', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, color: '#0F172A' }}>
               <Star size={12} fill="#F59E0B" color="#F59E0B" />
               <span>Official Direct Concierge</span>
             </div>
@@ -72,12 +81,12 @@ export default function ExploreTab({
               />
             )}
             <div style={{ minWidth: 0, color: '#FFFFFF' }}>
-              <h1 style={{ margin: 0, fontSize: '18.5px', fontWeight: 800, lineHeight: 1.2, textShadow: '0 1px 4px rgba(0,0,0,0.4)' }}>
+              <h1 style={{ margin: 0, fontSize: '18.5px', fontWeight: 800, lineHeight: 1.2, color: '#FFFFFF', textShadow: '0 2px 6px rgba(0,0,0,0.55)' }}>
                 {experience.name || linkedProperty?.name || 'Welcome'}
               </h1>
               {locationLabel && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: '12px', color: 'rgba(255,255,255,0.9)' }}>
-                  <MapPin size={12} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '4px', fontSize: '12px', fontWeight: 600, color: 'rgba(255,255,255,0.94)', textShadow: '0 1px 4px rgba(0,0,0,0.45)' }}>
+                  <MapPin size={12} style={{ color: '#FFFFFF', flexShrink: 0 }} />
                   <span>{locationLabel}</span>
                 </div>
               )}
@@ -115,12 +124,12 @@ export default function ExploreTab({
       {/* Visual Availability Calendar + Steppers */}
       {domainCfg.calendarMode !== 'NONE' && (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-            <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
+            <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: headingTextColor }}>
               {domainCfg.calendarMode === 'RANGE' ? 'Check Live Availability' : 'Choose Date & Quantity'}
             </h2>
             {linkedProperty?.checkInTime && (
-              <span style={{ fontSize: '11px', color: '#64748B', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 600, color: subtitleTextColor, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                 <Clock size={11} /> In {linkedProperty.checkInTime} · Out {linkedProperty.checkOutTime}
               </span>
             )}
@@ -148,14 +157,26 @@ export default function ExploreTab({
       {/* Popular Offerings Strip */}
       {offerings.length > 0 && (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-            <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '8px' }}>
+            <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: headingTextColor }}>
               Popular {domainCfg.offeringsTabLabel}
             </h2>
             <button
               type="button"
               onClick={onGoToOfferings}
-              style={{ border: 'none', background: 'transparent', color: primaryColor, fontSize: '12.5px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '2px', cursor: 'pointer' }}
+              style={{
+                border: isDarkCanvas ? '1px solid rgba(255,255,255,0.3)' : 'none',
+                borderRadius: '999px',
+                padding: isDarkCanvas ? '3px 9px' : '0',
+                background: isDarkCanvas ? 'rgba(255,255,255,0.16)' : 'transparent',
+                color: isDarkCanvas ? '#FFFFFF' : primaryColor,
+                fontSize: '12.5px',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '2px',
+                cursor: 'pointer'
+              }}
             >
               <span>View All ({offerings.length})</span>
               <ChevronRight size={14} />

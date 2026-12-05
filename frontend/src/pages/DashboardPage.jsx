@@ -103,6 +103,8 @@ export default function DashboardPage({ setActiveTab }) {
   const readRate = totalDelivered > 0 ? ((totalRead / totalDelivered) * 100).toFixed(1) : '0.0';
 
   const wonTotalCount = resortSummary?.counts?.WON_COMBINED ?? ((resortSummary?.counts?.WON || 0) + (resortSummary?.counts?.CONFIRMED || 0));
+  const openPipelineCount = resortSummary?.counts?.OPEN_PIPELINE
+    ?? ((resortSummary?.counts?.NEW || 0) + (resortSummary?.counts?.QUALIFIED || 0) + (resortSummary?.counts?.QUOTED || 0));
 
   const pipelineBreakdown = resortSummary
     ? [
@@ -188,8 +190,8 @@ export default function DashboardPage({ setActiveTab }) {
         />
         <KpiCard
           label="Active CRM Enquiries"
-          value={(resortSummary?.counts?.TOTAL || 0).toLocaleString('en-IN')}
-          meta={`${resortSummary?.counts?.NEW || 0} new • ${resortSummary?.counts?.QUOTED || 0} quoted`}
+          value={openPipelineCount.toLocaleString('en-IN')}
+          meta={`${resortSummary?.counts?.NEW || 0} new • ${resortSummary?.counts?.QUOTED || 0} quoted (${resortSummary?.counts?.TOTAL || 0} total)`}
           icon={CalendarRange}
           accentTone="purple"
           onClick={() => setActiveTab('enquiries')}

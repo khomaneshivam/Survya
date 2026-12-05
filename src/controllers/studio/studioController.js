@@ -276,7 +276,7 @@ class StudioController {
 
   listAuditLogs(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const data = experienceGovernanceService.listAuditLogs(tenantId, {
         experienceId: req.query?.experienceId || null,
         limit: req.query?.limit || 100
@@ -289,7 +289,7 @@ class StudioController {
 
   getAnalytics(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const data = studioAnalyticsService.getStudioAnalytics(tenantId, {
         days: req.query?.days || 30
       });

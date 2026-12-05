@@ -22,9 +22,11 @@ router.post("/:slug/session", runtimeController.handleSession);
 router.post("/:slug/continuation/redeem", runtimeController.redeemContinuation);
 router.post("/:slug/channel-switch", runtimeController.switchChannel);
 
-// Live Dynamic Catalog Query, Gallery Feed & Price Range Filter
+// Live Dynamic Catalog Query, Gallery Feed, Quote & Rate Negotiation
 router.get("/:slug/catalog", runtimeController.getCatalog);
 router.get("/:slug/gallery", runtimeController.getGallery);
+router.post("/:slug/negotiate", runtimeController.submitNegotiationOffer);
+router.get("/:slug/negotiations/:negotiationId", runtimeController.getNegotiationStatus);
 
 // Multi-Screen Navigation & Validated Actions
 router.post("/:slug/navigate", runtimeController.handleNavigate);

@@ -626,6 +626,15 @@ export default function BrandingConnectionsTab({ experience, token, onSave, savi
               />
               <span style={{ fontSize: '13px', fontWeight: '500' }}>Live Concierge Chat</span>
             </label>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={Boolean(formData.features.enableRateDiscussion)}
+                onChange={() => handleFeatureToggle('enableRateDiscussion')}
+              />
+              <span style={{ fontSize: '13px', fontWeight: '500' }}>Rate Discussion &amp; Group Quotes</span>
+            </label>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>

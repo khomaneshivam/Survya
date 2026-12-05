@@ -455,7 +455,9 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       const gstPercent = resolveRoomTaxRate(numericTenantId, prop.id, r.base_rate, taxRules);
       const basePrice = Number(r.base_rate || 0);
       const amenities = safeJsonParse(r.amenities_json, []);
-      const allowRateDiscussion = false;
+      const allowRateDiscussion = r.allow_rate_discussion !== undefined && r.allow_rate_discussion !== null
+        ? Number(r.allow_rate_discussion) === 1
+        : false;
       const maxAutoDiscountPct = r.max_auto_discount_pct !== undefined && r.max_auto_discount_pct !== null
         ? Number(r.max_auto_discount_pct)
         : 15;
@@ -482,7 +484,11 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
         name: r.name,
         slug: `${String(r.name || `room-${r.id}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "")}-${r.id}`,
         sku: r.room_code || `RM-${r.id}`,
+        bed_type: r.bed_type || null,
+        view_type: r.view_type || null,
+        max_occupancy: Number(r.max_occupancy || r.max_adults || 2),
         description: r.description || "",
+        shortDescription: r.description || `${r.bed_type || "Luxury Stay"} • ${r.view_type || "Resort View"}`,
         short_description: r.description || `${r.bed_type || "Luxury Stay"} • ${r.view_type || "Resort View"}`,
         item_type: "ROOM",
         pricingMode,
@@ -685,7 +691,9 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       : Math.round(basePrice * (1 - maxAutoDiscountPct / 100));
     const pricingTiers = safeJsonParse(item.pricing_tiers_json, []);
     const minOrderQty = Math.max(1, Number(item.min_order_qty || 1));
-    const allowRateDiscussion = false;
+    const allowRateDiscussion = item.allow_rate_discussion !== undefined && item.allow_rate_discussion !== null
+      ? Number(item.allow_rate_discussion) === 1
+      : false;
     const isSoldOut = Boolean(item.is_sold_out_today || item.is_sold_out || (item.track_inventory && availableUnits <= 0));
 
     return {
@@ -694,6 +702,7 @@ function getUnifiedOfferings(tenantId = 1, options = {}) {
       code: item.sku || `ITEM-${item.id}`,
       catalog_item_id: Number(item.id),
       name: item.title,
+      shortDescription: item.short_description || item.description || "",
       pricingMode,
       pricing_mode: pricingMode,
       unitLabel,
@@ -800,6 +809,16 @@ function getUnifiedOfferingById(tenantId = 1, idOrRef, options = {}) {
       LIMIT 1
     `).get(numId, numericTenantId);
     if (directRoom) {
+      const directBase = Number(directRoom.base_rate || 0);
+      const directMaxPct = directRoom.max_auto_discount_pct !== undefined && directRoom.max_auto_discount_pct !== null
+        ? Number(directRoom.max_auto_discount_pct)
+        : 15;
+      const directFloor = directRoom.min_floor_price !== undefined && directRoom.min_floor_price !== null
+        ? Number(directRoom.min_floor_price)
+        : Math.round(directBase * (1 - directMaxPct / 100));
+      const directAllowRate = directRoom.allow_rate_discussion !== undefined && directRoom.allow_rate_discussion !== null
+        ? Number(directRoom.allow_rate_discussion) === 1
+        : false;
       return {
         id: Number(directRoom.id),
         room_type_id: Number(directRoom.id),
@@ -807,9 +826,16 @@ function getUnifiedOfferingById(tenantId = 1, idOrRef, options = {}) {
         property_name: directRoom.property_name || null,
         title: directRoom.name,
         name: directRoom.name,
-        price: Number(directRoom.base_rate || 0),
-        basePrice: Number(directRoom.base_rate || 0),
-        base_price: Number(directRoom.base_rate || 0),
+        description: directRoom.description || "",
+        shortDescription: directRoom.description || `${directRoom.bed_type || "Luxury Stay"} • ${directRoom.view_type || "Resort View"}`,
+        price: directBase,
+        basePrice: directBase,
+        base_price: directBase,
+        allowRateDiscussion: directAllowRate,
+        allow_rate_discussion: directAllowRate ? 1 : 0,
+        minFloorPrice: directFloor,
+        min_floor_price: directFloor,
+        maxAutoDiscountPct: directMaxPct,
         currency: directRoom.property_currency || "INR",
         source: "HOSPITALITY_INVENTORY"
       };
@@ -984,7 +1010,7 @@ function calculateUnifiedQuote(tenantId = 1, payload = {}) {
       const lineSub = Number(summary.subtotal_before_tax || 0);
       const lineTaxPct = Number(summary.taxes?.tax_percent || resolveRoomTaxRate(numericTenantId, roomPropId, room.base_rate));
       const lineTaxAmt = Number(summary.taxes?.total_tax || 0);
-      const nights = Number(hQuote.stay?.nights || 1);
+      const nights = Number(hQuote.reservation_specs?.nights || hQuote.stay?.nights || hQuote.daily_breakdown?.length || 1);
 
       resolvedNights = nights;
       currency = summary.currency || currency;

@@ -22,6 +22,7 @@ export default function GalleryTab({
   offerings = [],
   galleryPhotos = [],
   domainCfg = {},
+  isDarkCanvas = false,
   onOpenOfferingSheet,
   onGoToOfferings
 }) {
@@ -29,6 +30,7 @@ export default function GalleryTab({
   const [selectedGroup, setSelectedGroup] = useState('ALL');
   const [lightboxIdx, setLightboxIdx] = useState(null);
   const [brokenIds, setBrokenIds] = useState(() => new Set());
+  const [loadedIds, setLoadedIds] = useState(() => new Set());
   const touchStartX = useRef(null);
 
   // Merge backend feed with client-side fallback when previewing an unsaved studio draft
@@ -204,15 +206,40 @@ export default function GalleryTab({
     });
   };
 
+  const markLoaded = (photoId) => {
+    setLoadedIds((prev) => {
+      if (prev.has(photoId)) return prev;
+      const next = new Set(prev);
+      next.add(photoId);
+      return next;
+    });
+  };
+
+  // Preload first 4 visible images so initial tiles render fast without blank stalls
+  useEffect(() => {
+    if (typeof window === 'undefined' || !Array.isArray(filteredPhotos)) return;
+    filteredPhotos.slice(0, 4).forEach((p) => {
+      if (!p?.url) return;
+      const preloader = new window.Image();
+      preloader.onload = () => markLoaded(p.id);
+      preloader.src = p.url;
+    });
+  }, [filteredPhotos]);
+
+  const headerTitleColor = isDarkCanvas ? '#FFFFFF' : '#0F172A';
+  const headerSubtitleColor = isDarkCanvas ? 'rgba(255,255,255,0.95)' : '#334155';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingBottom: '20px' }}>
+      <style>{`@keyframes survyaGalleryShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }`}</style>
+
       {/* Header Summary */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
+          <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: headerTitleColor }}>
             Photo Gallery
           </h2>
-          <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748B' }}>
+          <p style={{ margin: '2px 0 0 0', fontSize: '12px', fontWeight: 500, color: headerSubtitleColor }}>
             {allPhotos.length > 0
               ? `${allPhotos.length} verified photo${allPhotos.length === 1 ? '' : 's'} across spaces & ${(domainCfg.offeringsTabLabel || 'offerings').toLowerCase()}`
               : 'Visual tour & highlights'}
@@ -348,6 +375,7 @@ export default function GalleryTab({
         >
           {filteredPhotos.map((photo, idx) => {
             const pillLabel = getGroupPillLabel(photo.group);
+            const isLoaded = loadedIds.has(photo.id);
             return (
               <button
                 key={photo.id}
@@ -362,22 +390,38 @@ export default function GalleryTab({
                   border: '1px solid #E2E8F0',
                   padding: 0,
                   margin: 0,
-                  background: '#F1F5F9',
+                  background: '#E2E8F0',
                   cursor: 'pointer',
                   textAlign: 'left',
                   boxShadow: '0 2px 8px rgba(15,23,42,0.06)'
                 }}
               >
+                {!isLoaded && (
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      background: 'linear-gradient(90deg, #E2E8F0 25%, #F8FAFC 50%, #E2E8F0 75%)',
+                      backgroundSize: '200% 100%',
+                      animation: 'survyaGalleryShimmer 1.35s infinite linear'
+                    }}
+                  />
+                )}
                 <img
                   src={photo.url}
                   alt={photo.alt || photo.caption || pillLabel}
-                  loading="lazy"
+                  loading={idx < 4 ? 'eager' : 'lazy'}
+                  decoding="async"
+                  onLoad={() => markLoaded(photo.id)}
                   onError={() => markBroken(photo.id)}
                   style={{
                     width: '100%',
                     height: '100%',
                     objectFit: 'cover',
-                    display: 'block'
+                    display: 'block',
+                    opacity: isLoaded ? 1 : 0,
+                    transition: 'opacity 0.25s ease'
                   }}
                 />
 

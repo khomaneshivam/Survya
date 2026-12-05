@@ -761,6 +761,10 @@ function getDashboardSummary(tenantId = 1, user = null) {
   const activeEnquiryBase = (counts.TOTAL - (counts.CANCELLED || 0));
   const wonCountCombined = (counts.WON || 0) + (counts.CONFIRMED || 0);
   counts.WON_COMBINED = wonCountCombined;
+  counts.OPEN_PIPELINE = Math.max(
+    0,
+    (counts.TOTAL || 0) - wonCountCombined - (counts.LOST || 0) - (counts.CANCELLED || 0)
+  );
   const conversionRate = activeEnquiryBase > 0 
     ? Number(((wonCountCombined / activeEnquiryBase) * 100).toFixed(1))
     : 0;

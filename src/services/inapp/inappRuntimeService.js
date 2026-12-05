@@ -293,7 +293,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
       assignedPhoneNumberId: exp.assigned_phone_number_id,
       entryScreenKey,
       theme: resolvedTheme,
-      features: { ...JSON.parse(exp.features_json || "{}"), enableRateDiscussion: false },
+      features: JSON.parse(exp.features_json || "{}"),
       businessHours: JSON.parse(exp.business_hours_json || "{}"),
       status: exp.status
     },
@@ -621,12 +621,20 @@ function enrichPublicExperienceExtras(exp, payload) {
 
   try {
     if (domainUpper === "HOSPITALITY" && linkedProperty?.id) {
-      ratePlans = db.prepare(`
+      const rawPlans = db.prepare(`
         SELECT id, name, code, meal_plan, description, cancellation_policy, is_refundable
         FROM hospitality_rate_plans
         WHERE property_id = ? AND tenant_id = ? AND is_active = 1
         ORDER BY id ASC
       `).all(linkedProperty.id, tenantId);
+      const MEAL_PCT = { EP: 0, CP: 15, MAP: 35, AP: 50 };
+      ratePlans = rawPlans.map((rp) => {
+        const key = String(rp.code || rp.meal_plan || "EP").toUpperCase();
+        return {
+          ...rp,
+          surcharge_pct: MEAL_PCT[key] ?? 0
+        };
+      });
     }
   } catch (_) {}
 
@@ -732,18 +740,46 @@ function resolveLinkedPropertyForExperience(tenantId, businessEntityId = null) {
       if (ent.name) {
         const byName = db.prepare("SELECT * FROM properties WHERE tenant_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(numericTenantId, ent.name);
         if (byName) return byName;
+        const cleanEnt = String(ent.name).trim();
+        if (cleanEnt.length >= 3) {
+          const byLike = db.prepare("SELECT * FROM properties WHERE tenant_id = ? AND LOWER(name) LIKE LOWER(?) AND COALESCE(delete_status, 0) = 0 ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id DESC LIMIT 1").get(numericTenantId, `%${cleanEnt}%`);
+          if (byLike) return byLike;
+        }
       }
     }
     const directProp = db.prepare("SELECT * FROM properties WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(businessEntityId, numericTenantId);
     if (directProp) return directProp;
   }
 
+  // Prefer property that owns active room categories or is most recently updated/created published property
+  try {
+    const byRooms = db.prepare(`
+      SELECT p.* FROM properties p
+      JOIN room_types rt ON rt.property_id = p.id AND rt.tenant_id = p.tenant_id AND COALESCE(rt.active, 1) = 1
+      WHERE p.tenant_id = ? AND COALESCE(p.delete_status, 0) = 0
+      ORDER BY CASE WHEN p.publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, p.updated_at DESC, p.id DESC
+      LIMIT 1
+    `).get(numericTenantId);
+    if (byRooms) return byRooms;
+  } catch (_) {}
+
   return db.prepare(`
     SELECT * FROM properties
     WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
-    ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id ASC
+    ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id DESC
     LIMIT 1
   `).get(numericTenantId) || null;
+}
+
+function formatPropertyLocationLabel(prop) {
+  if (!prop) return null;
+  const rawCity = String(prop.city || prop.district || "").trim();
+  const rawState = String(prop.state || "").trim();
+  if (!rawCity && !rawState) return String(prop.address || "").trim() || null;
+  if (rawCity && rawState && rawCity.toLowerCase().includes(rawState.toLowerCase())) {
+    return rawCity;
+  }
+  return [rawCity, rawState].filter(Boolean).join(", ") || null;
 }
 
 function getLinkedPropertyPayload(exp) {
@@ -760,6 +796,8 @@ function getLinkedPropertyPayload(exp) {
     facilities = db.prepare("SELECT name, category, icon FROM hospitality_facilities WHERE property_id = ? AND tenant_id = ? AND is_active = 1 ORDER BY category ASC, name ASC").all(prop.id, exp.tenant_id);
   } catch (_) {}
 
+  const locationLabel = formatPropertyLocationLabel(prop);
+
   return {
     id: prop.id,
     name: prop.name,
@@ -767,6 +805,7 @@ function getLinkedPropertyPayload(exp) {
     address: prop.address || null,
     city: prop.city || prop.district || null,
     state: prop.state || null,
+    locationLabel,
     country: prop.country || "India",
     latitude: prop.latitude || null,
     longitude: prop.longitude || null,
@@ -996,7 +1035,8 @@ function getCatalogItems(slug, query = {}) {
 
     items = unified.offerings.map((o) => ({
       ...o,
-      allowRateNegotiation: false
+      allowRateDiscussion: Boolean(o.allowRateDiscussion ?? o.allow_rate_discussion),
+      allowRateNegotiation: Boolean(o.allowRateDiscussion ?? o.allow_rate_discussion)
     }));
 
     return {
@@ -1121,7 +1161,10 @@ function getCatalogItems(slug, query = {}) {
       primaryImageUrl: images[0]?.url || item.image_url || null,
       variants,
       isSoldOutToday: Number(item.is_sold_out_today) || 0,
-      allowRateNegotiation: false
+      allowRateDiscussion: Number(item.allow_rate_discussion) === 1,
+      allowRateNegotiation: Number(item.allow_rate_discussion) === 1,
+      minFloorPrice: item.min_floor_price !== undefined && item.min_floor_price !== null ? Number(item.min_floor_price) : null,
+      maxAutoDiscountPct: item.max_auto_discount_pct !== undefined && item.max_auto_discount_pct !== null ? Number(item.max_auto_discount_pct) : 15
     };
   });
 
@@ -2299,10 +2342,48 @@ function calculatePublicQuote(slug, payload = {}) {
   };
 
   const baseQuote = unifiedCatalogService.calculateUnifiedQuote(tenantId, resolvedPayload);
+  const baseItemsSubtotal = Number(baseQuote.itemsSubtotal ?? baseQuote.netSubtotal ?? 0);
+
+  // Honor approved/locked rate negotiation when enabled for this experience & valid
+  const negotiationId = payload.negotiationId ? Number(payload.negotiationId) : null;
+  if (negotiationId && experience.features?.enableRateDiscussion) {
+    try {
+      const neg = db.prepare(`
+        SELECT * FROM inapp_rate_negotiations
+        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(negotiationId, tenantId);
+      const isApproved = neg && ["AUTO_APPROVED", "APPROVED", "ACCEPTED"].includes(String(neg.status || "").toUpperCase());
+      const notExpired = !neg?.valid_until || new Date(neg.valid_until).getTime() > Date.now();
+      const lockedPerNight = Number(neg?.approved_final_price || 0);
+      if (isApproved && notExpired && lockedPerNight > 0) {
+        const nights = Math.max(1, Number(baseQuote.nights || payload.nights || 1));
+        const qty = Math.max(1, Number(baseQuote.totalQuantity || payload.quantity || 1));
+        const negotiatedItemsSub = Math.round(lockedPerNight * nights * qty * 100) / 100;
+        const addonsSub = Number(baseQuote.addonsSubtotal || 0);
+        const netSubtotal = Math.round((negotiatedItemsSub + addonsSub) * 100) / 100;
+        const taxPct = Number(baseQuote.gstPercent ?? baseQuote.taxPercent ?? 12);
+        const totalGst = Math.round(((netSubtotal * taxPct) / 100) * 100) / 100;
+        const grandTotal = Math.round((netSubtotal + totalGst) * 100) / 100;
+        const savings = Math.max(0, Math.round((baseItemsSubtotal - negotiatedItemsSub) * 100) / 100);
+        return {
+          ...baseQuote,
+          listItemsSubtotal: baseItemsSubtotal,
+          itemsSubtotal: negotiatedItemsSub,
+          netSubtotal,
+          totalGst,
+          grandTotal,
+          negotiatedSavings: savings,
+          negotiationId: neg.id,
+          approvedFinalPrice: lockedPerNight
+        };
+      }
+    } catch (_) {}
+  }
 
   return {
     ...baseQuote,
-    listItemsSubtotal: Number(baseQuote.itemsSubtotal ?? baseQuote.netSubtotal ?? 0),
+    listItemsSubtotal: baseItemsSubtotal,
     negotiatedSavings: 0
   };
 }
