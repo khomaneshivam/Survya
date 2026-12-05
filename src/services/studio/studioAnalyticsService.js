@@ -4,9 +4,11 @@ const { db } = require("../../config/database");
  * Computes tenant-isolated Studio Performance & Conversion Funnel Analytics
  * strictly from persisted SQL data (no mock numbers).
  */
-function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
+function getStudioAnalytics(tenantId = 1, { days = 30, experienceId = null } = {}) {
   const numericTenantId = Number(tenantId) || 1;
-  const safeDays = Math.max(1, Math.min(365, Number(days) || 30));
+  const isAllTime = String(days || "").trim().toLowerCase() === "all";
+  const safeDays = isAllTime ? 3650 : Math.max(1, Math.min(3650, Number(days) || 30));
+  const numericExpId = experienceId && Number(experienceId) > 0 ? Number(experienceId) : null;
   const sinceIso = new Date(Date.now() - (safeDays + 1) * 86400000).toISOString().slice(0, 19).replace("T", " ");
 
   let linksSummary = { total_links: 0, total_clicks: 0, initiated_conversations: 0 };
@@ -18,7 +20,8 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
         COALESCE(SUM(conversations_count), 0) as initiated_conversations
       FROM chat_links
       WHERE tenant_id = ?
-    `).get(numericTenantId) || linksSummary;
+        ${numericExpId ? "AND (experience_id = ? OR experience_id IS NULL)" : ""}
+    `).get(...(numericExpId ? [numericTenantId, numericExpId] : [numericTenantId])) || linksSummary;
   } catch (err) {
     console.warn("[studioAnalytics] linksSummary query failed:", err.message);
   }
@@ -29,8 +32,9 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
       SELECT COUNT(*) as cnt
       FROM experience_continuation_tokens
       WHERE tenant_id = ? AND channel_source = 'WHATSAPP' AND redeemed_at IS NOT NULL
-        AND created_at >= ?
-    `).get(numericTenantId, sinceIso);
+        ${numericExpId ? "AND experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND created_at >= ?"}
+    `).get(...[numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]);
     ctaTokenClicks = Number(ctaRow?.cnt || 0);
   } catch (_) {}
 
@@ -57,37 +61,50 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
       LEFT JOIN inapp_experiences e ON e.id = s.experience_id
       WHERE (s.tenant_id = ? OR e.tenant_id = ?)
         AND COALESCE(s.delete_status, 0) = 0
-        AND (
-          s.created_at IS NULL
-          OR COALESCE(s.last_activity_at, s.created_at) >= ?
-        )
-    `).get(numericTenantId, numericTenantId, sinceIso) || sessionStats;
+        ${numericExpId ? "AND s.experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND (s.created_at IS NULL OR COALESCE(s.last_activity_at, s.created_at) >= ?)"}
+    `).get(...[numericTenantId, numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]) || sessionStats;
   } catch (err) {
     console.warn("[studioAnalytics] sessionStats query failed:", err.message);
   }
 
+  let callbackHandoffs = 0;
+  try {
+    const callRow = db.prepare(`
+      SELECT COUNT(*) as cnt
+      FROM inapp_call_requests
+      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        ${numericExpId ? "AND experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND created_at >= ?"}
+    `).get(...[numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]);
+    callbackHandoffs = Number(callRow?.cnt || 0);
+  } catch (_) {}
+
   // Reconcile virtual Inbox In-App threads so live sessions always reflect even if inapp_sessions tracking lagged
   let inboxInappLaunches = 0;
-  try {
-    const repRow = db.prepare(`
-      SELECT COUNT(DISTINCT COALESCE(NULLIF(link_id, ''), from_phone)) as cnt
-      FROM customer_replies
-      WHERE tenant_id = ?
-        AND (source IN ('IN_APP', 'INAPP_CHAT', 'SURVYA_INAPP_CONFIRMATION') OR from_phone LIKE 'inapp_%')
-        AND received_at >= ?
-    `).get(numericTenantId, sinceIso);
-    inboxInappLaunches = Number(repRow?.cnt || 0);
-  } catch (err) {
-    console.warn("[studioAnalytics] inboxInappLaunches customer_replies query failed:", err.message);
+  if (!numericExpId) {
+    try {
+      const repRow = db.prepare(`
+        SELECT COUNT(DISTINCT COALESCE(NULLIF(link_id, ''), from_phone)) as cnt
+        FROM customer_replies
+        WHERE tenant_id = ?
+          AND (source IN ('IN_APP', 'INAPP_CHAT', 'SURVYA_INAPP_CONFIRMATION', 'CHAT_LINK') OR from_phone LIKE 'inapp_%')
+          ${isAllTime ? "" : "AND received_at >= ?"}
+      `).get(...(isAllTime ? [numericTenantId] : [numericTenantId, sinceIso]));
+      inboxInappLaunches = Number(repRow?.cnt || 0);
+    } catch (err) {
+      console.warn("[studioAnalytics] inboxInappLaunches customer_replies query failed:", err.message);
+    }
+    try {
+      const convRow = db.prepare(`
+        SELECT COUNT(*) as cnt
+        FROM conversations
+        WHERE tenant_id = ? AND channel = 'IN_APP'
+          ${isAllTime ? "" : "AND updated_at >= ?"}
+      `).get(...(isAllTime ? [numericTenantId] : [numericTenantId, sinceIso]));
+      inboxInappLaunches = Math.max(inboxInappLaunches, Number(convRow?.cnt || 0));
+    } catch (_) {}
   }
-  try {
-    const convRow = db.prepare(`
-      SELECT COUNT(*) as cnt
-      FROM conversations
-      WHERE tenant_id = ? AND channel = 'IN_APP' AND updated_at >= ?
-    `).get(numericTenantId, sinceIso);
-    inboxInappLaunches = Math.max(inboxInappLaunches, Number(convRow?.cnt || 0));
-  } catch (_) {}
 
   let goalsByType = [];
   try {
@@ -98,17 +115,39 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
         COALESCE(SUM(monetary_value), 0) as revenue
       FROM business_goal_outcomes
       WHERE tenant_id = ?
-        AND achieved_at >= ?
+        ${numericExpId ? "AND experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND achieved_at >= ?"}
       GROUP BY event_name
       ORDER BY count DESC
-    `).all(numericTenantId, sinceIso);
+    `).all(...[numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]);
   } catch (err) {
     console.warn("[studioAnalytics] goalsByType query failed:", err.message);
   }
 
-  // Reconcile In-App attributed goals and revenue cleanly without fragile cross-table assumptions
+  // Reconcile In-App attributed goals and revenue cleanly (safe against empty/non-JSON metadata_json & supports both experienceId and experience_id)
   let txnRevenueRow = { completed_goals_from_txns: 0, txn_revenue: 0 };
   try {
+    const validJsonExpExpr = `
+      CASE WHEN (ut.metadata_json IS NOT NULL AND ut.metadata_json != '' AND JSON_VALID(ut.metadata_json) = 1)
+        THEN COALESCE(JSON_EXTRACT(ut.metadata_json, '$.experience_id'), JSON_EXTRACT(ut.metadata_json, '$.experienceId'))
+        ELSE NULL END
+    `;
+    const validJsonSessExpr = `
+      CASE WHEN (ut.metadata_json IS NOT NULL AND ut.metadata_json != '' AND JSON_VALID(ut.metadata_json) = 1)
+        THEN COALESCE(JSON_EXTRACT(ut.metadata_json, '$.inapp_session_id'), JSON_EXTRACT(ut.metadata_json, '$.session_id'))
+        ELSE NULL END
+    `;
+    const validJsonEnqExpr = `
+      CASE WHEN (ut.metadata_json IS NOT NULL AND ut.metadata_json != '' AND JSON_VALID(ut.metadata_json) = 1)
+        THEN JSON_EXTRACT(ut.metadata_json, '$.enquiry_id')
+        ELSE NULL END
+    `;
+    const srvValidJsonEnqExpr = `
+      CASE WHEN (srv.metadata_json IS NOT NULL AND srv.metadata_json != '' AND JSON_VALID(srv.metadata_json) = 1)
+        THEN JSON_EXTRACT(srv.metadata_json, '$.enquiry_id')
+        ELSE NULL END
+    `;
+
     txnRevenueRow = db.prepare(`
       SELECT
         COUNT(DISTINCT COALESCE(NULLIF(CAST(ut.inapp_session_id AS CHAR), ''), ut.reference_code)) as completed_goals_from_txns,
@@ -118,17 +157,21 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
       LEFT JOIN inapp_experiences ex ON ex.id = s.experience_id
       WHERE ut.tenant_id = ? AND COALESCE(ut.delete_status, 0) = 0
         AND (
-          ut.source_channel = 'IN_APP'
-          OR ut.inapp_session_id IS NOT NULL
-          OR JSON_EXTRACT(ut.metadata_json, '$.experience_id') IS NOT NULL
-          OR JSON_EXTRACT(ut.metadata_json, '$.inapp_session_id') IS NOT NULL
-          OR JSON_EXTRACT(ut.metadata_json, '$.session_id') IS NOT NULL
-          OR ut.reference_code LIKE 'SRV-%'
-          OR ex.tenant_id = ?
+          ${numericExpId
+            ? `(s.experience_id = ? OR ${validJsonExpExpr} = ?)`
+            : `(
+                ut.source_channel = 'IN_APP'
+                OR ut.inapp_session_id IS NOT NULL
+                OR (${validJsonExpExpr}) IS NOT NULL
+                OR (${validJsonSessExpr}) IS NOT NULL
+                OR ut.reference_code LIKE 'SRV-%'
+                OR ex.tenant_id = ?
+              )`
+          }
         )
         AND (s.id IS NULL OR (COALESCE(s.demo_mode, 0) = 0 AND COALESCE(s.delete_status, 0) = 0))
         AND COALESCE(ut.fulfillment_status, '') NOT IN ('CANCELLED')
-        AND ut.created_at >= ?
+        ${isAllTime ? "" : "AND ut.created_at >= ?"}
         AND NOT (
           ut.reference_code LIKE 'TXN-ENQ-%'
           AND EXISTS (
@@ -139,7 +182,7 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
               AND srv.reference_code NOT LIKE 'TXN-ENQ-%'
               AND (
                 (ut.inapp_session_id IS NOT NULL AND srv.inapp_session_id = ut.inapp_session_id)
-                OR (JSON_EXTRACT(ut.metadata_json, '$.enquiry_id') IS NOT NULL AND JSON_EXTRACT(srv.metadata_json, '$.enquiry_id') = JSON_EXTRACT(ut.metadata_json, '$.enquiry_id'))
+                OR ((${validJsonEnqExpr}) IS NOT NULL AND (${srvValidJsonEnqExpr}) = (${validJsonEnqExpr}))
                 OR (
                   ut.customer_phone IS NOT NULL AND srv.customer_phone IS NOT NULL
                   AND RIGHT(ut.customer_phone, 10) = RIGHT(srv.customer_phone, 10)
@@ -149,9 +192,25 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
               )
           )
         )
-    `).get(numericTenantId, numericTenantId, sinceIso) || txnRevenueRow;
+    `).get(...[
+      numericTenantId,
+      ...(numericExpId ? [numericExpId, numericExpId] : [numericTenantId]),
+      ...(isAllTime ? [] : [sinceIso])
+    ]) || txnRevenueRow;
   } catch (err) {
     console.warn("[studioAnalytics] txnRevenueRow query failed:", err.message);
+    try {
+      txnRevenueRow = db.prepare(`
+        SELECT
+          COUNT(*) as completed_goals_from_txns,
+          COALESCE(SUM(COALESCE(grand_total, 0)), 0) as txn_revenue
+        FROM universal_transactions
+        WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+          AND (source_channel = 'IN_APP' OR inapp_session_id IS NOT NULL OR reference_code LIKE 'SRV-%')
+          AND COALESCE(fulfillment_status, '') NOT IN ('CANCELLED')
+          ${isAllTime ? "" : "AND created_at >= ?"}
+      `).get(...(isAllTime ? [numericTenantId] : [numericTenantId, sinceIso])) || txnRevenueRow;
+    } catch (_) {}
   }
 
   // Reconcile confirmed IN_APP booking_enquiries & uninvoiced quotes if transaction creation lagged
@@ -168,9 +227,9 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
         ), 0) as enq_won_revenue
       FROM booking_enquiries e
       WHERE e.tenant_id = ? AND COALESCE(e.delete_status, 0) = 0
-        AND (e.flow_session_id LIKE 'inapp_%' OR e.notes LIKE '%In-App%' OR e.notes LIKE '%[Ref: SRV-%')
-        AND e.created_at >= ?
-    `).get(numericTenantId, sinceIso) || enqInappRow;
+        AND (e.flow_session_id LIKE 'inapp_%' OR e.notes LIKE '%In-App%' OR e.notes LIKE '%Survya%' OR e.notes LIKE '%[Ref: SRV-%')
+        ${isAllTime ? "" : "AND e.created_at >= ?"}
+    `).get(...(isAllTime ? [numericTenantId] : [numericTenantId, sinceIso])) || enqInappRow;
   } catch (err) {
     console.warn("[studioAnalytics] enqInappRow query failed:", err.message);
   }
@@ -211,7 +270,10 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
               AND COALESCE(ut.reference_code, '') NOT LIKE 'TXN-ENQ-%'
               AND (
                 (s3.experience_id = e.id AND COALESCE(s3.demo_mode, 0) = 0 AND COALESCE(s3.delete_status, 0) = 0)
-                OR JSON_EXTRACT(ut.metadata_json, '$.experience_id') = e.id
+                OR (
+                  ut.metadata_json IS NOT NULL AND ut.metadata_json != '' AND JSON_VALID(ut.metadata_json) = 1
+                  AND COALESCE(JSON_EXTRACT(ut.metadata_json, '$.experience_id'), JSON_EXTRACT(ut.metadata_json, '$.experienceId')) = e.id
+                )
               )
           )
         ) as total_value
@@ -253,7 +315,7 @@ function getStudioAnalytics(tenantId = 1, { days = 30 } = {}) {
       abandonedSessions: abandonedCount,
       goalsCompleted: completedCount,
       conversionRatePercent: conversionRate,
-      humanHandoffs: Number(sessionStats.human_handoffs || 0),
+      humanHandoffs: Math.max(Number(sessionStats.human_handoffs || 0), callbackHandoffs),
       returnedToWhatsapp: Number(sessionStats.returned_to_whatsapp || 0),
       totalAttributedRevenue: totalRevenue
     },

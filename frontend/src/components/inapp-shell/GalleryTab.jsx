@@ -23,6 +23,7 @@ export default function GalleryTab({
   galleryPhotos = [],
   domainCfg = {},
   isDarkCanvas = false,
+  isMidToneCanvas = false,
   onOpenOfferingSheet,
   onGoToOfferings
 }) {
@@ -228,13 +229,16 @@ export default function GalleryTab({
 
   const headerTitleColor = isDarkCanvas ? '#FFFFFF' : '#0F172A';
   const headerSubtitleColor = isDarkCanvas ? 'rgba(255,255,255,0.95)' : '#334155';
+  const greenHeaderScrimStyle = isDarkCanvas && isMidToneCanvas
+    ? { background: 'rgba(6, 78, 59, 0.78)', borderRadius: '12px', padding: '10px 12px' }
+    : {};
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', paddingBottom: '20px' }}>
       <style>{`@keyframes survyaGalleryShimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }`}</style>
 
       {/* Header Summary */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', ...greenHeaderScrimStyle }}>
         <div>
           <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: headerTitleColor }}>
             Photo Gallery

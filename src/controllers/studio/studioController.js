@@ -10,7 +10,7 @@ const domainProfileService = require("../../services/domainProfileService");
 class StudioController {
   getOverview(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const data = studioExperienceService.getStudioOverview(tenantId);
       return res.status(200).json({ success: true, data });
     } catch (err) {
@@ -29,7 +29,7 @@ class StudioController {
 
   listExperiences(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const list = inappExperienceService.listExperiences(tenantId, req.query || {});
       return res.status(200).json({ success: true, count: list.length, data: list });
     } catch (err) {
@@ -39,7 +39,7 @@ class StudioController {
 
   createGuided(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const actor = req.user?.email || req.user?.id || "studio";
       const baseUrl = `${req.protocol}://${req.get("host")}`;
       const data = studioExperienceService.createGuidedExperience(
@@ -72,7 +72,7 @@ class StudioController {
 
   listShareLinks(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const baseUrl = `${req.protocol}://${req.get("host")}`;
       const data = studioExperienceService.listShareLinks(tenantId, {
         experienceId: req.query?.experienceId || null,
@@ -86,7 +86,7 @@ class StudioController {
 
   listExecutionHistory(req, res) {
     try {
-      const tenantId = req.user?.tenant_id || 1;
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const data = studioExperienceService.listExecutionHistory(tenantId, {
         experienceId: req.query?.experienceId || null,
         limit: req.query?.limit || 50
@@ -291,7 +291,8 @@ class StudioController {
     try {
       const tenantId = req.tenantId || req.user?.tenant_id || 1;
       const data = studioAnalyticsService.getStudioAnalytics(tenantId, {
-        days: req.query?.days || 30
+        days: req.query?.days || "all",
+        experienceId: req.query?.experienceId || null
       });
       return res.status(200).json({ success: true, data });
     } catch (err) {

@@ -7,6 +7,8 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
   const [analytics, setAnalytics] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [selectedExpId, setSelectedExpId] = useState(experiences[0]?.id ? String(experiences[0].id) : '');
+  const [analyticsExpFilter, setAnalyticsExpFilter] = useState('ALL');
+  const [analyticsWindow, setAnalyticsWindow] = useState('all'); // '30' | '90' | 'all'
   const [versions, setVersions] = useState([]);
   const [validation, setValidation] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -22,8 +24,12 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
   const loadAnalyticsAndAudit = useCallback(async () => {
     try {
       setLoadError(null);
+      const q = new URLSearchParams({ days: analyticsWindow });
+      if (analyticsExpFilter !== 'ALL') {
+        q.set('experienceId', analyticsExpFilter);
+      }
       const [anRes, auRes] = await Promise.all([
-        fetch('/api/v1/studio/analytics?days=30', { headers: getAuthHeaders(token) }),
+        fetch(`/api/v1/studio/analytics?${q.toString()}`, { headers: getAuthHeaders(token) }),
         fetch('/api/v1/studio/audit-logs?limit=30', { headers: getAuthHeaders(token) })
       ]);
       const anData = await anRes.json();
@@ -37,7 +43,7 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
     } catch (err) {
       setLoadError(err?.message || 'Network error while loading Studio analytics.');
     }
-  }, [token]);
+  }, [token, analyticsWindow, analyticsExpFilter]);
 
   const loadVersions = useCallback(async (expId) => {
     if (!expId) return;
@@ -123,6 +129,39 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
           {loadError}
         </div>
       )}
+      {/* Analytics Scope Controls */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+          {[
+            { id: '30', label: 'Last 30d' },
+            { id: '90', label: 'Last 90d' },
+            { id: 'all', label: 'All Time' }
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setAnalyticsWindow(opt.id)}
+              className={`filter-chip ${analyticsWindow === opt.id ? 'active' : ''}`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        {experiences.length > 0 && (
+          <select
+            value={analyticsExpFilter}
+            onChange={(e) => setAnalyticsExpFilter(e.target.value)}
+            aria-label="Filter analytics by experience"
+            style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', background: '#FFFFFF' }}
+          >
+            <option value="ALL">All Experiences ({experiences.length})</option>
+            {experiences.map((exp) => (
+              <option key={exp.id} value={String(exp.id)}>{exp.name}</option>
+            ))}
+          </select>
+        )}
+      </div>
+
       {/* Live Funnel KPI Grid */}
       <div className="sarvya-grid-6">
         <Stat label="WA Link Clicks" value={f.waLinkClicks ?? 0} />

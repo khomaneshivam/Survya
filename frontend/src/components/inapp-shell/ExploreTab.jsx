@@ -24,6 +24,7 @@ export default function ExploreTab({
   selectedOfferingId,
   selectedQuantities = {},
   isDarkCanvas = false,
+  isMidToneCanvas = false,
   onChangeOfferingQty,
   onChangeDates,
   onChangeQuantity,
@@ -50,6 +51,9 @@ export default function ExploreTab({
     || '';
   const headingTextColor = isDarkCanvas ? '#FFFFFF' : '#0F172A';
   const subtitleTextColor = isDarkCanvas ? 'rgba(255,255,255,0.95)' : '#334155';
+  const greenHeaderScrimStyle = isDarkCanvas && isMidToneCanvas
+    ? { background: 'rgba(6, 78, 59, 0.78)', borderRadius: '12px', padding: '9px 12px' }
+    : {};
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '20px' }}>
@@ -124,13 +128,13 @@ export default function ExploreTab({
       {/* Visual Availability Calendar + Steppers */}
       {domainCfg.calendarMode !== 'NONE' && (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', gap: '8px', ...greenHeaderScrimStyle }}>
             <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: headingTextColor }}>
               {domainCfg.calendarMode === 'RANGE' ? 'Check Live Availability' : 'Choose Date & Quantity'}
             </h2>
             {linkedProperty?.checkInTime && (
               <span style={{ fontSize: '11px', fontWeight: 600, color: subtitleTextColor, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                <Clock size={11} /> In {linkedProperty.checkInTime} · Out {linkedProperty.checkOutTime}
+                <Clock size={11} style={{ color: subtitleTextColor }} /> In {linkedProperty.checkInTime} · Out {linkedProperty.checkOutTime}
               </span>
             )}
           </div>
@@ -157,7 +161,7 @@ export default function ExploreTab({
       {/* Popular Offerings Strip */}
       {offerings.length > 0 && (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '8px', ...greenHeaderScrimStyle }}>
             <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: headingTextColor }}>
               Popular {domainCfg.offeringsTabLabel}
             </h2>

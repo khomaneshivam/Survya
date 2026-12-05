@@ -725,6 +725,15 @@ function enrichPublicExperienceExtras(exp, payload) {
  */
 function resolveLinkedPropertyForExperience(tenantId, businessEntityId = null) {
   const numericTenantId = Number(tenantId) || 1;
+  const hasActiveRooms = (propId) => {
+    try {
+      return Number(db.prepare("SELECT COUNT(*) as c FROM room_types WHERE property_id = ? AND tenant_id = ? AND COALESCE(active, 1) = 1").get(propId, numericTenantId)?.c || 0) > 0;
+    } catch (_) {
+      return true;
+    }
+  };
+
+  let fallbackPropFromEntity = null;
   if (businessEntityId) {
     const ent = db.prepare("SELECT id, name, settings_json FROM business_entities WHERE id = ? AND tenant_id = ? LIMIT 1").get(businessEntityId, numericTenantId);
     if (ent) {
@@ -735,23 +744,35 @@ function resolveLinkedPropertyForExperience(tenantId, businessEntityId = null) {
       } catch (_) {}
       if (settingsPropId) {
         const bySetting = db.prepare("SELECT * FROM properties WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(settingsPropId, numericTenantId);
-        if (bySetting) return bySetting;
+        if (bySetting) {
+          if (hasActiveRooms(bySetting.id)) return bySetting;
+          fallbackPropFromEntity = bySetting;
+        }
       }
       if (ent.name) {
         const byName = db.prepare("SELECT * FROM properties WHERE tenant_id = ? AND LOWER(TRIM(name)) = LOWER(TRIM(?)) AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(numericTenantId, ent.name);
-        if (byName) return byName;
+        if (byName) {
+          if (hasActiveRooms(byName.id)) return byName;
+          if (!fallbackPropFromEntity) fallbackPropFromEntity = byName;
+        }
         const cleanEnt = String(ent.name).trim();
         if (cleanEnt.length >= 3) {
           const byLike = db.prepare("SELECT * FROM properties WHERE tenant_id = ? AND LOWER(name) LIKE LOWER(?) AND COALESCE(delete_status, 0) = 0 ORDER BY CASE WHEN publication_status = 'PUBLISHED' THEN 0 ELSE 1 END, id DESC LIMIT 1").get(numericTenantId, `%${cleanEnt}%`);
-          if (byLike) return byLike;
+          if (byLike) {
+            if (hasActiveRooms(byLike.id)) return byLike;
+            if (!fallbackPropFromEntity) fallbackPropFromEntity = byLike;
+          }
         }
       }
     }
     const directProp = db.prepare("SELECT * FROM properties WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 LIMIT 1").get(businessEntityId, numericTenantId);
-    if (directProp) return directProp;
+    if (directProp) {
+      if (hasActiveRooms(directProp.id)) return directProp;
+      if (!fallbackPropFromEntity) fallbackPropFromEntity = directProp;
+    }
   }
 
-  // Prefer property that owns active room categories or is most recently updated/created published property
+  // Prefer active PUBLISHED hospitality property that actually owns the tenant's active room categories (e.g., Dapoli over stale seeded Alibaug)
   try {
     const byRooms = db.prepare(`
       SELECT p.* FROM properties p
@@ -762,6 +783,8 @@ function resolveLinkedPropertyForExperience(tenantId, businessEntityId = null) {
     `).get(numericTenantId);
     if (byRooms) return byRooms;
   } catch (_) {}
+
+  if (fallbackPropFromEntity) return fallbackPropFromEntity;
 
   return db.prepare(`
     SELECT * FROM properties
