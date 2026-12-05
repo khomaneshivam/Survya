@@ -54,6 +54,23 @@ async function getCatalog(req, res) {
   }
 }
 
+async function getGallery(req, res) {
+  try {
+    const { slug } = req.params;
+    const result = inappRuntimeService.getPublicGallery(slug);
+    return res.status(200).json({
+      success: true,
+      ...result
+    });
+  } catch (err) {
+    const statusCode = err.statusCode || 500;
+    return res.status(statusCode).json({
+      success: false,
+      message: err.message
+    });
+  }
+}
+
 async function handleNavigate(req, res) {
   try {
     const { slug } = req.params;
@@ -211,6 +228,7 @@ module.exports = {
   getExperience,
   handleSession,
   getCatalog,
+  getGallery,
   handleNavigate,
   redeemContinuation,
   switchChannel,

@@ -21,6 +21,7 @@ export default function PublicExperiencePage({
   const [linkedProperty, setLinkedProperty] = useState(null);
   const [ratePlans, setRatePlans] = useState([]);
   const [addOns, setAddOns] = useState([]);
+  const [galleryPhotos, setGalleryPhotos] = useState([]);
 
   // Session & Visitor State
   const [sessionToken, setSessionToken] = useState(null);
@@ -61,6 +62,7 @@ export default function PublicExperiencePage({
       setLinkedProperty(expData.linkedProperty || null);
       setRatePlans(Array.isArray(expData.ratePlans) ? expData.ratePlans : []);
       setAddOns(Array.isArray(expData.addOns) ? expData.addOns : []);
+      setGalleryPhotos(Array.isArray(expData.galleryPhotos) ? expData.galleryPhotos : []);
 
       // 2. Load Catalog Items if applicable
       try {
@@ -229,6 +231,7 @@ export default function PublicExperiencePage({
         offerings={catalogItems}
         ratePlans={ratePlans}
         addOns={addOns}
+        galleryPhotos={galleryPhotos}
         sessionToken={sessionToken}
         stateData={stateData}
         onSwitchChannel={handleSwitchChannel}

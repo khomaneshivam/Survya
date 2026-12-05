@@ -22,8 +22,9 @@ router.post("/:slug/session", runtimeController.handleSession);
 router.post("/:slug/continuation/redeem", runtimeController.redeemContinuation);
 router.post("/:slug/channel-switch", runtimeController.switchChannel);
 
-// Live Dynamic Catalog Query & Price Range Filter
+// Live Dynamic Catalog Query, Gallery Feed & Price Range Filter
 router.get("/:slug/catalog", runtimeController.getCatalog);
+router.get("/:slug/gallery", runtimeController.getGallery);
 
 // Multi-Screen Navigation & Validated Actions
 router.post("/:slug/navigate", runtimeController.handleNavigate);
