@@ -67,12 +67,32 @@ export default function MobileAppShell({
   const [quantity, setQuantity] = useState(Math.max(1, Number(stateData?.quantity || stateData?.rooms || 1)));
   const [adults, setAdults] = useState(Math.max(1, Number(stateData?.number_of_guests || stateData?.adults || 2)));
 
-  const [selectedOffering, setSelectedOffering] = useState(() => {
+  const [selectedItems, setSelectedItems] = useState(() => {
     if (stateData?.selectedItemId && offerings.length > 0) {
-      return offerings.find((o) => String(o.id) === String(stateData.selectedItemId)) || null;
+      const found = offerings.find((o) => String(o.id) === String(stateData.selectedItemId));
+      if (found) {
+        return [{
+          offering: found,
+          quantity: Math.max(1, Number(stateData?.quantity || stateData?.rooms || 1)),
+          ratePlanId: ratePlans[0]?.id || null,
+          mealPlan: ratePlans[0]?.meal_plan || null
+        }];
+      }
     }
-    return null;
+    return [];
   });
+  const selectedOffering = selectedItems[0]?.offering || null;
+  const totalSelectedUnits = useMemo(
+    () => selectedItems.reduce((sum, entry) => sum + Math.max(1, Number(entry.quantity || 1)), 0),
+    [selectedItems]
+  );
+  const selectedQuantities = useMemo(() => {
+    const map = {};
+    selectedItems.forEach((entry) => {
+      map[String(entry.offering.id)] = entry.quantity;
+    });
+    return map;
+  }, [selectedItems]);
   const [selectedRatePlanId, setSelectedRatePlanId] = useState(ratePlans[0]?.id || null);
   const [selectedMealPlan, setSelectedMealPlan] = useState(ratePlans[0]?.meal_plan || null);
   const [selectedAddOnIds, setSelectedAddOnIds] = useState([]);
@@ -85,38 +105,89 @@ export default function MobileAppShell({
   const [activityRefreshNonce, setActivityRefreshNonce] = useState(0);
 
   useEffect(() => {
-    if (!selectedOffering && stateData?.selectedItemId && offerings.length > 0) {
+    if (selectedItems.length === 0 && stateData?.selectedItemId && offerings.length > 0) {
       const found = offerings.find((o) => String(o.id) === String(stateData.selectedItemId));
-      if (found) setSelectedOffering(found);
+      if (found) {
+        setSelectedItems([{
+          offering: found,
+          quantity: Math.max(1, Number(stateData?.quantity || stateData?.rooms || 1)),
+          ratePlanId: selectedRatePlanId,
+          mealPlan: selectedMealPlan
+        }]);
+      }
     }
   }, [stateData?.selectedItemId, offerings.length]);
 
-  // Keep sticky quote bar synced live whenever dates/qty/offering/plan/add-ons update
+  const handleSetOfferingQty = (item, nextQty, extras = {}) => {
+    if (!item) return;
+    const qtyNum = Math.max(0, Math.min(20, Number(nextQty || 0)));
+    setSelectedItems((prev) => {
+      const idx = prev.findIndex((e) => String(e.offering.id) === String(item.id));
+      if (qtyNum === 0) {
+        if (idx === -1) return prev;
+        return prev.filter((_, i) => i !== idx);
+      }
+      if (idx >= 0) {
+        return prev.map((e, i) => (i === idx
+          ? {
+              ...e,
+              quantity: qtyNum,
+              ratePlanId: extras.ratePlanId !== undefined ? extras.ratePlanId : e.ratePlanId,
+              mealPlan: extras.mealPlan !== undefined ? extras.mealPlan : e.mealPlan
+            }
+          : e));
+      }
+      return [
+        ...prev,
+        {
+          offering: item,
+          quantity: qtyNum,
+          ratePlanId: extras.ratePlanId !== undefined ? extras.ratePlanId : selectedRatePlanId,
+          mealPlan: extras.mealPlan !== undefined ? extras.mealPlan : selectedMealPlan
+        }
+      ];
+    });
+  };
+
+  // Keep sticky quote bar synced live whenever dates/selected rooms/plan/add-ons update
   useEffect(() => {
-    if (!selectedOffering || !slug) {
+    if (selectedItems.length === 0 || !slug) {
       setLiveQuote(null);
       return undefined;
     }
+    const itemsPayload = selectedItems.map((entry) => ({
+      offeringId: entry.offering.id,
+      roomTypeId: entry.offering.roomTypeId || entry.offering.room_type_id || undefined,
+      title: entry.offering.title || entry.offering.name,
+      quantity: entry.quantity,
+      ratePlanId: entry.ratePlanId || selectedRatePlanId || undefined,
+      mealPlan: entry.mealPlan || selectedMealPlan || undefined
+    }));
+
     if (isPreview) {
-      const base = Number(selectedOffering.price ?? selectedOffering.basePrice ?? 0);
       const nights = checkIn && checkOut && checkOut > checkIn
         ? Math.max(1, Math.round((new Date(checkOut) - new Date(checkIn)) / 86400000))
         : 1;
+      const itemsSub = selectedItems.reduce((sum, entry) => {
+        const base = Number(entry.offering.price ?? entry.offering.basePrice ?? 0);
+        return sum + base * nights * entry.quantity;
+      }, 0);
       const addonsSub = addOns
         .filter((a) => selectedAddOnIds.includes(a.id))
         .reduce((sum, a) => sum + Number(a.price || 0), 0);
-      const sub = base * nights * quantity + addonsSub;
-      const gstPct = Number(selectedOffering.taxRate || 12);
+      const sub = itemsSub + addonsSub;
+      const gstPct = Number(selectedItems[0]?.offering?.taxRate || 12);
       const gst = Math.round(((sub * gstPct) / 100) * 100) / 100;
       setLiveQuote({
         nights,
-        itemsSubtotal: base * nights * quantity,
+        totalQuantity: totalSelectedUnits,
+        itemsSubtotal: itemsSub,
         addonsSubtotal: addonsSub,
         netSubtotal: sub,
         gstPercent: gstPct,
         totalGst: gst,
         grandTotal: Math.round((sub + gst) * 100) / 100,
-        currency: selectedOffering.currency || 'INR'
+        currency: selectedItems[0]?.offering?.currency || 'INR'
       });
       return undefined;
     }
@@ -126,11 +197,12 @@ export default function MobileAppShell({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        offeringId: selectedOffering.id,
-        roomTypeId: selectedOffering.roomTypeId || selectedOffering.room_type_id || undefined,
+        offeringId: selectedItems[0].offering.id,
+        roomTypeId: selectedItems[0].offering.roomTypeId || selectedItems[0].offering.room_type_id || undefined,
+        items: itemsPayload,
         checkIn: checkIn || undefined,
         checkOut: checkOut || undefined,
-        quantity,
+        quantity: totalSelectedUnits,
         adults,
         ratePlanId: selectedRatePlanId || undefined,
         mealPlan: selectedMealPlan || undefined,
@@ -147,33 +219,33 @@ export default function MobileAppShell({
 
     return () => { active = false; };
   }, [
-    selectedOffering?.id,
+    JSON.stringify(selectedItems.map((e) => [e.offering.id, e.quantity, e.ratePlanId])),
     slug,
     isPreview,
     checkIn,
     checkOut,
-    quantity,
     adults,
     selectedRatePlanId,
     selectedMealPlan,
     JSON.stringify(selectedAddOnIds)
   ]);
 
-  const handleApplySheetSelection = ({ offering, ratePlanId: rpId, mealPlan: mp, addOnIds: aIds, quote: q }) => {
-    setSelectedOffering(offering);
+  const handleApplySheetSelection = ({ offering, quantity: nextQty = 1, ratePlanId: rpId, mealPlan: mp, addOnIds: aIds }) => {
     setSelectedRatePlanId(rpId);
     setSelectedMealPlan(mp);
     setSelectedAddOnIds(aIds || []);
-    if (q) setLiveQuote(q);
+    handleSetOfferingQty(offering, nextQty, { ratePlanId: rpId, mealPlan: mp });
   };
 
   const handleQuickSelectOffering = (item) => {
-    setSelectedOffering(item);
-    setActiveTab('offerings');
+    const existingQty = selectedQuantities[String(item.id)] || 0;
+    handleSetOfferingQty(item, existingQty > 0 ? existingQty : 1);
   };
 
   const handleBookingCompleted = (result) => {
     setCheckoutOpen(false);
+    setSelectedItems([]);
+    setSelectedAddOnIds([]);
     if (result?.sessionToken) {
       onSessionTokenUpdate?.(result.sessionToken);
     }
@@ -191,8 +263,16 @@ export default function MobileAppShell({
       : 1
   );
 
-  const showStickyQuote = Boolean(selectedOffering && (activeTab === 'explore' || activeTab === 'offerings'));
-  const quoteTotal = liveQuote?.grandTotal ?? Number(selectedOffering?.price ?? selectedOffering?.basePrice ?? 0);
+  const showStickyQuote = Boolean(selectedItems.length > 0 && (activeTab === 'explore' || activeTab === 'offerings'));
+  const quoteTotal = liveQuote?.grandTotal ?? selectedItems.reduce(
+    (sum, entry) => sum + Number(entry.offering.price ?? entry.offering.basePrice ?? 0) * entry.quantity,
+    0
+  );
+  const stickyTitleSummary = selectedItems.length > 1
+    ? `${selectedItems.length} room types (${totalSelectedUnits} ${domainCfg.quantityLabel})`
+    : selectedOffering
+      ? `${selectedOffering.title || selectedOffering.name}${selectedItems[0].quantity > 1 ? ` ×${selectedItems[0].quantity}` : ''}`
+      : '';
 
   const tabs = [
     { id: 'explore', label: 'Explore', icon: Compass },
@@ -308,9 +388,11 @@ export default function MobileAppShell({
               domainCfg={domainCfg}
               checkIn={checkIn}
               checkOut={checkOut}
-              quantity={quantity}
+              quantity={totalSelectedUnits || quantity}
               adults={adults}
               selectedOfferingId={selectedOffering?.id || null}
+              selectedQuantities={selectedQuantities}
+              onChangeOfferingQty={handleSetOfferingQty}
               onChangeDates={({ checkIn: ci, checkOut: co }) => {
                 setCheckIn(ci);
                 setCheckOut(co);
@@ -328,7 +410,9 @@ export default function MobileAppShell({
               offerings={offerings}
               domainCfg={domainCfg}
               selectedOfferingId={selectedOffering?.id || null}
+              selectedQuantities={selectedQuantities}
               onOpenOfferingSheet={(item) => setSheetOffering(item)}
+              onChangeOfferingQty={handleSetOfferingQty}
               onQuickSelectOffering={handleQuickSelectOffering}
             />
           )}
@@ -381,15 +465,15 @@ export default function MobileAppShell({
           >
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.78)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {selectedOffering.title || selectedOffering.name} ·{' '}
+                {stickyTitleSummary} ·{' '}
                 {domainCfg.calendarMode === 'RANGE'
                   ? (checkIn && checkOut
                       ? `${nightsCount} ${nightsCount === 1 ? domainCfg.unitSingular : domainCfg.unitPlural}`
                       : (checkIn ? `From ${checkIn} (pick check-out)` : 'Select dates'))
-                  : (checkIn ? checkIn : `${quantity} ${domainCfg.quantityLabel}`)}
+                  : (checkIn ? checkIn : `${totalSelectedUnits} ${domainCfg.quantityLabel}`)}
               </div>
               <div style={{ fontSize: '15px', fontWeight: 800 }}>
-                {formatMoney(quoteTotal, selectedOffering.currency)} <span style={{ fontSize: '10.5px', fontWeight: 500, color: '#94A3B8' }}>incl. GST</span>
+                {formatMoney(quoteTotal, selectedOffering?.currency)} <span style={{ fontSize: '10.5px', fontWeight: 500, color: '#94A3B8' }}>incl. GST</span>
               </div>
             </div>
 
@@ -483,7 +567,8 @@ export default function MobileAppShell({
             if (ci !== undefined) setCheckIn(ci);
             if (co !== undefined) setCheckOut(co);
           }}
-          quantity={quantity}
+          quantity={sheetOffering ? (selectedQuantities[String(sheetOffering.id)] || 1) : 1}
+          initialSelectedQty={sheetOffering ? (selectedQuantities[String(sheetOffering.id)] || 0) : 0}
           adults={adults}
           selectedRatePlanId={selectedRatePlanId}
           selectedAddOnIds={selectedAddOnIds}
@@ -500,6 +585,8 @@ export default function MobileAppShell({
           sessionToken={sessionToken}
           stateData={stateData}
           selectedOffering={selectedOffering}
+          selectedItems={selectedItems}
+          onChangeItemQty={(offeringObj, nextQty) => handleSetOfferingQty(offeringObj, nextQty)}
           quote={liveQuote}
           domainCfg={domainCfg}
           checkIn={checkIn}
@@ -509,7 +596,7 @@ export default function MobileAppShell({
             if (ci !== undefined) setCheckIn(ci);
             if (co !== undefined) setCheckOut(co);
           }}
-          quantity={quantity}
+          quantity={totalSelectedUnits || quantity}
           adults={adults}
           ratePlanId={selectedRatePlanId}
           mealPlan={selectedMealPlan}

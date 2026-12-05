@@ -137,17 +137,30 @@ function createMobileShellTestHarness() {
         room_code: "COUPLE",
         base_rate: 3000,
         description: "AC Cottage overlooking palms",
-        allow_rate_discussion: 1,
-        min_floor_price: 2550,
-        max_auto_discount_pct: 15,
+        allow_rate_discussion: 0,
         primary_image_url: "https://cdn.example.com/couple-1.jpg",
+        active: 1,
+        status: "ACTIVE"
+      },
+      {
+        id: 102,
+        tenant_id: 1,
+        property_id: 1,
+        name: "Family Room",
+        room_code: "FAMILY",
+        base_rate: 4000,
+        description: "Spacious cottage for 4 guests",
+        allow_rate_discussion: 0,
+        primary_image_url: "https://cdn.example.com/family-1.jpg",
         active: 1,
         status: "ACTIVE"
       }
     ],
     hospitality_physical_rooms: [
       { id: 1, tenant_id: 1, property_id: 1, room_type_id: 101, operational_status: "READY" },
-      { id: 2, tenant_id: 1, property_id: 1, room_type_id: 101, operational_status: "READY" }
+      { id: 2, tenant_id: 1, property_id: 1, room_type_id: 101, operational_status: "READY" },
+      { id: 3, tenant_id: 1, property_id: 1, room_type_id: 102, operational_status: "READY" },
+      { id: 4, tenant_id: 1, property_id: 1, room_type_id: 102, operational_status: "READY" }
     ],
     room_inventory_daily: [
       { id: 1, tenant_id: 1, room_type_id: 101, inventory_date: "2026-12-20", total_rooms: 2, blocked_qty: 0, out_of_service_qty: 0, allocated_qty: 0, is_closed: 1, base_rate: 3000 }
@@ -387,14 +400,15 @@ function createMobileShellTestHarness() {
             return [[tables.room_types.find((r) => Number(r.id) === Number(params[0]))]];
           }
           if (norm.includes("FROM hospitality_physical_rooms")) {
-            return [[{ total_phys: 2, oos_phys: 0 }]];
+            const count = tables.hospitality_physical_rooms.filter((r) => Number(r.room_type_id) === Number(params[1])).length || 2;
+            return [[{ total_phys: count, oos_phys: 0 }]];
           }
           if (norm.includes("FROM room_inventory_daily")) {
-            return [[tables.room_inventory_daily.find((d) => d.inventory_date === params[1]) || null]];
+            return [[tables.room_inventory_daily.find((d) => Number(d.room_type_id) === Number(params[0]) && d.inventory_date === params[1]) || null]];
           }
           if (norm.includes("FROM hospitality_inventory_blocks")) {
             const blk = tables.hospitality_inventory_blocks
-              .filter((b) => b.start_date <= params[3] && b.end_date >= params[4])
+              .filter((b) => Number(b.room_type_id) === Number(params[1]) && b.start_date <= params[3] && b.end_date >= params[4])
               .reduce((sum, b) => sum + Number(b.blocked_qty || 0), 0);
             return [[{ total_blocked: blk }]];
           }
@@ -539,4 +553,65 @@ test("Mobile Shell Standard Tariff Quote (+ Add-Ons + GST), Today Date Support, 
   assert.equal(firstTxn.timeline[1].done, true);
   assert.equal(firstTxn.timeline[2].done, true);
   assert.equal(firstTxn.receiptUrl, booking.receiptUrl);
+});
+
+test("Multi-Room Quote Calculation, Atomic Multi-Room Reservation & Overbooking Protection", async () => {
+  createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const tom = new Date(Date.now() + 86400000);
+  const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
+
+  // 1. Multi-room quote: 2x Couple Room (₹3,000 each = ₹6,000) + 1x Family Room (₹4,000) = ₹10,000 + 12% GST = ₹11,200
+  const multiQuote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
+    items: [
+      { offeringId: 101, roomTypeId: 101, quantity: 2 },
+      { offeringId: 102, roomTypeId: 102, quantity: 1 }
+    ],
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
+    adults: 6
+  });
+
+  assert.equal(multiQuote.items.length, 2);
+  assert.equal(multiQuote.totalQuantity, 3);
+  assert.equal(multiQuote.itemsSubtotal, 10000);
+  assert.equal(multiQuote.totalGst, 1200);
+  assert.equal(multiQuote.grandTotal, 11200);
+
+  // 2. Atomic multi-room checkout succeeds cleanly in simulation mode
+  const multiBooking = await inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+    items: [
+      { offeringId: 101, roomTypeId: 101, quantity: 2 },
+      { offeringId: 102, roomTypeId: 102, quantity: 1 }
+    ],
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
+    adults: 6,
+    guestName: "Shivam Group",
+    guestPhone: "919307382030",
+    isSimulation: true
+  });
+
+  assert.equal(multiBooking.success, true);
+  assert.equal(multiBooking.reservationDetails.quantity, 3);
+  assert.equal(multiBooking.reservationDetails.reservations.length, 2);
+  assert.match(multiBooking.reservationDetails.roomName, /Couple Room/);
+  assert.match(multiBooking.reservationDetails.roomName, /Family Room/);
+
+  // 3. Overbooking prevented atomically if any room in cart exceeds available inventory (2 physical rooms max)
+  await assert.rejects(
+    async () => inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+      items: [
+        { offeringId: 101, roomTypeId: 101, quantity: 1 },
+        { offeringId: 102, roomTypeId: 102, quantity: 5 }
+      ],
+      checkIn: todayStr,
+      checkOut: tomorrowStr,
+      guestName: "Overbook Check",
+      guestPhone: "919307382030",
+      isSimulation: true
+    }),
+    (err) => err.statusCode === 409 && err.code === "OVERBOOKING_PREVENTED"
+  );
 });

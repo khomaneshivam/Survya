@@ -770,48 +770,75 @@ function getUnifiedOfferingById(tenantId = 1, idOrRef, options = {}) {
 /**
  * Canonical quotation calculator across Hospitality Inventory and Universal Catalog Items.
  */
-function calculateUnifiedQuote(tenantId = 1, payload = {}) {
-  const numericTenantId = Number(tenantId) || 1;
-  const firstRawItem = Array.isArray(payload.items) && payload.items.length > 0 ? payload.items[0] : null;
-  const targetId = Number(
-    payload.roomTypeId ||
-    payload.room_type_id ||
-    payload.offeringId ||
-    payload.itemId ||
-    firstRawItem?.roomTypeId ||
-    firstRawItem?.itemId ||
-    0
-  );
-  const qty = Math.max(1, Number(payload.rooms || payload.quantity || firstRawItem?.quantity || 1));
-
-  // Check if target resolves to a Hospitality room_type
-  let room = null;
-  if (targetId > 0) {
-    room = db.prepare(`
+/**
+ * Resolves a booking/quote item entry to a Hospitality room_types row if applicable.
+ */
+function resolveRoomTypeForEntry(entry = {}, numericTenantId = 1) {
+  const roomCandidate = Number(entry?.roomTypeId || entry?.room_type_id || 0);
+  if (roomCandidate > 0) {
+    const directRoom = db.prepare(`
       SELECT * FROM room_types
       WHERE id = ? AND tenant_id = ? AND active = 1
       LIMIT 1
-    `).get(targetId, numericTenantId);
+    `).get(roomCandidate, numericTenantId);
+    if (directRoom) return directRoom;
+  }
 
-    if (!room) {
-      const catRow = db.prepare(`
-        SELECT attributes_json FROM catalog_items
-        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
-        LIMIT 1
-      `).get(targetId, numericTenantId);
-      const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
-      if (linkedRtId > 0) {
-        room = db.prepare(`
-          SELECT * FROM room_types
-          WHERE id = ? AND tenant_id = ? AND active = 1
-          LIMIT 1
-        `).get(linkedRtId, numericTenantId);
-      }
+  const targetId = Number(entry?.offeringId || entry?.itemId || entry?.catalogItemId || roomCandidate || 0);
+  if (targetId <= 0) return null;
+
+  const byTarget = db.prepare(`
+    SELECT * FROM room_types
+    WHERE id = ? AND tenant_id = ? AND active = 1
+    LIMIT 1
+  `).get(targetId, numericTenantId);
+  if (byTarget) return byTarget;
+
+  const catRow = db.prepare(`
+    SELECT attributes_json FROM catalog_items
+    WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+    LIMIT 1
+  `).get(targetId, numericTenantId);
+  const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
+  if (linkedRtId > 0) {
+    return db.prepare(`
+      SELECT * FROM room_types
+      WHERE id = ? AND tenant_id = ? AND active = 1
+      LIMIT 1
+    `).get(linkedRtId, numericTenantId) || null;
+  }
+  return null;
+}
+
+function calculateUnifiedQuote(tenantId = 1, payload = {}) {
+  const numericTenantId = Number(tenantId) || 1;
+  const rawItemsInput = Array.isArray(payload.items) && payload.items.length > 0
+    ? payload.items
+    : [{
+        roomTypeId: payload.roomTypeId || payload.room_type_id || null,
+        offeringId: payload.offeringId || payload.itemId || payload.catalogItemId || null,
+        itemId: payload.itemId || payload.offeringId || payload.catalogItemId || null,
+        quantity: Math.max(1, Number(payload.rooms || payload.quantity || 1)),
+        ratePlanId: payload.ratePlanId || payload.rate_plan_id || null,
+        mealPlan: payload.mealPlan || payload.meal_plan || null
+      }];
+
+  const resolvedRooms = [];
+  for (const entry of rawItemsInput) {
+    const matchedRoom = resolveRoomTypeForEntry(entry, numericTenantId);
+    if (matchedRoom) {
+      resolvedRooms.push({
+        room: matchedRoom,
+        qty: Math.max(1, Number(entry.quantity || entry.rooms || payload.rooms || payload.quantity || 1)),
+        ratePlanId: entry.ratePlanId || entry.rate_plan_id || payload.ratePlanId || payload.rate_plan_id || null,
+        mealPlan: entry.mealPlan || entry.meal_plan || payload.mealPlan || payload.meal_plan || null
+      });
     }
   }
 
-  if (room) {
-    const propertyId = Number(payload.propertyId || room.property_id || 1);
+  if (resolvedRooms.length > 0) {
+    const firstRoom = resolvedRooms[0].room;
+    const propertyId = Number(payload.propertyId || firstRoom.property_id || 1);
     const { checkIn, checkOut } = resolveDefaultStayDates(
       payload.checkIn || payload.check_in || payload.checkInDate,
       payload.checkOut || payload.check_out || payload.checkOutDate,
@@ -820,34 +847,76 @@ function calculateUnifiedQuote(tenantId = 1, payload = {}) {
     const adults = Math.max(1, Number(payload.adults || payload.guests || 2));
     const children = Math.max(0, Number(payload.children || 0));
 
-    let ratePlanId = payload.ratePlanId || payload.rate_plan_id || null;
-    if (!ratePlanId && payload.mealPlan) {
-      const rp = db.prepare(`
-        SELECT id FROM hospitality_rate_plans
-        WHERE property_id = ? AND tenant_id = ? AND UPPER(meal_plan) = ? AND is_active = 1
-        LIMIT 1
-      `).get(propertyId, numericTenantId, String(payload.mealPlan).trim().toUpperCase());
-      if (rp?.id) ratePlanId = rp.id;
+    let itemsSubtotal = 0;
+    let roomsTaxTotal = 0;
+    let totalRoomsQty = 0;
+    let resolvedNights = 1;
+    let currency = "INR";
+    let firstAvailability = null;
+    let firstDailyBreakdown = [];
+    const lineItems = [];
+
+    for (const entry of resolvedRooms) {
+      const { room, qty } = entry;
+      const roomPropId = Number(payload.propertyId || room.property_id || 1);
+      let ratePlanId = entry.ratePlanId;
+      if (!ratePlanId && entry.mealPlan) {
+        const rp = db.prepare(`
+          SELECT id FROM hospitality_rate_plans
+          WHERE property_id = ? AND tenant_id = ? AND UPPER(meal_plan) = ? AND is_active = 1
+          LIMIT 1
+        `).get(roomPropId, numericTenantId, String(entry.mealPlan).trim().toUpperCase());
+        if (rp?.id) ratePlanId = rp.id;
+      }
+
+      const hQuote = hospitalityPricingService.calculateQuote({
+        propertyId: roomPropId,
+        roomTypeId: room.id,
+        ratePlanId,
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+        adults,
+        children,
+        rooms: qty,
+        tenantId: numericTenantId
+      });
+
+      const summary = hQuote.pricing_summary || {};
+      const lineSub = Number(summary.subtotal_before_tax || 0);
+      const lineTaxPct = Number(summary.taxes?.tax_percent || resolveRoomTaxRate(numericTenantId, roomPropId, room.base_rate));
+      const lineTaxAmt = Number(summary.taxes?.total_tax || 0);
+      const nights = Number(hQuote.stay?.nights || 1);
+
+      resolvedNights = nights;
+      currency = summary.currency || currency;
+      itemsSubtotal += lineSub;
+      roomsTaxTotal += lineTaxAmt;
+      totalRoomsQty += qty;
+      if (!firstAvailability && hQuote.availability) firstAvailability = hQuote.availability;
+      if (firstDailyBreakdown.length === 0 && Array.isArray(hQuote.daily_breakdown)) {
+        firstDailyBreakdown = hQuote.daily_breakdown;
+      }
+
+      lineItems.push({
+        id: Number(room.id),
+        roomTypeId: Number(room.id),
+        title: room.name,
+        unitPrice: Number(room.base_rate || 0),
+        quantity: qty,
+        nights,
+        ratePlanId: ratePlanId || null,
+        mealPlan: entry.mealPlan || null,
+        taxRate: lineTaxPct,
+        gstPercent: lineTaxPct,
+        taxAmount: lineTaxAmt,
+        gstAmount: lineTaxAmt,
+        lineSubtotal: lineSub,
+        lineTotal: Math.round((lineSub + lineTaxAmt) * 100) / 100
+      });
     }
 
-    const hQuote = hospitalityPricingService.calculateQuote({
-      propertyId,
-      roomTypeId: room.id,
-      ratePlanId,
-      checkInDate: checkIn,
-      checkOutDate: checkOut,
-      adults,
-      children,
-      rooms: qty,
-      tenantId: numericTenantId
-    });
-
-    const summary = hQuote.pricing_summary || {};
-    const subtotalBeforeTax = Number(summary.subtotal_before_tax || 0);
-    const taxPercent = Number(summary.taxes?.tax_percent || resolveRoomTaxRate(numericTenantId, propertyId, room.base_rate));
-    const totalGst = Number(summary.taxes?.total_tax || 0);
-    const grandTotal = Number(summary.estimated_grand_total || (subtotalBeforeTax + totalGst));
-    const nights = Number(hQuote.stay?.nights || 1);
+    itemsSubtotal = Math.round(itemsSubtotal * 100) / 100;
+    roomsTaxTotal = Math.round(roomsTaxTotal * 100) / 100;
 
     // Process optional catalog addOns if any were supplied
     let addonsSubtotal = 0;
@@ -867,54 +936,44 @@ function calculateUnifiedQuote(tenantId = 1, payload = {}) {
       if (Array.isArray(addonCalc.addOns)) processedAddons.push(...addonCalc.addOns);
     }
 
-    const combinedSubtotal = Math.round((subtotalBeforeTax + addonsSubtotal) * 100) / 100;
-    const combinedGst = Math.round((totalGst + addonsGstTotal) * 100) / 100;
+    const combinedSubtotal = Math.round((itemsSubtotal + addonsSubtotal) * 100) / 100;
+    const combinedGst = Math.round((roomsTaxTotal + addonsGstTotal) * 100) / 100;
     const combinedGrand = Math.round((combinedSubtotal + combinedGst) * 100) / 100;
-    const lineItem = {
-      id: Number(room.id),
-      roomTypeId: Number(room.id),
-      title: room.name,
-      unitPrice: Number(room.base_rate || 0),
-      quantity: qty,
-      nights,
-      taxRate: taxPercent,
-      gstPercent: taxPercent,
-      taxAmount: totalGst,
-      gstAmount: totalGst,
-      lineSubtotal: subtotalBeforeTax,
-      lineTotal: Math.round((subtotalBeforeTax + totalGst) * 100) / 100
-    };
+    const effectiveTaxPct = itemsSubtotal > 0
+      ? Math.round(((roomsTaxTotal / itemsSubtotal) * 100) * 100) / 100
+      : Number(lineItems[0]?.gstPercent || 12);
 
     const receiptQuote = {
-      items: [lineItem],
+      items: lineItems,
       addOns: processedAddons,
       promoCode: null,
       promoDiscount: 0,
       netSubtotal: combinedSubtotal,
       totalGst: combinedGst,
       grandTotal: combinedGrand,
-      currency: summary.currency || "INR"
+      currency
     };
 
     return {
       source: "HOSPITALITY_PRICING",
       propertyId,
-      roomTypeId: Number(room.id),
+      roomTypeId: Number(firstRoom.id),
       checkIn,
       checkOut,
-      nights,
-      items: [lineItem],
+      nights: resolvedNights,
+      totalQuantity: totalRoomsQty,
+      items: lineItems,
       addOns: processedAddons,
-      itemsSubtotal: subtotalBeforeTax,
+      itemsSubtotal,
       addonsSubtotal,
       netSubtotal: combinedSubtotal,
-      taxPercent,
-      gstPercent: taxPercent,
+      taxPercent: effectiveTaxPct,
+      gstPercent: effectiveTaxPct,
       totalGst: combinedGst,
       grandTotal: combinedGrand,
-      currency: receiptQuote.currency,
-      availability: hQuote.availability || null,
-      dailyBreakdown: hQuote.daily_breakdown || [],
+      currency,
+      availability: firstAvailability,
+      dailyBreakdown: firstDailyBreakdown,
       receiptText: universalPricingService.formatWhatsAppReceipt(receiptQuote)
     };
   }
@@ -923,58 +982,57 @@ function calculateUnifiedQuote(tenantId = 1, payload = {}) {
   const sanitizedPayload = { ...payload, promoCode: null };
   const cartQuote = universalPricingService.calculateCartQuote(numericTenantId, sanitizedPayload);
   const firstProcessed = cartQuote.items?.[0] || null;
+  const totalQuantity = Array.isArray(cartQuote.items)
+    ? cartQuote.items.reduce((sum, it) => sum + Math.max(1, Number(it.quantity || 1)), 0)
+    : Math.max(1, Number(payload.quantity || 1));
   return {
     source: "UNIVERSAL_PRICING",
     pricingMode: firstProcessed?.pricingMode || payload.pricingMode || "PER_UNIT_MOQ",
     customQuoteRequired: firstProcessed?.pricingMode === "CUSTOM_QUOTE",
+    totalQuantity,
     ...cartQuote
   };
 }
 
 /**
  * Atomic inventory reservation across both WhatsApp and Survya Studio using getAsyncPool() + MySQL transaction.
- * Locks row inventory with FOR UPDATE to prevent double-booking across concurrent requests.
+ * Locks row inventory with FOR UPDATE to prevent double-booking across concurrent requests (supports single or multi-room carts).
  */
 async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
   const numericTenantId = Number(tenantId) || 1;
-  const targetRoomIdRaw = bookingPayload.roomTypeId || bookingPayload.room_type_id || null;
-  const targetItemIdRaw = bookingPayload.itemId || bookingPayload.catalogItemId || bookingPayload.offeringId || null;
-  const quantity = Math.max(1, Number(bookingPayload.quantity || bookingPayload.rooms || 1));
+  const rawItemsInput = Array.isArray(bookingPayload.items) && bookingPayload.items.length > 0
+    ? bookingPayload.items
+    : [{
+        roomTypeId: bookingPayload.roomTypeId || bookingPayload.room_type_id || null,
+        itemId: bookingPayload.itemId || bookingPayload.catalogItemId || bookingPayload.offeringId || null,
+        slotId: bookingPayload.slotId || bookingPayload.slot_id || null,
+        quantity: Math.max(1, Number(bookingPayload.quantity || bookingPayload.rooms || 1))
+      }];
 
-  // Resolve whether this target belongs to a hospitality room_type
-  let resolvedRoom = null;
-  if (targetRoomIdRaw) {
-    resolvedRoom = db.prepare(`
-      SELECT * FROM room_types
-      WHERE id = ? AND tenant_id = ? AND active = 1
-      LIMIT 1
-    `).get(Number(targetRoomIdRaw), numericTenantId);
-  }
-  if (!resolvedRoom && (targetItemIdRaw || targetRoomIdRaw)) {
-    const candidateId = Number(targetItemIdRaw || targetRoomIdRaw);
-    resolvedRoom = db.prepare(`
-      SELECT * FROM room_types
-      WHERE id = ? AND tenant_id = ? AND active = 1
-      LIMIT 1
-    `).get(candidateId, numericTenantId);
+  // Aggregate rooms by room_type_id so concurrent/multi-room checks validate full demand safely
+  const roomRequestsMap = new Map();
+  const catalogRequests = [];
 
-    if (!resolvedRoom) {
-      const catRow = db.prepare(`
-        SELECT attributes_json FROM catalog_items
-        WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
-        LIMIT 1
-      `).get(candidateId, numericTenantId);
-      const linkedRtId = Number(safeJsonParse(catRow?.attributes_json, {})?.room_type_id || 0);
-      if (linkedRtId > 0) {
-        resolvedRoom = db.prepare(`
-          SELECT * FROM room_types
-          WHERE id = ? AND tenant_id = ? AND active = 1
-          LIMIT 1
-        `).get(linkedRtId, numericTenantId);
+  for (const entry of rawItemsInput) {
+    const qty = Math.max(1, Number(entry.quantity || entry.rooms || bookingPayload.quantity || bookingPayload.rooms || 1));
+    const matchedRoom = resolveRoomTypeForEntry(entry, numericTenantId);
+    if (matchedRoom) {
+      const prev = roomRequestsMap.get(matchedRoom.id);
+      if (prev) {
+        prev.quantity += qty;
+      } else {
+        roomRequestsMap.set(matchedRoom.id, { room: matchedRoom, quantity: qty });
+      }
+    } else {
+      const targetItemIdRaw = entry.itemId || entry.catalogItemId || entry.offeringId || null;
+      const slotId = entry.slotId || entry.slot_id || bookingPayload.slotId || bookingPayload.slot_id || null;
+      if (targetItemIdRaw || slotId) {
+        catalogRequests.push({ targetItemIdRaw, slotId, quantity: qty });
       }
     }
   }
 
+  const roomRequests = Array.from(roomRequestsMap.values());
   const pool = getAsyncPool();
   const maxAttempts = 4;
   let attempt = 0;
@@ -985,221 +1043,250 @@ async function reserveUnifiedInventory(tenantId = 1, bookingPayload = {}) {
     try {
       await conn.beginTransaction();
 
-      if (resolvedRoom) {
-        const propId = Number(bookingPayload.propertyId || resolvedRoom.property_id || 1);
+      if (roomRequests.length > 0) {
         const { checkIn, checkOut } = resolveDefaultStayDates(
           bookingPayload.checkIn || bookingPayload.checkInDate || bookingPayload.check_in,
           bookingPayload.checkOut || bookingPayload.checkOutDate || bookingPayload.check_out,
           bookingPayload.nights || 1
         );
         const nights = hospitalityAvailabilityService.getDatesInRange(checkIn, checkOut, false);
+        const reservations = [];
 
-        const [roomRows] = await conn.query(
-          `SELECT id, name, base_rate, status FROM room_types WHERE id = ? AND property_id = ? AND tenant_id = ? FOR UPDATE`,
-          [resolvedRoom.id, propId, numericTenantId]
-        );
-        const lockedRoom = roomRows?.[0];
-        if (!lockedRoom || lockedRoom.status === "ARCHIVED") {
-          const err = new Error("Selected room category is unavailable.");
-          err.statusCode = 404;
-          err.code = "ROOM_NOT_FOUND";
-          throw err;
-        }
+        for (const reqRoom of roomRequests) {
+          const resolvedRoom = reqRoom.room;
+          const reqQty = reqRoom.quantity;
+          const propId = Number(bookingPayload.propertyId || resolvedRoom.property_id || 1);
 
-        const [physRows] = await conn.query(
-          `SELECT
-             COUNT(*) as total_phys,
-             SUM(CASE WHEN operational_status IN ('MAINTENANCE', 'OUT_OF_SERVICE') THEN 1 ELSE 0 END) as oos_phys
-           FROM hospitality_physical_rooms
-           WHERE property_id = ? AND room_type_id = ? AND tenant_id = ? FOR UPDATE`,
-          [propId, lockedRoom.id, numericTenantId]
-        );
-        const physicalTotal = Number(physRows?.[0]?.total_phys || 0);
-        const physicalOos = Number(physRows?.[0]?.oos_phys || 0);
-        const defaultTotal = physicalTotal > 0 ? physicalTotal : 5;
-
-        for (const dateStr of nights) {
-          const [dailyRows] = await conn.query(
-            `SELECT * FROM room_inventory_daily
-             WHERE room_type_id = ? AND inventory_date = ? AND tenant_id = ?
-             LIMIT 1 FOR UPDATE`,
-            [lockedRoom.id, dateStr, numericTenantId]
+          const [roomRows] = await conn.query(
+            `SELECT id, name, base_rate, status FROM room_types WHERE id = ? AND property_id = ? AND tenant_id = ? FOR UPDATE`,
+            [resolvedRoom.id, propId, numericTenantId]
           );
-          const daily = dailyRows?.[0] || null;
-
-          const [blockRows] = await conn.query(
-            `SELECT COALESCE(SUM(blocked_qty), 0) as total_blocked
-             FROM hospitality_inventory_blocks
-             WHERE property_id = ? AND room_type_id = ? AND tenant_id = ?
-               AND status = 'ACTIVE' AND start_date <= ? AND end_date >= ? FOR UPDATE`,
-            [propId, lockedRoom.id, numericTenantId, dateStr, dateStr]
-          );
-          const extraBlocked = Number(blockRows?.[0]?.total_blocked || 0);
-
-          const [bookedRows] = await conn.query(
-            `SELECT COALESCE(SUM(rooms_requested), 0) as booked_count
-             FROM booking_enquiries
-             WHERE tenant_id = ? AND property_id = ? AND room_type_id = ?
-               AND check_in <= ? AND check_out > ?
-               AND status IN ('CONFIRMED', 'WON')
-               AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
-            [numericTenantId, propId, lockedRoom.id, dateStr, dateStr]
-          );
-          const confirmedBookings = Number(bookedRows?.[0]?.booked_count || 0);
-
-          const totalRooms = daily && daily.total_rooms != null ? Number(daily.total_rooms) : defaultTotal;
-          const baseBlocked = daily ? Number(daily.blocked_qty || 0) : 0;
-          const oosQty = (daily ? Number(daily.out_of_service_qty || 0) : 0) + physicalOos;
-          const isClosed = daily && Number(daily.is_closed || 0) === 1;
-          const dailyAllocated = daily ? Number(daily.allocated_qty || 0) : 0;
-          const effectiveAllocated = Math.max(dailyAllocated, confirmedBookings);
-
-          const sellable = isClosed
-            ? 0
-            : Math.max(0, totalRooms - baseBlocked - extraBlocked - oosQty - effectiveAllocated);
-
-          if (sellable < quantity) {
-            const err = new Error(
-              `Overbooking prevented: ${lockedRoom.name} has ${sellable} unit(s) available on ${dateStr} (requested ${quantity}).`
-            );
-            err.statusCode = 409;
-            err.code = "OVERBOOKING_PREVENTED";
+          const lockedRoom = roomRows?.[0];
+          if (!lockedRoom || lockedRoom.status === "ARCHIVED") {
+            const err = new Error("Selected room category is unavailable.");
+            err.statusCode = 404;
+            err.code = "ROOM_NOT_FOUND";
             throw err;
           }
 
-          const nextAllocated = effectiveAllocated + quantity;
-          const nextAvailable = Math.max(0, totalRooms - baseBlocked - extraBlocked - oosQty - nextAllocated);
+          const [physRows] = await conn.query(
+            `SELECT
+               COUNT(*) as total_phys,
+               SUM(CASE WHEN operational_status IN ('MAINTENANCE', 'OUT_OF_SERVICE') THEN 1 ELSE 0 END) as oos_phys
+             FROM hospitality_physical_rooms
+             WHERE property_id = ? AND room_type_id = ? AND tenant_id = ? FOR UPDATE`,
+            [propId, lockedRoom.id, numericTenantId]
+          );
+          const physicalTotal = Number(physRows?.[0]?.total_phys || 0);
+          const physicalOos = Number(physRows?.[0]?.oos_phys || 0);
+          const defaultTotal = physicalTotal > 0 ? physicalTotal : 5;
 
-          if (daily) {
-            await conn.query(
-              `UPDATE room_inventory_daily
-               SET allocated_qty = ?, available_qty = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
-               WHERE id = ?`,
-              [nextAllocated, nextAvailable, bookingPayload.userId || "unified_catalog", daily.id]
+          for (const dateStr of nights) {
+            const [dailyRows] = await conn.query(
+              `SELECT * FROM room_inventory_daily
+               WHERE room_type_id = ? AND inventory_date = ? AND tenant_id = ?
+               LIMIT 1 FOR UPDATE`,
+              [lockedRoom.id, dateStr, numericTenantId]
             );
-          } else {
-            await conn.query(
-              `INSERT INTO room_inventory_daily (
-                 tenant_id, room_type_id, inventory_date, total_rooms, blocked_qty,
-                 out_of_service_qty, allocated_qty, available_qty, base_rate, is_closed, updated_by, updated_at
-               ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)`,
-              [
-                numericTenantId,
-                lockedRoom.id,
-                dateStr,
-                totalRooms,
-                physicalOos,
-                nextAllocated,
-                nextAvailable,
-                Number(lockedRoom.base_rate || 0),
-                bookingPayload.userId || "unified_catalog"
-              ]
+            const daily = dailyRows?.[0] || null;
+
+            const [blockRows] = await conn.query(
+              `SELECT COALESCE(SUM(blocked_qty), 0) as total_blocked
+               FROM hospitality_inventory_blocks
+               WHERE property_id = ? AND room_type_id = ? AND tenant_id = ?
+                 AND status = 'ACTIVE' AND start_date <= ? AND end_date >= ? FOR UPDATE`,
+              [propId, lockedRoom.id, numericTenantId, dateStr, dateStr]
             );
+            const extraBlocked = Number(blockRows?.[0]?.total_blocked || 0);
+
+            const [bookedRows] = await conn.query(
+              `SELECT COALESCE(SUM(rooms_requested), 0) as booked_count
+               FROM booking_enquiries
+               WHERE tenant_id = ? AND property_id = ? AND room_type_id = ?
+                 AND check_in <= ? AND check_out > ?
+                 AND status IN ('CONFIRMED', 'WON')
+                 AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
+              [numericTenantId, propId, lockedRoom.id, dateStr, dateStr]
+            );
+            const confirmedBookings = Number(bookedRows?.[0]?.booked_count || 0);
+
+            const totalRooms = daily && daily.total_rooms != null ? Number(daily.total_rooms) : defaultTotal;
+            const baseBlocked = daily ? Number(daily.blocked_qty || 0) : 0;
+            const oosQty = (daily ? Number(daily.out_of_service_qty || 0) : 0) + physicalOos;
+            const isClosed = daily && Number(daily.is_closed || 0) === 1;
+            const dailyAllocated = daily ? Number(daily.allocated_qty || 0) : 0;
+            const effectiveAllocated = Math.max(dailyAllocated, confirmedBookings);
+
+            const sellable = isClosed
+              ? 0
+              : Math.max(0, totalRooms - baseBlocked - extraBlocked - oosQty - effectiveAllocated);
+
+            if (sellable < reqQty) {
+              const err = new Error(
+                `Overbooking prevented: ${lockedRoom.name} has ${sellable} unit(s) available on ${dateStr} (requested ${reqQty}).`
+              );
+              err.statusCode = 409;
+              err.code = "OVERBOOKING_PREVENTED";
+              throw err;
+            }
+
+            const nextAllocated = effectiveAllocated + reqQty;
+            const nextAvailable = Math.max(0, totalRooms - baseBlocked - extraBlocked - oosQty - nextAllocated);
+
+            if (daily) {
+              await conn.query(
+                `UPDATE room_inventory_daily
+                 SET allocated_qty = ?, available_qty = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ?`,
+                [nextAllocated, nextAvailable, bookingPayload.userId || "unified_catalog", daily.id]
+              );
+            } else {
+              await conn.query(
+                `INSERT INTO room_inventory_daily (
+                   tenant_id, room_type_id, inventory_date, total_rooms, blocked_qty,
+                   out_of_service_qty, allocated_qty, available_qty, base_rate, is_closed, updated_by, updated_at
+                 ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, CURRENT_TIMESTAMP)`,
+                [
+                  numericTenantId,
+                  lockedRoom.id,
+                  dateStr,
+                  totalRooms,
+                  physicalOos,
+                  nextAllocated,
+                  nextAvailable,
+                  Number(lockedRoom.base_rate || 0),
+                  bookingPayload.userId || "unified_catalog"
+                ]
+              );
+            }
           }
+
+          reservations.push({
+            propertyId: propId,
+            roomTypeId: Number(lockedRoom.id),
+            roomName: lockedRoom.name,
+            quantity: reqQty
+          });
         }
 
         await conn.commit();
+        const totalQty = reservations.reduce((sum, r) => sum + r.quantity, 0);
+        const summaryRoomName = reservations.length === 1
+          ? reservations[0].roomName
+          : reservations.map((r) => `${r.quantity}x ${r.roomName}`).join(", ");
         return {
           success: true,
           source: "HOSPITALITY_INVENTORY",
-          propertyId: propId,
-          roomTypeId: Number(lockedRoom.id),
-          roomName: lockedRoom.name,
+          propertyId: reservations[0].propertyId,
+          roomTypeId: reservations[0].roomTypeId,
+          roomName: summaryRoomName,
           checkIn,
           checkOut,
-          quantity,
-          nightsCount: nights.length
+          quantity: totalQty,
+          nightsCount: nights.length,
+          reservations
         };
       }
 
       // Non-hospitality catalog_items / PER_SEAT / PER_SLOT / PER_UNIT_MOQ / CUSTOM_QUOTE reservation
-      const slotId = bookingPayload.slotId || bookingPayload.slot_id || null;
-      if (slotId) {
-        const [slotRows] = await conn.query(
-          `SELECT id, catalog_item_id, slot_date, start_time, total_capacity, booked_capacity, held_capacity, is_blocked
-           FROM catalog_availability_slots
-           WHERE id = ? AND tenant_id = ? AND is_active = 1 FOR UPDATE`,
-          [Number(slotId), numericTenantId]
-        );
-        const slot = slotRows?.[0];
-        if (!slot || Number(slot.is_blocked) === 1) {
-          const err = new Error("Selected session/slot is unavailable or blocked.");
-          err.statusCode = 409;
-          err.code = "SLOT_UNAVAILABLE";
-          throw err;
+      const catalogResults = [];
+      for (const reqItem of catalogRequests) {
+        const { slotId, targetItemIdRaw, quantity } = reqItem;
+        if (slotId) {
+          const [slotRows] = await conn.query(
+            `SELECT id, catalog_item_id, slot_date, start_time, total_capacity, booked_capacity, held_capacity, is_blocked
+             FROM catalog_availability_slots
+             WHERE id = ? AND tenant_id = ? AND is_active = 1 FOR UPDATE`,
+            [Number(slotId), numericTenantId]
+          );
+          const slot = slotRows?.[0];
+          if (!slot || Number(slot.is_blocked) === 1) {
+            const err = new Error("Selected session/slot is unavailable or blocked.");
+            err.statusCode = 409;
+            err.code = "SLOT_UNAVAILABLE";
+            throw err;
+          }
+          const remaining = Number(slot.total_capacity || 0) - Number(slot.booked_capacity || 0) - Number(slot.held_capacity || 0);
+          if (remaining < quantity) {
+            const err = new Error(`Overbooking prevented: only ${Math.max(0, remaining)} seat(s)/slot(s) left.`);
+            err.statusCode = 409;
+            err.code = "OVERBOOKING_PREVENTED";
+            throw err;
+          }
+          await conn.query(
+            `UPDATE catalog_availability_slots
+             SET booked_capacity = booked_capacity + ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [quantity, slot.id]
+          );
+          catalogResults.push({
+            source: "CATALOG_AVAILABILITY_SLOTS",
+            slotId: Number(slot.id),
+            itemId: Number(targetItemIdRaw || slot.catalog_item_id || 0) || null,
+            slotDate: slot.slot_date,
+            startTime: slot.start_time,
+            quantity
+          });
+          continue;
         }
-        const remaining = Number(slot.total_capacity || 0) - Number(slot.booked_capacity || 0) - Number(slot.held_capacity || 0);
-        if (remaining < quantity) {
-          const err = new Error(`Overbooking prevented: only ${Math.max(0, remaining)} seat(s)/slot(s) left.`);
-          err.statusCode = 409;
-          err.code = "OVERBOOKING_PREVENTED";
-          throw err;
-        }
-        await conn.query(
-          `UPDATE catalog_availability_slots
-           SET booked_capacity = booked_capacity + ?, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?`,
-          [quantity, slot.id]
-        );
-        await conn.commit();
-        return {
-          success: true,
-          source: "CATALOG_AVAILABILITY_SLOTS",
-          slotId: Number(slot.id),
-          itemId: Number(targetItemIdRaw || slot.catalog_item_id || 0) || null,
-          slotDate: slot.slot_date,
-          startTime: slot.start_time,
-          quantity
-        };
-      }
 
-      if (targetItemIdRaw) {
-        const [itemRows] = await conn.query(
-          `SELECT id, title, pricing_mode, min_order_qty, track_inventory, stock_qty, reserved_qty, is_sold_out
-           FROM catalog_items
-           WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
-          [Number(targetItemIdRaw), numericTenantId]
-        );
-        const item = itemRows?.[0];
-        if (!item) {
-          const err = new Error("Catalog item not found.");
-          err.statusCode = 404;
-          throw err;
-        }
-        if (Number(item.is_sold_out) === 1) {
-          const err = new Error(`'${item.title}' is currently marked sold out.`);
-          err.statusCode = 409;
-          err.code = "OUT_OF_STOCK";
-          throw err;
-        }
-        const moq = Math.max(1, Number(item.min_order_qty || 1));
-        if (String(item.pricing_mode || "").toUpperCase() === "PER_UNIT_MOQ" && quantity < moq) {
-          const err = new Error(`Minimum order quantity for '${item.title}' is ${moq}.`);
-          err.statusCode = 400;
-          err.code = "MOQ_NOT_MET";
-          throw err;
-        }
-        if (Number(item.track_inventory) === 1 && String(item.pricing_mode || "").toUpperCase() !== "CUSTOM_QUOTE") {
-          const avail = Math.max(0, Number(item.stock_qty || 0) - Number(item.reserved_qty || 0));
-          if (avail < quantity) {
-            const err = new Error(`Insufficient stock for '${item.title}' (available: ${avail}, requested: ${quantity}).`);
+        if (targetItemIdRaw) {
+          const [itemRows] = await conn.query(
+            `SELECT id, title, pricing_mode, min_order_qty, track_inventory, stock_qty, reserved_qty, is_sold_out
+             FROM catalog_items
+             WHERE id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0 FOR UPDATE`,
+            [Number(targetItemIdRaw), numericTenantId]
+          );
+          const item = itemRows?.[0];
+          if (!item) {
+            const err = new Error("Catalog item not found.");
+            err.statusCode = 404;
+            throw err;
+          }
+          if (Number(item.is_sold_out) === 1) {
+            const err = new Error(`'${item.title}' is currently marked sold out.`);
             err.statusCode = 409;
             err.code = "OUT_OF_STOCK";
             throw err;
           }
-          await conn.query(
-            `UPDATE catalog_items SET reserved_qty = reserved_qty + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-            [quantity, item.id]
-          );
+          const moq = Math.max(1, Number(item.min_order_qty || 1));
+          if (String(item.pricing_mode || "").toUpperCase() === "PER_UNIT_MOQ" && quantity < moq) {
+            const err = new Error(`Minimum order quantity for '${item.title}' is ${moq}.`);
+            err.statusCode = 400;
+            err.code = "MOQ_NOT_MET";
+            throw err;
+          }
+          if (Number(item.track_inventory) === 1 && String(item.pricing_mode || "").toUpperCase() !== "CUSTOM_QUOTE") {
+            const avail = Math.max(0, Number(item.stock_qty || 0) - Number(item.reserved_qty || 0));
+            if (avail < quantity) {
+              const err = new Error(`Insufficient stock for '${item.title}' (available: ${avail}, requested: ${quantity}).`);
+              err.statusCode = 409;
+              err.code = "OUT_OF_STOCK";
+              throw err;
+            }
+            await conn.query(
+              `UPDATE catalog_items SET reserved_qty = reserved_qty + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+              [quantity, item.id]
+            );
+          }
+          catalogResults.push({
+            source: "CATALOG_ITEMS",
+            itemId: Number(item.id),
+            title: item.title,
+            pricingMode: item.pricing_mode || "PER_UNIT_MOQ",
+            quantity
+          });
         }
+      }
+
+      if (catalogResults.length > 0) {
         await conn.commit();
+        const totalQty = catalogResults.reduce((sum, r) => sum + Number(r.quantity || 1), 0);
         return {
           success: true,
-          source: "CATALOG_ITEMS",
-          itemId: Number(item.id),
-          title: item.title,
-          pricingMode: item.pricing_mode || "PER_UNIT_MOQ",
-          quantity
+          ...catalogResults[0],
+          quantity: totalQty,
+          reservations: catalogResults
         };
       }
 

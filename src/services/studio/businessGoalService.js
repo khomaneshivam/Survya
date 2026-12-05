@@ -123,6 +123,7 @@ function resolveAuthoritativeTotal(tenantId, experience, stateData = {}) {
             addOns: Array.isArray(stateData.addOns)
               ? stateData.addOns
               : (Array.isArray(stateData.selectedAddons) ? stateData.selectedAddons : []),
+            items: Array.isArray(stateData.selectedItems) && stateData.selectedItems.length > 0 ? stateData.selectedItems : undefined,
             checkIn: checkIn || null,
             checkOut: checkOut || null,
             nights,
@@ -356,6 +357,13 @@ function recordGoalCompletion({
         const effCheckIn = checkIn || tmrw.toISOString().split("T")[0];
         const effCheckOut = (checkOut && checkOut > effCheckIn) ? checkOut : dayAfter.toISOString().split("T")[0];
 
+        const multiSelected = Array.isArray(stateData.selectedItems) && stateData.selectedItems.length > 0
+          ? stateData.selectedItems
+          : null;
+        const totalRoomsReq = multiSelected
+          ? multiSelected.reduce((sum, it) => sum + Math.max(1, Number(it.quantity || 1)), 0)
+          : Math.max(1, Number(stateData.quantity || 1));
+
         const enq = enquiryService.createEnquiry(numericTenantId, {
           property_id: propId,
           phone: customerPhone,
@@ -364,8 +372,8 @@ function recordGoalCompletion({
           check_in: effCheckIn,
           check_out: effCheckOut,
           adults: Math.max(1, Number(stateData.number_of_guests ?? stateData.guests ?? stateData.adults ?? 2)),
-          rooms_requested: Math.max(1, Number(stateData.quantity || 1)),
-          room_type_id: selectedRoomId,
+          rooms_requested: totalRoomsReq,
+          room_type_id: selectedRoomId || multiSelected?.[0]?.roomTypeId || null,
           room_preference: stateData.selectedItemTitle || null,
           flow_session_id: session?.id ? `inapp_${session.id}` : null,
           notes: `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`
@@ -374,16 +382,27 @@ function recordGoalCompletion({
         if (enq?.id && pricing.grandTotal > 0 && (!enq.quotes || enq.quotes.length === 0)) {
           const sub = Number(pricing.breakdown?.subtotal || pricing.grandTotal);
           const tax = Number(pricing.breakdown?.taxAmount || 0);
+          const quoteLineItems = multiSelected
+            ? multiSelected.map((it) => ({
+                room_type_id: it.roomTypeId || it.id || selectedRoomId,
+                description: `${it.title || stateData.selectedItemTitle || "Stay"} (${nights} night${nights === 1 ? "" : "s"})`,
+                quantity: Math.max(1, Number(it.quantity || 1)),
+                nights,
+                unit_rate: Number(it.unitPrice || (Number(it.lineSubtotal || sub) / Math.max(1, nights * Math.max(1, Number(it.quantity || 1))))),
+                amount: Number(it.lineSubtotal || sub)
+              }))
+            : [{
+                room_type_id: selectedRoomId,
+                description: `${stateData.selectedItemTitle || "Stay"} (${nights} night${nights === 1 ? "" : "s"})`,
+                quantity: totalRoomsReq,
+                nights,
+                unit_rate: Number((sub / Math.max(1, nights)).toFixed(2)),
+                amount: sub
+              }];
+
           const quote = quotationService.createQuote(numericTenantId, enq.id, {
             currency: pricing.currency || "INR",
-            items: [{
-              room_type_id: selectedRoomId,
-              description: `${stateData.selectedItemTitle || "Stay"} (${nights} night${nights === 1 ? "" : "s"})`,
-              quantity: Math.max(1, Number(stateData.quantity || 1)),
-              nights,
-              unit_rate: Number((sub / Math.max(1, nights)).toFixed(2)),
-              amount: sub
-            }],
+            items: quoteLineItems,
             tax_total: tax,
             notes: `Auto-generated from In-App Experience (${finalRef})`
           }, "inapp_studio");
@@ -474,36 +493,49 @@ function recordGoalCompletion({
             goalType,
             nights,
             selectedItemTitle: stateData.selectedItemTitle || null,
+            selectedItems: Array.isArray(stateData.selectedItems) ? stateData.selectedItems : undefined,
             mealPlan: stateData.mealPlan || null,
             ratePlanId: stateData.ratePlanId || null
           })
         );
 
-        const itemTitle = stateData.selectedItemTitle || (isHospitalityOrBooking ? `${experience.name} Stay` : experience.name);
-        if (txnRes?.lastInsertRowid && itemTitle) {
-          const derivedTaxPercent = (subAmt > 0 && taxAmt > 0)
-            ? Number(((taxAmt / subAmt) * 100).toFixed(2))
-            : Number(pricing.breakdown?.taxPercent ?? pricing.breakdown?.tax_percent ?? 0) || 0;
-          db.prepare(`
-            INSERT INTO universal_transaction_items (
-              tenant_id, transaction_id, catalog_item_id, item_title,
-              inventory_mode, quantity, duration_units, unit_label,
-              unit_price, tax_percent, tax_amount, line_total, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
-          `).run(
-            numericTenantId,
-            txnRes.lastInsertRowid,
-            Number(stateData.selectedItemId || 0) || null,
-            itemTitle,
-            isHospitalityOrBooking ? "DATE_RANGE" : "UNIT_STOCK",
-            Math.max(1, Number(stateData.quantity || 1)),
-            nights,
-            isHospitalityOrBooking ? "night" : "unit",
-            Number((subAmt / Math.max(1, nights)).toFixed(2)),
-            derivedTaxPercent,
-            taxAmt,
-            grandAmt
-          );
+        const txnItemsSource = Array.isArray(stateData.selectedItems) && stateData.selectedItems.length > 0
+          ? stateData.selectedItems
+          : [{
+              id: Number(stateData.selectedItemId || 0) || null,
+              title: stateData.selectedItemTitle || (isHospitalityOrBooking ? `${experience.name} Stay` : experience.name),
+              quantity: Math.max(1, Number(stateData.quantity || 1)),
+              unitPrice: Number((subAmt / Math.max(1, nights)).toFixed(2)),
+              taxRate: (subAmt > 0 && taxAmt > 0)
+                ? Number(((taxAmt / subAmt) * 100).toFixed(2))
+                : Number(pricing.breakdown?.taxPercent ?? pricing.breakdown?.tax_percent ?? 0) || 0,
+              taxAmount: taxAmt,
+              lineTotal: grandAmt
+            }];
+
+        if (txnRes?.lastInsertRowid) {
+          for (const line of txnItemsSource) {
+            db.prepare(`
+              INSERT INTO universal_transaction_items (
+                tenant_id, transaction_id, catalog_item_id, item_title,
+                inventory_mode, quantity, duration_units, unit_label,
+                unit_price, tax_percent, tax_amount, line_total, created_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())
+            `).run(
+              numericTenantId,
+              txnRes.lastInsertRowid,
+              Number(line.id || line.roomTypeId || stateData.selectedItemId || 0) || null,
+              line.title || stateData.selectedItemTitle || experience.name,
+              isHospitalityOrBooking ? "DATE_RANGE" : "UNIT_STOCK",
+              Math.max(1, Number(line.quantity || 1)),
+              nights,
+              isHospitalityOrBooking ? "night" : "unit",
+              Number(line.unitPrice || 0),
+              Number(line.taxRate ?? line.gstPercent ?? 0),
+              Number(line.taxAmount ?? line.gstAmount ?? 0),
+              Number(line.lineTotal ?? grandAmt)
+            );
+          }
         }
       }
     } catch (txnErr) {
