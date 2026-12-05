@@ -92,6 +92,20 @@ function createMobileShellTestHarness() {
         delete_status: 0
       },
       {
+        id: 13,
+        tenant_id: 1,
+        experience_id: 1,
+        screen_key: "intake_form",
+        title: "Guest Details",
+        subtitle: "Required preferences",
+        screen_type: "DYNAMIC_FORM",
+        config_json: "{}",
+        navigation_rules_json: JSON.stringify({ next: "confirmation" }),
+        display_order: 2,
+        active_status: 1,
+        delete_status: 0
+      },
+      {
         id: 12,
         tenant_id: 1,
         experience_id: 1,
@@ -101,12 +115,26 @@ function createMobileShellTestHarness() {
         screen_type: "CONFIRMATION",
         config_json: JSON.stringify({ isTerminal: true }),
         navigation_rules_json: "{}",
-        display_order: 2,
+        display_order: 3,
         active_status: 1,
         delete_status: 0
       }
     ],
-    inapp_form_fields: [],
+    inapp_form_fields: [
+      {
+        id: 901,
+        tenant_id: 1,
+        screen_id: 13,
+        field_key: "special_request",
+        label: "Special Request",
+        field_type: "TEXT",
+        is_required: 1,
+        validation_rules_json: "{}",
+        display_order: 1,
+        active_status: 1,
+        delete_status: 0
+      }
+    ],
     inapp_sessions: [],
     inapp_rate_negotiations: [
       {
@@ -152,6 +180,19 @@ function createMobileShellTestHarness() {
         description: "Spacious cottage for 4 guests",
         allow_rate_discussion: 0,
         primary_image_url: "https://cdn.example.com/family-1.jpg",
+        active: 1,
+        status: "ACTIVE"
+      },
+      {
+        id: 103,
+        tenant_id: 1,
+        property_id: 1,
+        name: "Luxury Rooms",
+        room_code: "LUXURY",
+        base_rate: 5000,
+        description: "Pooled category inventory suite (zero physical room keys)",
+        allow_rate_discussion: 0,
+        primary_image_url: "https://cdn.example.com/luxury-1.jpg",
         active: 1,
         status: "ACTIVE"
       }
@@ -220,7 +261,9 @@ function createMobileShellTestHarness() {
           if (norm.includes("FROM inapp_screens WHERE experience_id = ?")) {
             return tables.inapp_screens.filter((s) => Number(s.experience_id) === Number(params[0]));
           }
-          if (norm.includes("FROM inapp_form_fields")) return [];
+          if (norm.includes("FROM inapp_form_fields")) {
+            return tables.inapp_form_fields.filter((f) => Number(f.screen_id) === Number(params[0]));
+          }
           if (norm.includes("FROM hospitality_policies")) return tables.hospitality_policies;
           if (norm.includes("FROM hospitality_facilities")) return tables.hospitality_facilities;
           if (norm.includes("FROM hospitality_rate_plans")) return tables.hospitality_rate_plans;
@@ -255,11 +298,25 @@ function createMobileShellTestHarness() {
           if (norm.includes("FROM properties")) {
             return tables.properties[0] || null;
           }
+          if (norm.includes("FROM room_types rt")) {
+            const rt = tables.room_types.find((r) => Number(r.id) === Number(params[0]) && Number(r.tenant_id) === Number(params[1])) || null;
+            if (!rt) return null;
+            const prop = tables.properties.find((p) => Number(p.id) === Number(rt.property_id));
+            return { ...rt, property_name: prop?.name || null, property_currency: prop?.currency || "INR" };
+          }
           if (norm.includes("FROM room_types WHERE id = ?")) {
             return tables.room_types.find((r) => Number(r.id) === Number(params[0])) || null;
           }
+          if (norm.includes("FROM room_types WHERE tenant_id = ? AND LOWER(name)")) {
+            return tables.room_types.find(
+              (r) => Number(r.tenant_id) === Number(params[0]) && String(r.name || "").toLowerCase() === String(params[1] || "").toLowerCase()
+            ) || null;
+          }
           if (norm.includes("FROM hospitality_physical_rooms")) {
-            return { total_phys: tables.hospitality_physical_rooms.length, oos_phys: 0 };
+            const physRows = params.length >= 2
+              ? tables.hospitality_physical_rooms.filter((r) => Number(r.room_type_id) === Number(params[1]))
+              : tables.hospitality_physical_rooms;
+            return { total_phys: physRows.length, oos_phys: 0 };
           }
           if (norm.includes("FROM room_inventory_daily")) {
             return tables.room_inventory_daily.find(
@@ -400,7 +457,7 @@ function createMobileShellTestHarness() {
             return [[tables.room_types.find((r) => Number(r.id) === Number(params[0]))]];
           }
           if (norm.includes("FROM hospitality_physical_rooms")) {
-            const count = tables.hospitality_physical_rooms.filter((r) => Number(r.room_type_id) === Number(params[1])).length || 2;
+            const count = tables.hospitality_physical_rooms.filter((r) => Number(r.room_type_id) === Number(params[1])).length;
             return [[{ total_phys: count, oos_phys: 0 }]];
           }
           if (norm.includes("FROM room_inventory_daily")) {
@@ -613,5 +670,87 @@ test("Multi-Room Quote Calculation, Atomic Multi-Room Reservation & Overbooking 
       isSimulation: true
     }),
     (err) => err.statusCode === 409 && err.code === "OVERBOOKING_PREVENTED"
+  );
+});
+
+test("Hospitality Pooled Category Booking (/book) handles prefixed ID (room_103), zero physical keys, and avoids 422", async () => {
+  const { tables } = createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const tom = new Date(Date.now() + 86400000);
+  const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
+
+  // Luxury Rooms (id=103) has 0 hospitality_physical_rooms rows (pooled category inventory)
+  const pooledBooking = await inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+    offeringId: "room_103",
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
+    quantity: 1,
+    adults: 2,
+    guestName: "Pooled Room Guest",
+    guestPhone: "919307382030",
+    isSimulation: true
+  });
+
+  assert.equal(pooledBooking.success, true);
+  assert.ok(pooledBooking.referenceCode);
+  assert.equal(pooledBooking.reservationDetails.roomTypeId, 103);
+  assert.equal(pooledBooking.reservationDetails.roomName, "Luxury Rooms");
+  assert.equal(pooledBooking.quote.grandTotal, 5600);
+  assert.equal(tables.universal_transactions.length, 1);
+
+  const activity = inappRuntimeService.getVisitorActivity("konkantrip-beach-resort-concierge", {
+    sessionToken: pooledBooking.sessionToken
+  });
+  assert.equal(activity.items.length >= 1, true);
+  assert.equal(activity.items[0].referenceCode, pooledBooking.referenceCode);
+
+  // Resumed session parked on a DYNAMIC_FORM screen with required fields still completes /book without 422
+  tables.inapp_sessions.push({
+    id: 500,
+    tenant_id: 1,
+    experience_id: 1,
+    session_token: "sess_form_parked_500",
+    visitor_phone: "919307382030",
+    visitor_name: "Form Parked Guest",
+    visitor_email: null,
+    current_screen_key: "intake_form",
+    navigation_stack_json: JSON.stringify(["welcome", "intake_form"]),
+    state_data_json: JSON.stringify({}),
+    transcript_json: JSON.stringify([]),
+    demo_mode: 1,
+    channel_owner: "SURVYA",
+    goal_status: "PENDING",
+    optimistic_lock_version: 1,
+    status: "ACTIVE",
+    delete_status: 0
+  });
+
+  const resumedFormBooking = await inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+    sessionToken: "sess_form_parked_500",
+    offeringId: "room_103",
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
+    quantity: 1,
+    adults: 2,
+    guestName: "Form Parked Guest",
+    guestPhone: "919307382030",
+    isSimulation: true
+  });
+  assert.equal(resumedFormBooking.success, true);
+  assert.equal(resumedFormBooking.reservationDetails.roomTypeId, 103);
+
+  // Missing/unknown room ref throws 404 (not cryptic 422 Resource not found)
+  await assert.rejects(
+    async () => inappRuntimeService.completePublicBooking("konkantrip-beach-resort-concierge", {
+      offeringId: "room_999999",
+      checkIn: todayStr,
+      checkOut: tomorrowStr,
+      quantity: 1,
+      guestName: "Missing Room",
+      guestPhone: "919307382030",
+      isSimulation: true
+    }),
+    (err) => err.statusCode === 404 && /not found/i.test(err.message)
   );
 });

@@ -934,9 +934,10 @@ async function navigateSession(slug, {
   const activeFromKey = fromScreenKey || session.current_screen_key;
   const fromScreen = screens.find(s => s.screenKey === activeFromKey);
   const safeFormValues = sanitizePayloadValue(formValues && typeof formValues === "object" ? formValues : {});
+  const isCheckoutDirectComplete = action === "COMPLETE" && Boolean(safeFormValues.checkout_complete);
 
-  // Validate dynamic form if fromScreen is DYNAMIC_FORM or FORM
-  if (fromScreen && (fromScreen.screenType === "DYNAMIC_FORM" || fromScreen.screenType === "FORM")) {
+  // Validate dynamic form if fromScreen is DYNAMIC_FORM or FORM (skip during direct Mobile App Shell checkout completion)
+  if (!isCheckoutDirectComplete && fromScreen && (fromScreen.screenType === "DYNAMIC_FORM" || fromScreen.screenType === "FORM")) {
     const fields = formFieldsByScreen[fromScreen.id] || [];
     if (fields.length > 0) {
       const validation = inappValidator.validateFormSubmission(fields, safeFormValues);
@@ -948,7 +949,7 @@ async function navigateSession(slug, {
         throw err;
       }
     }
-  } else if (fromScreen?.component?.componentType && Object.keys(safeFormValues).length > 0) {
+  } else if (!isCheckoutDirectComplete && fromScreen?.component?.componentType && Object.keys(safeFormValues).length > 0) {
     const compValidation = validateComponentTurnInput(
       fromScreen.component.componentType,
       safeFormValues,
@@ -1170,6 +1171,9 @@ async function navigateSession(slug, {
       const isHosp = String(rawExpRow?.domain_type || experience.domainType || "").toUpperCase() === "HOSPITALITY";
 
       const reserveResult = await unifiedCatalogService.reserveUnifiedInventory(expTenantId, {
+        slug: experience.slug,
+        domainType: rawExpRow?.domain_type || experience.domainType || null,
+        entityId: rawExpRow?.business_entity_id || experience.businessEntityId || null,
         propertyId: linkedProp?.id || mergedForReserve.propertyId || null,
         roomTypeId: isHosp ? (mergedForReserve.selectedItem?.room_type_id || reserveTargetId || multiItems?.[0]?.roomTypeId) : null,
         itemId: reserveTargetId || multiItems?.[0]?.id || multiItems?.[0]?.offeringId || null,
@@ -2124,9 +2128,83 @@ async function completePublicBooking(slug, payload = {}) {
     throw err;
   }
 
+  // Optional WhatsApp continuation / wa_token linkage
+  let resolvedSessionToken = payload.sessionToken || null;
+  const rawWaToken = payload.wa_token || payload.waToken || payload.continuationToken || null;
+  if (rawWaToken && !resolvedSessionToken) {
+    try {
+      const redeemed = continuationTokenService.redeemContinuationToken(slug, rawWaToken);
+      if (redeemed?.sessionToken) {
+        resolvedSessionToken = redeemed.sessionToken;
+      }
+    } catch (_) {}
+  }
+
+  // Resolve requested offering(s) via unifiedCatalogService so prefixed IDs ("room_2") and pooled Hospitality categories work identically
+  const unifiedCatalogService = require("../universal/unifiedCatalogService");
+  const lookupOpts = {
+    propertyId: linkedProperty?.id || null,
+    entityId: experience.businessEntityId || experience.business_entity_id || null
+  };
+  let normalizedPayload = { ...payload };
+  if (Array.isArray(payload.items) && payload.items.length > 0) {
+    const resolvedItemsList = [];
+    for (const entry of payload.items) {
+      const receivedId = entry.offeringId || entry.roomTypeId || entry.room_type_id || entry.roomCategoryId || entry.resourceId || entry.itemId || null;
+      const unifiedItem = receivedId ? unifiedCatalogService.getUnifiedOfferingById(tenantId, receivedId, lookupOpts) : null;
+      if (receivedId && !unifiedItem) {
+        console.error("[inappRuntimeService] /book offering resolution failed:", {
+          slug,
+          tenantId,
+          domainType: experience.domainType,
+          receivedItemId: receivedId,
+          businessEntityId: experience.businessEntityId || null
+        });
+        const err = new Error("Selected offering or room category was not found.");
+        err.statusCode = 404;
+        throw err;
+      }
+      resolvedItemsList.push({
+        ...entry,
+        offeringId: unifiedItem?.id ?? entry.offeringId,
+        roomTypeId: unifiedItem?.room_type_id ?? entry.roomTypeId ?? entry.room_type_id ?? undefined,
+        propertyId: unifiedItem?.property_id ?? linkedProperty?.id ?? undefined
+      });
+    }
+    normalizedPayload.items = resolvedItemsList;
+    if (resolvedItemsList[0]) {
+      normalizedPayload.offeringId = resolvedItemsList[0].offeringId ?? normalizedPayload.offeringId;
+      normalizedPayload.roomTypeId = resolvedItemsList[0].roomTypeId ?? normalizedPayload.roomTypeId;
+    }
+  } else {
+    const singleRef = payload.offeringId || payload.roomTypeId || payload.room_type_id || payload.roomCategoryId || payload.resourceId || payload.itemId || null;
+    if (singleRef) {
+      const unifiedItem = unifiedCatalogService.getUnifiedOfferingById(tenantId, singleRef, lookupOpts);
+      if (!unifiedItem) {
+        console.error("[inappRuntimeService] /book offering resolution failed:", {
+          slug,
+          tenantId,
+          domainType: experience.domainType,
+          receivedItemId: singleRef,
+          businessEntityId: experience.businessEntityId || null
+        });
+        const err = new Error("Selected offering or room category was not found.");
+        err.statusCode = 404;
+        throw err;
+      }
+      normalizedPayload.offeringId = unifiedItem.id ?? singleRef;
+      if (unifiedItem.room_type_id) {
+        normalizedPayload.roomTypeId = unifiedItem.room_type_id;
+      }
+      if (unifiedItem.property_id) {
+        normalizedPayload.propertyId = unifiedItem.property_id;
+      }
+    }
+  }
+
   // Ensure an active visitor session exists
   const sessRes = startOrResumeSession(slug, {
-    sessionToken: payload.sessionToken || null,
+    sessionToken: resolvedSessionToken,
     contactPhone: cleanPhone,
     contactName: guestName,
     demoMode: Boolean(payload.demoMode),
@@ -2138,7 +2216,7 @@ async function completePublicBooking(slug, payload = {}) {
   });
   const activeSessionToken = sessRes.sessionToken;
 
-  const quote = calculatePublicQuote(slug, payload);
+  const quote = calculatePublicQuote(slug, normalizedPayload);
   const terminalScreen =
     screens.find((s) => s.screenKey === "confirmation" || s.screenType === "CONFIRMATION" || s.config?.isTerminal) ||
     screens[screens.length - 1] ||

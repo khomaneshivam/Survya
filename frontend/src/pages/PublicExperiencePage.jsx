@@ -71,9 +71,9 @@ export default function PublicExperiencePage({
         }
       } catch (_) {}
 
-      // 3. Redeem opaque/signed ?token= or ?ct= continuation token if present in URL, then strip query param from URL
+      // 3. Redeem opaque/signed ?token=, ?ct=, or ?wa_token= continuation token if present in URL, then strip query param from URL
       const urlParams = new URLSearchParams(window.location.search || '');
-      const continuationToken = urlParams.get('token') || urlParams.get('ct');
+      const continuationToken = urlParams.get('token') || urlParams.get('ct') || urlParams.get('wa_token');
 
       if (continuationToken) {
         try {
