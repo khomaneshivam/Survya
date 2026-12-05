@@ -31,6 +31,22 @@ function createMobileShellTestHarness() {
         check_out_time: "11:00",
         logo_url: "https://cdn.example.com/konkan-logo.png",
         cover_image_url: "https://cdn.example.com/konkan-cover.jpg",
+        gallery_json: JSON.stringify([
+          {
+            id: "prop_1",
+            image_url: "https://cdn.example.com/konkan-cover.jpg",
+            caption: "Beachfront Lawn & Palms",
+            category: "Resort & Amenities",
+            is_primary: true
+          },
+          {
+            id: "prop_2",
+            image_url: "https://cdn.example.com/konkan-sunset.jpg",
+            caption: "Sunset Deck",
+            category: "Surroundings",
+            is_primary: false
+          }
+        ]),
         currency: "INR",
         publication_status: "PUBLISHED",
         delete_status: 0,
@@ -232,6 +248,10 @@ function createMobileShellTestHarness() {
     catalog_addons: [
       { id: 501, tenant_id: 1, group_id: 1, name: "Airport Ferry Transfer", description: "Mandwa jetty pickup", price: 600, price_mode: "FIXED", gst_percent: 12, max_quantity: 4, is_available: 1, delete_status: 0, display_order: 1 }
     ],
+    hospitality_room_images: [
+      { id: 801, tenant_id: 1, room_type_id: 101, image_url: "https://cdn.example.com/couple-1.jpg", caption: "Couple Cottage Exterior", is_primary: 1, display_order: 1 },
+      { id: 802, tenant_id: 1, room_type_id: 101, image_url: "https://cdn.example.com/couple-balcony.jpg", caption: "Private Balcony", is_primary: 0, display_order: 2 }
+    ],
     catalog_items: [],
     catalog_availability_slots: [],
     booking_enquiries: [],
@@ -269,7 +289,11 @@ function createMobileShellTestHarness() {
           if (norm.includes("FROM hospitality_rate_plans")) return tables.hospitality_rate_plans;
           if (norm.includes("FROM hospitality_faqs")) return tables.hospitality_faqs;
           if (norm.includes("FROM hospitality_tax_rules")) return tables.hospitality_tax_rules;
-          if (norm.includes("FROM hospitality_room_images")) return [];
+          if (norm.includes("FROM hospitality_room_images")) {
+            return (tables.hospitality_room_images || []).filter(
+              (img) => Number(img.room_type_id) === Number(params[0]) && Number(img.tenant_id) === Number(params[1] ?? img.tenant_id)
+            );
+          }
           if (norm.includes("FROM room_types") && !norm.includes("WHERE id = ?")) return tables.room_types;
           if (norm.includes("FROM catalog_addons a")) {
             return tables.catalog_addons.map((a) => ({ ...a, group_name: "Stay Extras", group_title: "Stay Extras" }));
@@ -753,4 +777,47 @@ test("Hospitality Pooled Category Booking (/book) handles prefixed ID (room_103)
     }),
     (err) => err.statusCode === 404 && /not found/i.test(err.message)
   );
+});
+
+test("Unified Gallery Feed deduplicates photos, tags offeringId/group, and reflects #inventory edits without republishing", () => {
+  const { tables } = createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+
+  // 1. Experience payload includes deduplicated galleryPhotos across property + room photos
+  const expPayload = inappRuntimeService.getPublicExperience("konkantrip-beach-resort-concierge");
+  assert.equal(Array.isArray(expPayload.galleryPhotos), true);
+
+  // Deduplicated: konkan-cover.jpg appears in theme.coverImageUrl AND properties.gallery_json -> count must be 1
+  const coverMatches = expPayload.galleryPhotos.filter((p) => p.url === "https://cdn.example.com/konkan-cover.jpg");
+  assert.equal(coverMatches.length, 1);
+  assert.equal(coverMatches[0].group, "Property & Surroundings");
+  assert.equal(coverMatches[0].caption, "Beachfront Lawn & Palms");
+
+  // Couple Room photos deduplicate couple-1.jpg cleanly and attach offeringId=101
+  const couplePhotos = expPayload.galleryPhotos.filter((p) => p.group === "Couple Room");
+  assert.equal(couplePhotos.length, 2);
+  assert.equal(couplePhotos.every((p) => p.offeringId === 101), true);
+
+  // Luxury Rooms + Family Room primary photos present with offeringId
+  assert.equal(expPayload.galleryPhotos.some((p) => p.group === "Family Room" && p.offeringId === 102), true);
+  assert.equal(expPayload.galleryPhotos.some((p) => p.group === "Luxury Rooms" && p.offeringId === 103), true);
+
+  // 2. Live edits in #inventory (add new property photo + delete room photo) reflect immediately in /gallery
+  tables.properties[0].gallery_json = JSON.stringify([
+    ...JSON.parse(tables.properties[0].gallery_json),
+    {
+      id: "prop_live_3",
+      image_url: "https://cdn.example.com/live-pool.jpg",
+      caption: "Infinity Pool Added Live",
+      category: "Resort & Amenities",
+      is_primary: false
+    }
+  ]);
+  tables.hospitality_room_images = tables.hospitality_room_images.filter((i) => i.id !== 802);
+
+  const liveFeed = inappRuntimeService.getPublicGallery("konkantrip-beach-resort-concierge");
+  assert.equal(liveFeed.galleryPhotos.some((p) => p.url === "https://cdn.example.com/live-pool.jpg"), true);
+  assert.equal(liveFeed.galleryPhotos.some((p) => p.url === "https://cdn.example.com/couple-balcony.jpg"), false);
+  assert.equal(liveFeed.groups.includes("Property & Surroundings"), true);
+  assert.equal(liveFeed.groups.includes("Couple Room"), true);
 });

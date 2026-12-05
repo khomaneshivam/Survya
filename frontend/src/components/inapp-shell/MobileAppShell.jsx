@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Compass,
+  Images,
   Grid,
   CalendarCheck2,
   MessageCircle,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { resolveDomainShellConfig, formatMoney } from './domainConfig';
 import ExploreTab from './ExploreTab';
+import GalleryTab from './GalleryTab';
 import OfferingsTab from './OfferingsTab';
 import MyActivityTab from './MyActivityTab';
 import ConciergeChatTab from './ConciergeChatTab';
@@ -32,6 +34,7 @@ export default function MobileAppShell({
   offerings = [],
   ratePlans = [],
   addOns = [],
+  galleryPhotos = [],
   sessionToken = null,
   stateData = {},
   onSwitchChannel,
@@ -46,7 +49,27 @@ export default function MobileAppShell({
     [experience, offerings]
   );
 
-  const [activeTab, setActiveTab] = useState('explore'); // 'explore' | 'offerings' | 'activity' | 'chat'
+  const [activeTab, setActiveTab] = useState('explore'); // 'explore' | 'gallery' | 'offerings' | 'activity' | 'chat'
+  const [liveGalleryPhotos, setLiveGalleryPhotos] = useState(() => (Array.isArray(galleryPhotos) ? galleryPhotos : []));
+
+  useEffect(() => {
+    setLiveGalleryPhotos(Array.isArray(galleryPhotos) ? galleryPhotos : []);
+  }, [galleryPhotos]);
+
+  // Refresh unified gallery live when switching to Gallery tab (reflects #inventory/#catalog edits without republish)
+  useEffect(() => {
+    if (activeTab !== 'gallery' || isPreview || !slug) return undefined;
+    let active = true;
+    fetch(`/api/v1/public/x/${slug}/gallery`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.galleryPhotos)) {
+          setLiveGalleryPhotos(data.galleryPhotos);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [activeTab, isPreview, slug]);
 
   const todayStr = useMemo(() => toLocalYmd(new Date()), []);
 
@@ -263,7 +286,10 @@ export default function MobileAppShell({
       : 1
   );
 
-  const showStickyQuote = Boolean(selectedItems.length > 0 && (activeTab === 'explore' || activeTab === 'offerings'));
+  const showStickyQuote = Boolean(
+    selectedItems.length > 0 &&
+    (activeTab === 'explore' || activeTab === 'gallery' || activeTab === 'offerings')
+  );
   const quoteTotal = liveQuote?.grandTotal ?? selectedItems.reduce(
     (sum, entry) => sum + Number(entry.offering.price ?? entry.offering.basePrice ?? 0) * entry.quantity,
     0
@@ -276,6 +302,7 @@ export default function MobileAppShell({
 
   const tabs = [
     { id: 'explore', label: 'Explore', icon: Compass },
+    { id: 'gallery', label: 'Gallery', icon: Images },
     { id: 'offerings', label: domainCfg.offeringsTabLabel || 'Offerings', icon: Grid },
     { id: 'activity', label: domainCfg.activityTabLabel || 'My Activity', icon: CalendarCheck2 },
     { id: 'chat', label: 'Chat', icon: MessageCircle }
@@ -404,6 +431,18 @@ export default function MobileAppShell({
             />
           )}
 
+          {activeTab === 'gallery' && (
+            <GalleryTab
+              experience={experience}
+              linkedProperty={linkedProperty}
+              offerings={offerings}
+              galleryPhotos={liveGalleryPhotos}
+              domainCfg={domainCfg}
+              onOpenOfferingSheet={(item) => setSheetOffering(item)}
+              onGoToOfferings={() => setActiveTab('offerings')}
+            />
+          )}
+
           {activeTab === 'offerings' && (
             <OfferingsTab
               experience={experience}
@@ -501,7 +540,7 @@ export default function MobileAppShell({
           </div>
         )}
 
-        {/* Sticky 4-Tab Bottom Navigation Bar */}
+        {/* Sticky 5-Tab Bottom Navigation Bar */}
         <nav
           aria-label="Mobile experience navigation"
           style={{
@@ -516,7 +555,7 @@ export default function MobileAppShell({
             background: '#FFFFFF',
             borderTop: '1px solid #E2E8F0',
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
             boxSizing: 'border-box'
           }}
         >
@@ -535,16 +574,27 @@ export default function MobileAppShell({
                   flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: '3px',
+                  gap: '2px',
                   cursor: 'pointer',
                   color: active ? primaryColor : '#64748B',
                   fontWeight: active ? 800 : 600,
-                  fontSize: '11px',
-                  padding: 0
+                  fontSize: '10.5px',
+                  lineHeight: 1.1,
+                  padding: '4px 2px',
+                  minWidth: 0
                 }}
               >
-                <Icon size={18} strokeWidth={active ? 2.4 : 1.9} />
-                <span>{tab.label}</span>
+                <Icon size={17} strokeWidth={active ? 2.4 : 1.9} />
+                <span
+                  style={{
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    maxWidth: '100%'
+                  }}
+                >
+                  {tab.label}
+                </span>
               </button>
             );
           })}

@@ -305,7 +305,310 @@ function getPublicExperience(slug, { versionId = null } = {}) {
 }
 
 /**
- * Enriches public experience payload with tenant rate plans, add-ons, FAQs, pricing mode, and map URL.
+ * Builds a live, deduplicated unified media gallery feed for an experience across
+ * property/business gallery, room/catalog offering photos, and theme cover image.
+ * Always queries live tables so #inventory/#catalog photo edits appear immediately without republishing.
+ */
+function buildExperienceGalleryPhotos(exp, linkedProperty = null, resolvedTheme = null) {
+  const tenantId = Number(exp?.tenant_id || exp?.tenantId || 1);
+  const domainUpper = String(exp?.domain_type || exp?.domainType || "").toUpperCase();
+  const photos = [];
+  const seenUrls = new Set();
+
+  const pushPhoto = (entry, prepend = false) => {
+    const cleanUrl = typeof entry?.url === "string" ? entry.url.trim() : "";
+    if (!cleanUrl || seenUrls.has(cleanUrl)) return;
+    seenUrls.add(cleanUrl);
+    const normalized = {
+      id: String(entry.id || `gal_${photos.length + 1}`),
+      url: cleanUrl,
+      caption: entry.caption || "",
+      alt: entry.alt || entry.caption || "Gallery photo",
+      group: entry.group || "Property & Surroundings",
+      category: entry.category || entry.group || "Property & Surroundings",
+      type: entry.type || "PROPERTY",
+      offeringId: entry.offeringId !== undefined && entry.offeringId !== null ? entry.offeringId : null,
+      isPrimary: Boolean(entry.isPrimary),
+      displayOrder: Number(entry.displayOrder ?? photos.length)
+    };
+    if (prepend) {
+      photos.unshift(normalized);
+    } else {
+      photos.push(normalized);
+    }
+  };
+
+  let propRow = null;
+  if (domainUpper === "HOSPITALITY") {
+    try {
+      propRow = resolveLinkedPropertyForExperience(tenantId, exp.business_entity_id || exp.businessEntityId);
+    } catch (_) {
+      propRow = null;
+    }
+
+    if (propRow) {
+      let propGallery = [];
+      try {
+        propGallery = Array.isArray(propRow.gallery)
+          ? propRow.gallery
+          : JSON.parse(propRow.gallery_json || "[]");
+      } catch (_) {
+        propGallery = [];
+      }
+      if (Array.isArray(propGallery)) {
+        propGallery.forEach((img, idx) => {
+          const url = typeof img === "string" ? img : (img?.image_url || img?.url);
+          pushPhoto({
+            id: img?.id || `prop_img_${idx}`,
+            url,
+            caption: img?.caption || propRow.name || exp.name || "Property & Surroundings",
+            alt: img?.alt_text || img?.caption || propRow.name || "Property photo",
+            group: "Property & Surroundings",
+            category: img?.category || "Resort & Amenities",
+            type: "PROPERTY",
+            offeringId: null,
+            isPrimary: Boolean(img?.is_primary),
+            displayOrder: img?.display_order ?? idx
+          });
+        });
+      }
+    }
+  }
+
+  // Room / Offering images
+  let addedRoomPhotos = false;
+  if (domainUpper === "HOSPITALITY" && propRow?.id) {
+    try {
+      const roomTypes = db.prepare(`
+        SELECT id, name, primary_image_url
+        FROM room_types
+        WHERE tenant_id = ? AND property_id = ? AND COALESCE(active, 1) = 1 AND COALESCE(status, 'ACTIVE') != 'ARCHIVED'
+        ORDER BY id ASC
+      `).all(tenantId, propRow.id);
+
+      const roomImgStmt = db.prepare(`
+        SELECT id, image_url, caption, alt_text, is_primary, display_order
+        FROM hospitality_room_images
+        WHERE room_type_id = ? AND tenant_id = ?
+        ORDER BY is_primary DESC, display_order ASC, id ASC
+      `);
+
+      for (const rc of roomTypes) {
+        let rawImages = [];
+        try {
+          rawImages = roomImgStmt.all(rc.id, tenantId) || [];
+        } catch (_) {
+          rawImages = [];
+        }
+
+        for (const img of rawImages) {
+          pushPhoto({
+            id: `room_${rc.id}_img_${img.id || photos.length + 1}`,
+            url: img.image_url,
+            caption: img.caption || rc.name,
+            alt: img.alt_text || img.caption || rc.name,
+            group: rc.name,
+            category: rc.name,
+            type: "OFFERING",
+            offeringId: Number(rc.id),
+            isPrimary: Number(img.is_primary) === 1,
+            displayOrder: img.display_order ?? photos.length
+          });
+          addedRoomPhotos = true;
+        }
+
+        if (rc.primary_image_url) {
+          pushPhoto({
+            id: `room_${rc.id}_primary`,
+            url: rc.primary_image_url,
+            caption: rc.name,
+            alt: rc.name,
+            group: rc.name,
+            category: rc.name,
+            type: "OFFERING",
+            offeringId: Number(rc.id),
+            isPrimary: true,
+            displayOrder: photos.length
+          });
+          addedRoomPhotos = true;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Standard / multi-industry catalog_items + catalog_item_media (all domains or fallback when no hospitality rooms)
+  if (domainUpper !== "HOSPITALITY" || !addedRoomPhotos) {
+    try {
+      let sql = `
+        SELECT id, title, image_url, gallery_json
+        FROM catalog_items
+        WHERE tenant_id = ? AND COALESCE(is_active, 1) = 1 AND COALESCE(delete_status, 0) = 0
+      `;
+      const params = [tenantId];
+      if (exp.business_entity_id) {
+        sql += " AND entity_id = ?";
+        params.push(exp.business_entity_id);
+      }
+      sql += " ORDER BY sort_order ASC, id ASC";
+      const catalogRows = db.prepare(sql).all(...params) || [];
+
+      const mediaStmt = db.prepare(`
+        SELECT id, media_url, caption, is_primary, sort_order
+        FROM catalog_item_media
+        WHERE catalog_item_id = ? AND COALESCE(delete_status, 0) = 0
+        ORDER BY is_primary DESC, sort_order ASC, id ASC
+      `);
+
+      for (const item of catalogRows) {
+        const itemTitle = item.title || `Item ${item.id}`;
+        let dbMedia = [];
+        try {
+          dbMedia = mediaStmt.all(item.id) || [];
+        } catch (_) {
+          dbMedia = [];
+        }
+
+        for (const m of dbMedia) {
+          pushPhoto({
+            id: `cat_${item.id}_media_${m.id || photos.length + 1}`,
+            url: m.media_url,
+            caption: m.caption || itemTitle,
+            alt: m.caption || itemTitle,
+            group: itemTitle,
+            category: itemTitle,
+            type: "OFFERING",
+            offeringId: Number(item.id),
+            isPrimary: Number(m.is_primary) === 1,
+            displayOrder: m.sort_order ?? photos.length
+          });
+        }
+
+        let itemGallery = [];
+        try {
+          itemGallery = JSON.parse(item.gallery_json || "[]");
+        } catch (_) {
+          itemGallery = [];
+        }
+        if (Array.isArray(itemGallery)) {
+          itemGallery.forEach((entry, idx) => {
+            const url = typeof entry === "string" ? entry : (entry?.url || entry?.image_url);
+            pushPhoto({
+              id: `cat_${item.id}_gal_${idx}`,
+              url,
+              caption: (typeof entry === "object" && entry?.caption) || itemTitle,
+              alt: itemTitle,
+              group: itemTitle,
+              category: itemTitle,
+              type: "OFFERING",
+              offeringId: Number(item.id),
+              isPrimary: false,
+              displayOrder: photos.length
+            });
+          });
+        }
+
+        if (item.image_url) {
+          pushPhoto({
+            id: `cat_${item.id}_primary`,
+            url: item.image_url,
+            caption: itemTitle,
+            alt: itemTitle,
+            group: itemTitle,
+            category: itemTitle,
+            type: "OFFERING",
+            offeringId: Number(item.id),
+            isPrimary: true,
+            displayOrder: photos.length
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Fallback: experience.theme.coverImageUrl & property cover images ONLY if not already present
+  const coverCandidates = [
+    resolvedTheme?.coverImageUrl,
+    linkedProperty?.coverImageUrl,
+    propRow?.cover_image_url,
+    propRow?.primary_image_url
+  ];
+  for (let i = 0; i < coverCandidates.length; i += 1) {
+    const cov = coverCandidates[i];
+    if (cov && typeof cov === "string" && cov.trim()) {
+      pushPhoto({
+        id: `cover_${i + 1}`,
+        url: cov.trim(),
+        caption: exp.name || linkedProperty?.name || propRow?.name || "Featured View",
+        alt: exp.name || linkedProperty?.name || "Featured View",
+        group: "Property & Surroundings",
+        category: "Property & Surroundings",
+        type: "PROPERTY",
+        offeringId: null,
+        isPrimary: i === 0,
+        displayOrder: 0
+      }, i === 0);
+    }
+  }
+
+  return photos;
+}
+
+/**
+ * Dedicated live gallery feed endpoint helper for /api/v1/public/x/:slug/gallery.
+ */
+function getPublicGallery(slug) {
+  if (!slug || typeof slug !== "string") {
+    const err = new Error("Experience slug is required");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const exp = db.prepare(`
+    SELECT * FROM inapp_experiences
+    WHERE slug = ? AND delete_status = 0
+  `).get(slug.trim());
+
+  if (!exp) {
+    const err = new Error("Experience not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  if (exp.status !== "PUBLISHED" || exp.active_status !== 1) {
+    const err = new Error("This experience is currently paused or inactive");
+    err.statusCode = 410;
+    throw err;
+  }
+
+  const linkedProperty = getLinkedPropertyPayload(exp);
+  let resolvedTheme = {};
+  try {
+    resolvedTheme = JSON.parse(exp.theme_json || "{}");
+  } catch (_) {}
+  if (linkedProperty && !resolvedTheme.coverImageUrl && linkedProperty.coverImageUrl) {
+    resolvedTheme.coverImageUrl = linkedProperty.coverImageUrl;
+  }
+
+  const galleryPhotos = buildExperienceGalleryPhotos(exp, linkedProperty, resolvedTheme);
+  const groups = [];
+  const seenGroups = new Set();
+  for (const p of galleryPhotos) {
+    if (p.group && !seenGroups.has(p.group)) {
+      seenGroups.add(p.group);
+      groups.push(p.group);
+    }
+  }
+
+  return {
+    galleryPhotos,
+    photos: galleryPhotos,
+    groups,
+    count: galleryPhotos.length
+  };
+}
+
+/**
+ * Enriches public experience payload with tenant rate plans, add-ons, FAQs, pricing mode, galleryPhotos, and map URL.
  */
 function enrichPublicExperienceExtras(exp, payload) {
   const tenantId = Number(exp.tenant_id || 1);
@@ -388,6 +691,12 @@ function enrichPublicExperienceExtras(exp, payload) {
     }
   } catch (_) {}
 
+  const galleryPhotos = buildExperienceGalleryPhotos(
+    exp,
+    linkedProperty,
+    payload?.experience?.theme || null
+  );
+
   return {
     ...payload,
     experience: {
@@ -397,7 +706,8 @@ function enrichPublicExperienceExtras(exp, payload) {
     },
     ratePlans,
     addOns,
-    faqs
+    faqs,
+    galleryPhotos
   };
 }
 
@@ -2345,6 +2655,8 @@ function getExperienceManifest(slug) {
 
 module.exports = {
   getPublicExperience,
+  getPublicGallery,
+  buildExperienceGalleryPhotos,
   resolveLinkedPropertyForExperience,
   getLinkedPropertyPayload,
   startOrResumeSession,
