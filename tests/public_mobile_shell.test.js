@@ -193,8 +193,12 @@ function createMobileShellTestHarness() {
         name: "Family Room",
         room_code: "FAMILY",
         base_rate: 4000,
+        bed_type: "2 Queen Beds",
+        view_type: "Pool View",
         description: "Spacious cottage for 4 guests",
-        allow_rate_discussion: 0,
+        allow_rate_discussion: 1,
+        min_floor_price: 3600,
+        max_auto_discount_pct: 10,
         primary_image_url: "https://cdn.example.com/family-1.jpg",
         active: 1,
         status: "ACTIVE"
@@ -265,7 +269,14 @@ function createMobileShellTestHarness() {
     waba_phone_numbers: [],
     email_notification_logs: [],
     ai_knowledge_sources: [],
-    audit_logs: []
+    audit_logs: [],
+    team_members: [],
+    tenant_commands: [
+      { id: 1, tenant_id: 1, keyword: "/today", audience: "STAFF", action_type: "STAFF_TODAY", is_active: 1, delete_status: 0, aliases_json: "[]" }
+    ],
+    users: [
+      { id: "usr_owner_1", tenant_id: 1, name: "Shivam Khomane", email: "shivam@konkantrip.example.com", phone: "9307382030", role: "OWNER", status: "ACTIVE" }
+    ]
   };
 
   let seq = 1000;
@@ -306,6 +317,15 @@ function createMobileShellTestHarness() {
           }
           if (norm.includes("FROM inapp_rate_negotiations")) {
             return tables.inapp_rate_negotiations.filter((n) => Number(n.session_id) === Number(params[0]));
+          }
+          if (norm.includes("FROM tenant_commands")) {
+            return (tables.tenant_commands || []).filter((c) => Number(c.tenant_id) === Number(params[0]));
+          }
+          if (norm.includes("FROM team_members")) {
+            return (tables.team_members || []).filter((m) => Number(m.tenant_id) === Number(params[0]));
+          }
+          if (norm.includes("FROM users u")) {
+            return (tables.users || []).filter((u) => Number(u.tenant_id) === Number(params[1] || params[0]));
           }
           return [];
         },
@@ -539,11 +559,12 @@ test("Mobile Shell PWA Manifest, Enriched Experience Metadata, and Live December
   assert.equal(manifest.background_color, "#FFFFFF");
   assert.equal(manifest.icons[0].src, "https://cdn.example.com/konkan-logo.png");
 
-  // 2. Verify Experience Metadata Enrichment (with Rate Discussion disabled)
+  // 2. Verify Experience Metadata Enrichment (Rate Discussion enabled per experience features_json + ratePlan surcharge_pct)
   const expPayload = inappRuntimeService.getPublicExperience("konkantrip-beach-resort-concierge");
   assert.equal(expPayload.experience.pricingMode, "PER_NIGHT");
-  assert.equal(expPayload.experience.features.enableRateDiscussion, false);
+  assert.equal(expPayload.experience.features.enableRateDiscussion, true);
   assert.equal(expPayload.ratePlans.length, 2);
+  assert.equal(expPayload.ratePlans[1].surcharge_pct, 15);
   assert.equal(expPayload.addOns.length, 1);
   assert.equal(expPayload.faqs.length, 1);
   assert.match(expPayload.linkedProperty.directionsUrl, /google\.com\/maps/);
@@ -570,8 +591,25 @@ test("Mobile Shell Standard Tariff Quote (+ Add-Ons + GST), Today Date Support, 
   const tom = new Date(Date.now() + 86400000);
   const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
 
-  // 1. Standard list quote (₹3000 Couple Room) from today + Airport Ferry (₹600) — no negotiation discount applied
-  const quote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
+  // 1. Standard list quote (₹3000 Couple Room) from today + Airport Ferry (₹600)
+  const listQuote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
+    offeringId: 101,
+    checkIn: todayStr,
+    checkOut: tomorrowStr,
+    quantity: 1,
+    adults: 2,
+    ratePlanId: 1,
+    addOns: [{ addonId: 501, id: 501, quantity: 1 }]
+  });
+
+  assert.equal(listQuote.itemsSubtotal, 3000);
+  assert.equal(listQuote.negotiatedSavings, 0);
+  assert.equal(listQuote.addonsSubtotal, 600);
+  assert.equal(listQuote.netSubtotal, 3600);
+  assert.ok(listQuote.grandTotal > 3600);
+
+  // 1a. Approved negotiationId adjusts subtotal and computes negotiatedSavings cleanly
+  const negQuote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
     offeringId: 101,
     checkIn: todayStr,
     checkOut: tomorrowStr,
@@ -581,12 +619,21 @@ test("Mobile Shell Standard Tariff Quote (+ Add-Ons + GST), Today Date Support, 
     addOns: [{ addonId: 501, id: 501, quantity: 1 }],
     negotiationId: 77
   });
+  assert.equal(negQuote.itemsSubtotal, 2700);
+  assert.equal(negQuote.negotiatedSavings, 300);
 
-  assert.equal(quote.itemsSubtotal, 3000);
-  assert.equal(quote.negotiatedSavings, 0);
-  assert.equal(quote.addonsSubtotal, 600);
-  assert.equal(quote.netSubtotal, 3600);
-  assert.ok(quote.grandTotal > 3600);
+  // 1b. Multi-night stay returns accurate nights count (2 nights × ₹4000 = ₹8000)
+  const dayAfterStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + 2 * 86400000));
+  const twoNightQuote = inappRuntimeService.calculatePublicQuote("konkantrip-beach-resort-concierge", {
+    offeringId: 102,
+    checkIn: todayStr,
+    checkOut: dayAfterStr,
+    quantity: 1,
+    adults: 2,
+    ratePlanId: 1
+  });
+  assert.equal(twoNightQuote.nights, 2);
+  assert.equal(twoNightQuote.itemsSubtotal, 8000);
 
   // 1b. Past dates must be rejected cleanly with statusCode 400
   await assert.rejects(
@@ -820,4 +867,50 @@ test("Unified Gallery Feed deduplicates photos, tags offeringId/group, and refle
   assert.equal(liveFeed.galleryPhotos.some((p) => p.url === "https://cdn.example.com/couple-balcony.jpg"), false);
   assert.equal(liveFeed.groups.includes("Property & Surroundings"), true);
   assert.equal(liveFeed.groups.includes("Couple Room"), true);
+});
+
+test("QA P1/P2 Regression Guards: Rate Discussion Floor Check, Authorized Owner Phones & Unified Room Descriptions", async () => {
+  createMobileShellTestHarness();
+  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  const inappNegotiationService = require("../src/services/inapp/inappNegotiationService");
+  const whatsappCommandController = require("../src/controllers/whatsappCommandController");
+
+  // 1. Every room card includes non-empty shortDescription for UI consistency
+  const catalog = inappRuntimeService.getCatalogItems("konkantrip-beach-resort-concierge");
+  assert.equal(catalog.items.length, 3);
+  for (const item of catalog.items) {
+    assert.ok(item.shortDescription && item.shortDescription.length > 0);
+  }
+
+  // 2. Rate Discussion: Family Room (allow_rate_discussion=1, min_floor_price=3600) auto-approves >= 3600 & flags < 3600
+  const autoRes = inappNegotiationService.submitOffer("konkantrip-beach-resort-concierge", {
+    offeringId: 102,
+    quantity: 1,
+    customerOfferPrice: 3700,
+    contactName: "Shivam",
+    contactPhone: "919307382030"
+  });
+  assert.equal(autoRes.success, true);
+  assert.equal(autoRes.status, "AUTO_APPROVED");
+
+  const pendingRes = inappNegotiationService.submitOffer("konkantrip-beach-resort-concierge", {
+    offeringId: 102,
+    sessionToken: autoRes.sessionToken,
+    quantity: 1,
+    customerOfferPrice: 3100
+  });
+  assert.equal(pendingRes.success, true);
+  assert.equal(pendingRes.status, "PENDING_HOST_REVIEW");
+
+  // 3. Authorized Team Phone Numbers returns workspace OWNER phone from users.phone (users.status ACTIVE)
+  let capturedJson = null;
+  const mockRes = {
+    status() { return this; },
+    json(payload) { capturedJson = payload; return payload; }
+  };
+  await whatsappCommandController.listCommands({ tenantId: 1, query: { includeInactive: "1" } }, mockRes);
+  assert.equal(capturedJson.success, true);
+  assert.equal(capturedJson.authorizedStaff.length, 1);
+  assert.equal(capturedJson.authorizedStaff[0].phone, "9307382030");
+  assert.equal(capturedJson.authorizedStaff[0].role, "OWNER");
 });

@@ -1,4 +1,5 @@
 const inappRuntimeService = require("../services/inapp/inappRuntimeService");
+const inappNegotiationService = require("../services/inapp/inappNegotiationService");
 
 /**
  * Controller for public unauthenticated runtime endpoints (/api/v1/public/x/:slug)
@@ -224,6 +225,32 @@ async function bookExperience(req, res) {
   }
 }
 
+async function submitNegotiationOffer(req, res) {
+  try {
+    const { slug } = req.params;
+    const result = inappNegotiationService.submitOffer(slug, req.body || {});
+    return res.status(result.success ? 200 : 400).json(result);
+  } catch (err) {
+    const statusCode = err.statusCode || 500;
+    return res.status(statusCode).json({
+      success: false,
+      code: err.code || undefined,
+      message: err.message
+    });
+  }
+}
+
+async function getNegotiationStatus(req, res) {
+  try {
+    const { slug, negotiationId } = req.params;
+    const sessionToken = req.query?.sessionToken || req.headers["x-session-token"] || null;
+    const data = inappNegotiationService.getNegotiation(slug, negotiationId, sessionToken);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getExperience,
   handleSession,
@@ -236,6 +263,8 @@ module.exports = {
   getAvailability,
   calculateQuote,
   getActivity,
-  bookExperience
+  bookExperience,
+  submitNegotiationOffer,
+  getNegotiationStatus
 };
 

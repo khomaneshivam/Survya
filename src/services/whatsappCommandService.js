@@ -172,7 +172,9 @@ function isAuthorizedStaffPhone(tenantId = 1, senderPhone = "") {
       SELECT u.id, u.name, u.email, u.phone, COALESCE(tum.role, u.role) as role
       FROM users u
       LEFT JOIN tenant_user_memberships tum ON tum.user_id = u.id AND tum.tenant_id = ?
-      WHERE (u.tenant_id = ? OR tum.tenant_id = ?) AND COALESCE(u.active_status, 1) = 1 AND u.phone IS NOT NULL
+      WHERE (u.tenant_id = ? OR tum.tenant_id = ?)
+        AND COALESCE(UPPER(u.status), 'ACTIVE') NOT IN ('INACTIVE', 'DISABLED', 'SUSPENDED', 'DELETED')
+        AND u.phone IS NOT NULL AND TRIM(u.phone) != ''
     `).all(numericTenantId, numericTenantId, numericTenantId);
 
     for (const u of users) {

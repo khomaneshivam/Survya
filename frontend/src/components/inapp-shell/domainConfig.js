@@ -97,3 +97,22 @@ export function formatMoney(amount, currency = 'INR') {
   const symbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
   return `${symbol}${Math.round(num).toLocaleString('en-IN')}`;
 }
+
+/**
+ * Returns true if a CSS hex color is dark enough to require white/light-95 text for >= 4.5:1 / 7:1 contrast.
+ * Treats mid/deep brand greens (e.g., #10B981, #059669, #0F766E, #2F5219) and dark slate/navy tones cleanly.
+ */
+export function isDarkColor(colorStr = '') {
+  const raw = String(colorStr || '').trim();
+  const hexMatch = raw.match(/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/);
+  if (!hexMatch) return false;
+  let hex = hexMatch[1];
+  if (hex.length === 3) {
+    hex = hex.split('').map((c) => c + c).join('');
+  }
+  const r = parseInt(hex.slice(0, 2), 16) / 255;
+  const g = parseInt(hex.slice(2, 4), 16) / 255;
+  const b = parseInt(hex.slice(4, 6), 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum < 0.42;
+}

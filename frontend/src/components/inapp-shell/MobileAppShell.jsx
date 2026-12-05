@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   X
 } from 'lucide-react';
-import { resolveDomainShellConfig, formatMoney } from './domainConfig';
+import { resolveDomainShellConfig, formatMoney, isDarkColor } from './domainConfig';
 import ExploreTab from './ExploreTab';
 import GalleryTab from './GalleryTab';
 import OfferingsTab from './OfferingsTab';
@@ -43,6 +43,7 @@ export default function MobileAppShell({
   const theme = experience.theme || {};
   const primaryColor = theme.primaryColor || '#2F5219';
   const secondaryColor = theme.secondaryColor || '#F8FAFC';
+  const isDarkCanvas = isDarkColor(secondaryColor);
 
   const domainCfg = useMemo(
     () => resolveDomainShellConfig(experience, offerings),
@@ -51,6 +52,7 @@ export default function MobileAppShell({
 
   const [activeTab, setActiveTab] = useState('explore'); // 'explore' | 'gallery' | 'offerings' | 'activity' | 'chat'
   const [liveGalleryPhotos, setLiveGalleryPhotos] = useState(() => (Array.isArray(galleryPhotos) ? galleryPhotos : []));
+  const [activeNegotiation, setActiveNegotiation] = useState(null);
 
   useEffect(() => {
     setLiveGalleryPhotos(Array.isArray(galleryPhotos) ? galleryPhotos : []);
@@ -229,7 +231,8 @@ export default function MobileAppShell({
         adults,
         ratePlanId: selectedRatePlanId || undefined,
         mealPlan: selectedMealPlan || undefined,
-        addOns: selectedAddOnIds.map((id) => ({ addonId: id, id, quantity: 1 }))
+        addOns: selectedAddOnIds.map((id) => ({ addonId: id, id, quantity: 1 })),
+        negotiationId: activeNegotiation?.negotiationId || undefined
       })
     })
       .then((r) => r.json())
@@ -250,7 +253,8 @@ export default function MobileAppShell({
     adults,
     selectedRatePlanId,
     selectedMealPlan,
-    JSON.stringify(selectedAddOnIds)
+    JSON.stringify(selectedAddOnIds),
+    activeNegotiation?.negotiationId
   ]);
 
   const handleApplySheetSelection = ({ offering, quantity: nextQty = 1, ratePlanId: rpId, mealPlan: mp, addOnIds: aIds }) => {
@@ -419,6 +423,7 @@ export default function MobileAppShell({
               adults={adults}
               selectedOfferingId={selectedOffering?.id || null}
               selectedQuantities={selectedQuantities}
+              isDarkCanvas={isDarkCanvas}
               onChangeOfferingQty={handleSetOfferingQty}
               onChangeDates={({ checkIn: ci, checkOut: co }) => {
                 setCheckIn(ci);
@@ -438,6 +443,7 @@ export default function MobileAppShell({
               offerings={offerings}
               galleryPhotos={liveGalleryPhotos}
               domainCfg={domainCfg}
+              isDarkCanvas={isDarkCanvas}
               onOpenOfferingSheet={(item) => setSheetOffering(item)}
               onGoToOfferings={() => setActiveTab('offerings')}
             />
@@ -609,6 +615,8 @@ export default function MobileAppShell({
           addOns={addOns}
           slug={slug}
           isPreview={isPreview}
+          sessionToken={sessionToken}
+          onSessionTokenUpdate={onSessionTokenUpdate}
           domainCfg={domainCfg}
           checkIn={checkIn}
           checkOut={checkOut}
@@ -622,6 +630,8 @@ export default function MobileAppShell({
           adults={adults}
           selectedRatePlanId={selectedRatePlanId}
           selectedAddOnIds={selectedAddOnIds}
+          activeNegotiation={activeNegotiation}
+          onNegotiationApplied={(neg) => setActiveNegotiation(neg)}
           onClose={() => setSheetOffering(null)}
           onApplySelection={handleApplySheetSelection}
         />

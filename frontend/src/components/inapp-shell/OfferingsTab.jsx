@@ -152,11 +152,20 @@ export default function OfferingsTab({
                     <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
                       {item.title || item.name}
                     </h3>
-                    {(item.shortDescription || item.description) && (
-                      <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#64748B', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                        {item.shortDescription || item.description}
-                      </p>
-                    )}
+                    {(() => {
+                      const desc =
+                        item.shortDescription ||
+                        item.short_description ||
+                        item.description ||
+                        [item.bed_type, item.view_type, item.max_occupancy ? `Up to ${item.max_occupancy} guests` : null]
+                          .filter(Boolean)
+                          .join(' • ');
+                      return desc ? (
+                        <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#475569', lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                          {desc}
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
 
                   <button

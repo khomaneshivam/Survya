@@ -639,19 +639,55 @@ export default function CatalogInventoryPage() {
             type="button"
             className="sarvya-btn sarvya-btn-secondary"
             onClick={() => handleEditItem(item)}
-            style={{ padding: '3px 7px', fontSize: '11px' }}
+            style={{
+              width: '30px',
+              height: '28px',
+              minWidth: '30px',
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '6px',
+              background: '#FFFFFF',
+              border: '1px solid #CBD5E1',
+              color: '#334155',
+              flexShrink: 0
+            }}
             title="Edit Item"
+            aria-label={`Edit ${item.title || 'item'}`}
           >
-            <Edit2 size={12} />
+            <Edit2
+              size={14}
+              strokeWidth={2.2}
+              style={{ width: '14px', height: '14px', minWidth: '14px', flexShrink: 0, display: 'block', stroke: 'currentColor' }}
+            />
           </button>
           <button
             type="button"
             className="sarvya-btn sarvya-btn-danger"
             onClick={() => handleDeleteItem(item.id)}
-            style={{ padding: '3px 7px', fontSize: '11px' }}
+            style={{
+              width: '30px',
+              height: '28px',
+              minWidth: '30px',
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: '6px',
+              background: '#FEF2F2',
+              border: '1px solid #FECACA',
+              color: '#DC2626',
+              flexShrink: 0
+            }}
             title="Delete Item"
+            aria-label={`Delete ${item.title || 'item'}`}
           >
-            <Trash2 size={12} />
+            <Trash2
+              size={14}
+              strokeWidth={2.2}
+              style={{ width: '14px', height: '14px', minWidth: '14px', flexShrink: 0, display: 'block', stroke: 'currentColor' }}
+            />
           </button>
         </div>
       )
