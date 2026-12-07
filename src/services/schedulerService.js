@@ -407,6 +407,22 @@ class SchedulerService {
       } catch (dagErr) {
         console.warn("[Scheduler] DAG checkpoint/cron poll warning:", dagErr.message);
       }
+      try {
+        const { findAbandonedCarts } = require("./ecom/ecomCartCheckoutService");
+        const eventBus = require("../workflows/eventBus");
+        const abandoned = findAbandonedCarts(null, { idleMinutes: 45 }).slice(0, 20);
+        for (const cart of abandoned) {
+          db.prepare("UPDATE ecom_carts SET abandoned_nudge_sent = 1, status = 'ABANDONED' WHERE id = ?").run(cart.id);
+          await eventBus.emitEvent(cart.tenant_id, "cart.abandoned", {
+            cartId: cart.id,
+            cartToken: cart.cart_token,
+            storeId: cart.store_id,
+            customerPhone: cart.customer_phone,
+            customerName: cart.customer_name,
+            itemCount: cart.item_count
+          });
+        }
+      } catch (_) {}
       this.isCheckingWorkflowJobs = false;
     }
   }

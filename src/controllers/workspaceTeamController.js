@@ -2,8 +2,21 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { db } = require("../config/database");
 const { isPlatformAdmin } = require("../middleware/authMiddleware");
+const { resolvePermissionsForUser } = require("../middleware/rbacMiddleware");
 
-const ALLOWED_WORKSPACE_ROLES = ["ADMIN", "USER", "AGENT"];
+const ALLOWED_WORKSPACE_ROLES = [
+  "ADMIN",
+  "USER",
+  "AGENT",
+  "STORE_MANAGER",
+  "INVENTORY_MANAGER",
+  "PURCHASING_MANAGER",
+  "SALES_AGENT",
+  "FULFILLMENT_OPERATOR",
+  "CUSTOMER_SUPPORT",
+  "ACCOUNTANT",
+  "READ_ONLY_VIEWER"
+];
 
 function formatWorkspaceMember(row) {
   if (!row) return null;
@@ -15,6 +28,7 @@ function formatWorkspaceMember(row) {
     phone: row.phone,
     role: row.role,
     workspaceRole: wsRole,
+    permissions: resolvePermissionsForUser({ role: row.role, workspace_role: wsRole }),
     status: row.status,
     assigned_phone_id: row.assigned_phone_id,
     tenant_id: Number(row.tenant_id || 1),
@@ -195,7 +209,10 @@ async function updateWorkspaceUser(req, res) {
     if (reqWsRole) {
       const upper = String(reqWsRole).toUpperCase();
       if (!ALLOWED_WORKSPACE_ROLES.includes(upper)) {
-        return res.status(400).json({ success: false, message: "Workspace role must be 'ADMIN', 'USER', or 'AGENT'." });
+        return res.status(400).json({
+          success: false,
+          message: `Invalid workspace role. Allowed: ${ALLOWED_WORKSPACE_ROLES.join(", ")}`
+        });
       }
       if (String(target.membership_role || "").toUpperCase() === "OWNER" && upper !== "OWNER") {
         const ownerCount = db.prepare(`

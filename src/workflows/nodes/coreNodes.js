@@ -835,7 +835,7 @@ const SEND_EMAIL_NODE = {
     }
 
     const emailService = require("../../services/studio/emailNotificationService");
-    const envStatus = emailService.getSmtpEnvStatus();
+    const envStatus = emailService.getEnvEmailStatus();
     if (!envStatus.configured && !ctx.emailTransport) {
       throw new Error(`SMTP unconfigured: missing ${envStatus.missingFields.join(", ")}`);
     }

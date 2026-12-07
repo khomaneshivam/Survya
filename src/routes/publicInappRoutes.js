@@ -31,6 +31,18 @@ router.get("/:slug/negotiations/:negotiationId", runtimeController.getNegotiatio
 // Multi-Screen Navigation & Validated Actions
 router.post("/:slug/navigate", runtimeController.handleNavigate);
 
+// Dynamic E-Commerce Storefront Runtime (Cart, Coupons, Checkout, Tracking, Invoice, Returns)
+router.get("/:slug/store", runtimeController.getStorefrontData);
+router.get("/:slug/cart", runtimeController.getStorefrontCart);
+router.post("/:slug/cart/items", runtimeController.upsertStorefrontCartItem);
+router.patch("/:slug/cart/meta", runtimeController.updateStorefrontCartMeta);
+router.post("/:slug/validate-coupon", runtimeController.validateStorefrontCoupon);
+router.post("/:slug/checkout", runtimeController.checkoutStorefront);
+router.post("/:slug/payments/verify", runtimeController.verifyStorefrontPayment);
+router.get("/:slug/orders/:ref", runtimeController.trackStorefrontOrder);
+router.get("/:slug/orders/:ref/invoice", runtimeController.getStorefrontInvoiceHtml);
+router.post("/:slug/orders/:ref/return", runtimeController.submitStorefrontReturn);
+
 // =========================================================================
 // Real-Time Visitor SSE Stream
 // =========================================================================

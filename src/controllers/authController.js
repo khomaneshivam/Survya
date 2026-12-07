@@ -7,6 +7,8 @@ const timeUtil = require("../utils/timeUtil");
 
 const crmPipelineService = require("../services/crmPipelineService");
 const domainProfileService = require("../services/domainProfileService");
+const { resolvePermissionsForUser } = require("../middleware/rbacMiddleware");
+const entitlementService = require("../services/entitlementService");
 
 /**
  * Build safe workspace-aware user payload shared across register & login
@@ -43,6 +45,17 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
     }
   } catch (_) {}
 
+  let entitlementSnapshot = null;
+  try {
+    entitlementSnapshot = entitlementService.getTenantEntitlements(resolvedTenantId, { isPlatformAdmin: isPlatformAdminFlag });
+  } catch (_) {}
+
+  const permissions = resolvePermissionsForUser({
+    role: user.role,
+    workspace_role: workspaceRole,
+    is_platform_admin: isPlatformAdminFlag
+  });
+
   return {
     id: user.id,
     name: user.name,
@@ -50,6 +63,7 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
     phone: user.phone,
     role: user.role,
     workspace_role: workspaceRole,
+    permissions,
     is_platform_admin: isPlatformAdminFlag,
     is_workspace_admin: isWorkspaceAdminFlag,
     status: user.status,
@@ -58,6 +72,7 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
     primary_domain: domainAccess?.primaryDomain || "HOSPITALITY",
     allowed_domains: domainAccess?.allowedDomains || ["HOSPITALITY"],
     domain_access: domainAccess,
+    entitlements: entitlementSnapshot,
     tenant: tenantSummary,
     created_at: user.created_at,
     last_login_at: user.last_login_at || null
@@ -343,6 +358,13 @@ async function getMe(req, res) {
       tenant.domain_access = domainAccess;
     }
 
+    let entitlementSnapshot = null;
+    try {
+      entitlementSnapshot = entitlementService.getTenantEntitlements(user.tenant_id || 1, {
+        isPlatformAdmin: Boolean(user.is_platform_admin)
+      });
+    } catch (_) {}
+
     return res.status(200).json({
       success: true,
       user: {
@@ -352,6 +374,8 @@ async function getMe(req, res) {
         primary_domain: domainAccess?.primaryDomain || user.primary_domain || "HOSPITALITY",
         allowed_domains: domainAccess?.allowedDomains || user.allowed_domains || ["HOSPITALITY"],
         domain_access: domainAccess || user.domain_access || null,
+        entitlements: entitlementSnapshot,
+        permissions: Array.isArray(user.permissions) ? user.permissions : resolvePermissionsForUser(user),
         workspace_role: user.workspace_role || (user.role === "ADMIN" ? "OWNER" : "USER"),
         is_switched_workspace: Boolean(user.is_switched_workspace),
         original_tenant_id: user.original_tenant_id || user.tenant_id

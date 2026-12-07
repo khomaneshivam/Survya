@@ -32,7 +32,11 @@ import {
   Stethoscope,
   Building,
   GraduationCap,
-  Boxes
+  Boxes,
+  Package,
+  Truck,
+  Tag,
+  RotateCcw
 } from 'lucide-react';
 
 const DOMAIN_NAV_ICONS = {
@@ -67,6 +71,7 @@ export default function Sidebar({
   const ActiveDomainIcon = DOMAIN_NAV_ICONS[primaryDomain] || Sparkles;
   const activeDomainLabel = activeDomainProfile?.sidebarLabel || activeDomainProfile?.shortLabel || 'My Domain';
   const showHospitalityModule = Boolean(isPlatformAdmin || allowedDomains.includes('HOSPITALITY'));
+  const showEcomModule = Boolean(isPlatformAdmin || allowedDomains.includes('RETAIL_ECOM') || allowedDomains.includes('B2B_WHOLESALE'));
 
   // Role-based segmented navigation (Platform Super-Admin vs Workspace Owner vs Employee)
   const sections = [
@@ -83,6 +88,22 @@ export default function Sidebar({
         { id: 'reports', label: 'Insights', icon: BarChart3 }
       ]
     },
+    ...(showEcomModule ? [
+      {
+        title: 'E-Commerce Store & ERP',
+        items: [
+          { id: 'ecom_dashboard', label: 'Store Overview', icon: ShoppingBag, badge: 'ERP' },
+          { id: 'ecom_catalog', label: 'Products & SKUs', icon: Layers },
+          { id: 'ecom_inventory', label: 'Stock & Warehouses', icon: Package },
+          { id: 'ecom_procurement', label: 'Suppliers & PO', icon: Boxes },
+          { id: 'ecom_orders', label: 'Orders & Shipments', icon: Truck },
+          { id: 'ecom_returns', label: 'Returns & Refunds', icon: RotateCcw },
+          { id: 'ecom_promotions', label: 'Coupons & Promos', icon: Tag },
+          { id: 'ecom_finance', label: 'GST, Invoices & P&L', icon: Receipt },
+          { id: 'ecom_settings', label: 'Store Settings', icon: Settings }
+        ]
+      }
+    ] : []),
     {
       title: 'Industry Solutions',
       items: [

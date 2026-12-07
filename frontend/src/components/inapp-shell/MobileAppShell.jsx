@@ -157,6 +157,7 @@ export default function MobileAppShell({
         return prev.map((e, i) => (i === idx
           ? {
               ...e,
+              offering: { ...e.offering, ...item },
               quantity: qtyNum,
               ratePlanId: extras.ratePlanId !== undefined ? extras.ratePlanId : e.ratePlanId,
               mealPlan: extras.mealPlan !== undefined ? extras.mealPlan : e.mealPlan
@@ -300,7 +301,7 @@ export default function MobileAppShell({
     0
   );
   const stickyTitleSummary = selectedItems.length > 1
-    ? `${selectedItems.length} room types (${totalSelectedUnits} ${domainCfg.quantityLabel})`
+    ? `${selectedItems.length} ${domainCfg.itemPluralLabel || (domainCfg.domain === 'HOSPITALITY' ? 'room types' : 'items')} (${totalSelectedUnits} ${domainCfg.quantityLabel})`
     : selectedOffering
       ? `${selectedOffering.title || selectedOffering.name}${selectedItems[0].quantity > 1 ? ` ×${selectedItems[0].quantity}` : ''}`
       : '';
