@@ -5,6 +5,7 @@
  */
 
 const { CORE_NODES } = require("./nodes/coreNodes");
+const { ECOM_NODES } = require("./nodes/ecomNodes");
 const { sanitizeEnvelopeValue } = require("./expressionEngine");
 
 const REGISTRY = new Map();
@@ -111,6 +112,11 @@ function ensureInitialized() {
           ? ["CALL_SUBFLOW", "SUBFLOW"]
           : [];
     registerNodeDefinition(coreDef, extraAliases);
+  }
+
+  // 1b. Register Dedicated E-Commerce Store Nodes
+  for (const ecomDef of ECOM_NODES) {
+    registerNodeDefinition(ecomDef);
   }
 
   // 2. Wrap all existing legacy SARVYA node executors cleanly inside the unified contract

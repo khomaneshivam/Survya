@@ -51,6 +51,17 @@ const PayoutsPage = lazyWithRetry(() => import('../pages/PayoutsPage'));
 const SarvyaConnectPage = lazyWithRetry(() => import('../pages/SarvyaConnectPage'));
 const SettingsPage = lazyWithRetry(() => import('../pages/SettingsPage'));
 const LandingPage = lazyWithRetry(() => import('../pages/LandingPage'));
+const EcomDashboardPage = lazyWithRetry(() => import('../pages/ecom/EcomDashboardPage'));
+const EcomCatalogPage = lazyWithRetry(() => import('../pages/ecom/EcomCatalogPage'));
+const EcomInventoryPage = lazyWithRetry(() => import('../pages/ecom/EcomInventoryPage'));
+const EcomProcurementPage = lazyWithRetry(() => import('../pages/ecom/EcomProcurementPage'));
+const EcomOrdersPage = lazyWithRetry(() => import('../pages/ecom/EcomOrdersPage'));
+const EcomOperationsSuitePage = lazyWithRetry(() => import('../pages/ecom/EcomOperationsSuitePage'));
+
+const EcomReturnsView = (props) => <EcomOperationsSuitePage {...props} defaultSection="returns" />;
+const EcomPromotionsView = (props) => <EcomOperationsSuitePage {...props} defaultSection="promotions" />;
+const EcomFinanceView = (props) => <EcomOperationsSuitePage {...props} defaultSection="finance" />;
+const EcomSettingsView = (props) => <EcomOperationsSuitePage {...props} defaultSection="settings" />;
 
 /**
  * Loading Skeleton Fallback for Lazy-Loaded Pages
@@ -350,6 +361,123 @@ export const PAGE_REGISTRY = {
     description: 'Explore platform tiers, feature inclusions, and enterprise deployment options.',
     adminOnly: false,
     component: LandingPage
+  },
+  ecom_dashboard: {
+    id: 'ecom_dashboard',
+    title: 'E-Commerce Store Command Center',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'ERP',
+    badgeTone: 'green',
+    icon: Layers,
+    description: 'Store GMV, Moving-Average COGS, Net Margin, Low-Stock Reorders & WhatsApp Attribution Funnel.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomDashboardPage
+  },
+  ecom_catalog: {
+    id: 'ecom_catalog',
+    title: 'Store Products, Attributes & SKU Variants',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'SKUs',
+    badgeTone: 'blue',
+    icon: Layers,
+    description: 'Manage products, variant matrices, HSN/GST slabs, cost price, and CSV bulk sync.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomCatalogPage
+  },
+  ecom_inventory: {
+    id: 'ecom_inventory',
+    title: 'Multi-Warehouse Stock & Audit Ledger',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'Ledger',
+    badgeTone: 'taupe',
+    icon: Database,
+    description: 'Track warehouse balances, reservations, transfers, adjustments, and moving-average valuation.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomInventoryPage
+  },
+  ecom_procurement: {
+    id: 'ecom_procurement',
+    title: 'Suppliers, Purchase Orders & GRN',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'PO / AP',
+    badgeTone: 'blue',
+    icon: Layers,
+    description: 'Manage suppliers, issue purchase orders, receive goods (GRN), and track AP payables.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomProcurementPage
+  },
+  ecom_orders: {
+    id: 'ecom_orders',
+    title: 'Store Orders & AWB Shipments',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'Live',
+    badgeTone: 'green',
+    icon: Receipt,
+    description: 'Order fulfillment, partial/full AWB shipments, COD & payment capture, and GST tax invoices.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomOrdersPage
+  },
+  ecom_returns: {
+    id: 'ecom_returns',
+    title: 'Returns, Inspection & Refunds',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'RMA',
+    badgeTone: 'purple',
+    icon: RotateCcw,
+    description: 'Inspect customer RMAs, restock or write off damaged units, and issue credit notes & refunds.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomReturnsView
+  },
+  ecom_promotions: {
+    id: 'ecom_promotions',
+    title: 'Store Coupons & Promotions',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'Promos',
+    badgeTone: 'green',
+    icon: Sparkles,
+    description: 'Create percentage, fixed discount, and free-shipping coupons with redemption caps.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomPromotionsView
+  },
+  ecom_finance: {
+    id: 'ecom_finance',
+    title: 'Expenses, GST Tax Register & P&L',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'Finance',
+    badgeTone: 'taupe',
+    icon: Landmark,
+    description: 'Record operating expenses, reconcile Output GST vs Purchase/Expense ITC, and credit notes.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomFinanceView
+  },
+  ecom_settings: {
+    id: 'ecom_settings',
+    title: 'Store Configuration, Shipping & Tax Rules',
+    module: 'E-Commerce',
+    group: 'E-Commerce Store & ERP',
+    badge: 'Config',
+    badgeTone: 'neutral',
+    icon: Settings,
+    description: 'Configure GSTIN, seller state, COD rules, shipping thresholds, and stock deduction stage.',
+    adminOnly: false,
+    requiredDomains: ['RETAIL_ECOM', 'B2B_WHOLESALE'],
+    component: EcomSettingsView
   }
 };
 

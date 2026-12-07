@@ -1,5 +1,6 @@
 const inappRuntimeService = require("../services/inapp/inappRuntimeService");
 const inappNegotiationService = require("../services/inapp/inappNegotiationService");
+const storefrontService = require("../services/ecom/ecomPublicStorefrontService");
 
 /**
  * Controller for public unauthenticated runtime endpoints (/api/v1/public/x/:slug)
@@ -251,6 +252,100 @@ async function getNegotiationStatus(req, res) {
   }
 }
 
+async function getStorefrontData(req, res) {
+  try {
+    const data = storefrontService.getStorefrontOverview(req.params.slug, req.query || {});
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function getStorefrontCart(req, res) {
+  try {
+    const data = storefrontService.getOrCreatePublicCart(req.params.slug, {
+      cartToken: req.query?.cartToken || null,
+      sessionToken: req.query?.sessionToken || null
+    });
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function upsertStorefrontCartItem(req, res) {
+  try {
+    const data = storefrontService.updatePublicCartItem(req.params.slug, req.body || {});
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, code: err.code || undefined, message: err.message });
+  }
+}
+
+async function updateStorefrontCartMeta(req, res) {
+  try {
+    const data = storefrontService.updatePublicCartMeta(req.params.slug, req.body?.cartToken, req.body || {});
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function validateStorefrontCoupon(req, res) {
+  try {
+    const quote = storefrontService.validateStorefrontCoupon(req.params.slug, req.body || {});
+    return res.status(200).json({ success: !quote.couponError, quote, message: quote.couponError || null });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, code: err.code || undefined, message: err.message });
+  }
+}
+
+async function checkoutStorefront(req, res) {
+  try {
+    const result = await storefrontService.checkoutPublicStorefront(req.params.slug, req.body || {});
+    return res.status(201).json({ success: true, data: result });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, code: err.code || undefined, message: err.message });
+  }
+}
+
+async function verifyStorefrontPayment(req, res) {
+  try {
+    const result = await storefrontService.verifyPublicPayment(req.params.slug, req.body || {});
+    return res.status(200).json({ success: true, data: result });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function trackStorefrontOrder(req, res) {
+  try {
+    const data = storefrontService.trackPublicOrder(req.params.slug, req.params.ref, req.query?.phone || null);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function getStorefrontInvoiceHtml(req, res) {
+  try {
+    const html = storefrontService.getPublicOrderInvoiceHtml(req.params.slug, req.params.ref);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    return res.status(200).send(html);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function submitStorefrontReturn(req, res) {
+  try {
+    const data = await storefrontService.submitPublicReturnRequest(req.params.slug, req.params.ref, req.body || {});
+    return res.status(201).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
 module.exports = {
   getExperience,
   handleSession,
@@ -265,6 +360,16 @@ module.exports = {
   getActivity,
   bookExperience,
   submitNegotiationOffer,
-  getNegotiationStatus
+  getNegotiationStatus,
+  getStorefrontData,
+  getStorefrontCart,
+  upsertStorefrontCartItem,
+  updateStorefrontCartMeta,
+  validateStorefrontCoupon,
+  checkoutStorefront,
+  verifyStorefrontPayment,
+  trackStorefrontOrder,
+  getStorefrontInvoiceHtml,
+  submitStorefrontReturn
 };
 

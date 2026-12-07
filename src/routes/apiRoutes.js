@@ -1000,6 +1000,9 @@ router.use(require("./chatLinkRoutes"));
 router.use(require("./commerceRoutes"));
 router.use(["/commerce", "/v1/commerce"], require("./commerceRoutes"));
 
+// Dedicated E-Commerce Store, Inventory, Procurement, Fulfillment & BI ERP
+router.use(["/v1/ecom", "/ecom"], require("./ecomRoutes"));
+
 // Pay-In Checkout, Merchant Payouts & Settlements
 router.use(require("./payoutRoutes"));
 

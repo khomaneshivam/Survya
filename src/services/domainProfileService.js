@@ -1,6 +1,8 @@
 const { db } = require("../config/database");
 const { SECTOR_BLUEPRINTS, importFullIndustrySuite } = require("./universal/universalCatalogService");
 const industryBlueprintService = require("./studio/industryBlueprintService");
+const { getBusinessTypeProfile, listBusinessTypeCapabilities, syncBusinessTypeCapabilitiesToDb } = require("../config/businessTypeRegistry");
+const entitlementService = require("./entitlementService");
 
 const DOMAIN_CATALOG = Object.freeze([
   {
@@ -343,9 +345,9 @@ function activateDomainForTenant(tenantId, domain, { makePrimary = false, busine
 
   let domainExp = db.prepare(`
     SELECT * FROM inapp_experiences
-    WHERE tenant_id = ? AND delete_status = 0
+    WHERE tenant_id = ? AND UPPER(domain_type) = ? AND delete_status = 0
     ORDER BY (status = 'PUBLISHED') DESC, id ASC LIMIT 1
-  `).get(numericTenantId);
+  `).get(numericTenantId, resolvedDomain);
 
   if (!domainExp) {
     const domainMeta = DOMAIN_CATALOG.find((d) => d.code === resolvedDomain);
@@ -359,6 +361,13 @@ function activateDomainForTenant(tenantId, domain, { makePrimary = false, busine
         },
         userId
       );
+      // Ensure cloned experience carries exact normalized domain_type
+      if (domainExp?.id) {
+        try {
+          db.prepare("UPDATE inapp_experiences SET domain_type = ? WHERE id = ? AND tenant_id = ?")
+            .run(resolvedDomain, domainExp.id, numericTenantId);
+        } catch (_) {}
+      }
     }
   }
 
@@ -389,9 +398,14 @@ function activateDomainForTenant(tenantId, domain, { makePrimary = false, busine
     experienceSlug: domainExp?.slug || ""
   }, userId);
 
+  try { syncBusinessTypeCapabilitiesToDb(); } catch (_) {}
+
   return {
     success: true,
     domain: resolvedDomain,
+    capabilities: getBusinessTypeProfile(resolvedDomain),
+    allCapabilities: listBusinessTypeCapabilities(),
+    entitlements: entitlementService.getTenantEntitlements(numericTenantId, { isPlatformAdmin }),
     suite: suiteResult,
     domainAccess: getTenantDomainAccess(numericTenantId, { isPlatformAdmin })
   };

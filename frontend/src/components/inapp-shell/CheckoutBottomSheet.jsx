@@ -34,6 +34,14 @@ export default function CheckoutBottomSheet({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // Storefront checkout extensions (active only when domainCfg.isStorefront === true)
+  const [deliveryType, setDeliveryType] = useState('SHIPPING');
+  const [paymentMethod, setPaymentMethod] = useState('ONLINE');
+  const [couponCode, setCouponCode] = useState('');
+  const [storeQuote, setStoreQuote] = useState(null);
+  const [couponNotice, setCouponNotice] = useState('');
+  const [shippingAddr, setShippingAddr] = useState({ line1: '', city: '', stateCode: 'MH', pincode: '' });
+
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
 
   useEffect(() => {
@@ -57,12 +65,51 @@ export default function CheckoutBottomSheet({
 
   if (!isOpen || !selectedOffering) return null;
 
-  const grandTotal = Number(quote?.grandTotal ?? selectedOffering.price ?? selectedOffering.basePrice ?? 0);
-  const itemsSubtotal = Number(quote?.itemsSubtotal ?? quote?.netSubtotal ?? grandTotal);
-  const addonsSubtotal = Number(quote?.addonsSubtotal || 0);
-  const taxAmount = Number(quote?.totalGst || 0);
-  const gstPct = Number(quote?.gstPercent ?? quote?.taxPercent ?? selectedOffering.taxRate ?? 12);
-  const currency = quote?.currency || selectedOffering.currency || 'INR';
+  const isStore = Boolean(domainCfg.isStorefront);
+  const effectiveQuote = isStore && storeQuote ? storeQuote : quote;
+  const grandTotal = Number(effectiveQuote?.grandTotal ?? selectedOffering.price ?? selectedOffering.basePrice ?? 0);
+  const itemsSubtotal = Number(effectiveQuote?.rawPreTaxSubtotal ?? effectiveQuote?.itemsSubtotal ?? effectiveQuote?.netSubtotal ?? grandTotal);
+  const addonsSubtotal = Number(effectiveQuote?.addonsSubtotal || 0);
+  const discountTotal = Number(effectiveQuote?.discountTotal || 0);
+  const shippingFee = Number(effectiveQuote?.shippingFee || 0);
+  const codFee = Number(effectiveQuote?.codFee || 0);
+  const taxAmount = Number(effectiveQuote?.taxTotal ?? effectiveQuote?.totalGst ?? 0);
+  const gstPct = Number(effectiveQuote?.gstPercent ?? effectiveQuote?.taxPercent ?? selectedOffering.taxRate ?? 12);
+  const currency = effectiveQuote?.currency || selectedOffering.currency || 'INR';
+
+  const handleApplyCoupon = async () => {
+    setError('');
+    setCouponNotice('');
+    try {
+      const itemsReq = (selectedItems.length > 0 ? selectedItems : [{ offering: selectedOffering, quantity }]).map((entry) => ({
+        catalogItemId: entry.offering.id,
+        variantId: entry.offering.variantId || undefined,
+        quantity: entry.quantity
+      }));
+      const res = await fetch(`/api/v1/public/x/${slug}/validate-coupon`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: itemsReq,
+          couponCode: couponCode.trim() || null,
+          deliveryType,
+          paymentMethod,
+          buyerStateCode: shippingAddr.stateCode || 'MH',
+          shippingPincode: shippingAddr.pincode || null,
+          customerPhone: guestPhone
+        })
+      });
+      const json = await res.json();
+      if (json.quote) setStoreQuote(json.quote);
+      if (!json.success && json.message) {
+        setError(json.message);
+      } else if (json.quote?.appliedPromo) {
+        setCouponNotice(`Applied ${json.quote.appliedPromo.code}: saved ${formatMoney(json.quote.discountTotal, currency)}!`);
+      }
+    } catch (e) {
+      setError(e.message || 'Could not apply coupon.');
+    }
+  };
 
   const localTodayStr = todayStr || (() => {
     const d = new Date();
@@ -101,6 +148,11 @@ export default function CheckoutBottomSheet({
       return;
     }
 
+    if (isStore && deliveryType === 'SHIPPING' && !shippingAddr.line1.trim()) {
+      setError('Please enter your delivery street address.');
+      return;
+    }
+
     if (isPreview) {
       onBookingCompleted?.({
         referenceCode: `SRV-PREVIEW-${Date.now().toString().slice(-4)}`,
@@ -114,6 +166,43 @@ export default function CheckoutBottomSheet({
 
     setSubmitting(true);
     try {
+      if (isStore) {
+        const itemsReq = (selectedItems.length > 0 ? selectedItems : [{ offering: selectedOffering, quantity }]).map((entry) => ({
+          catalogItemId: entry.offering.id,
+          variantId: entry.offering.variantId || undefined,
+          quantity: entry.quantity
+        }));
+        const res = await fetch(`/api/v1/public/x/${slug}/checkout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionToken,
+            customerName: guestName.trim(),
+            customerPhone: guestPhone.trim(),
+            customerEmail: guestEmail.trim() || undefined,
+            items: itemsReq,
+            couponCode: couponCode.trim() || undefined,
+            deliveryType,
+            paymentMethod,
+            shippingAddress: deliveryType === 'SHIPPING' ? shippingAddr : {},
+            notes: notes.trim() || undefined
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          setError(data.message || 'Could not place store order.');
+          return;
+        }
+        const refCode = data.data?.order?.reference_code || 'CONFIRMED';
+        onBookingCompleted?.({
+          referenceCode: refCode,
+          receiptUrl: `/api/v1/public/x/${slug}/orders/${refCode}/invoice`,
+          sessionToken,
+          orderData: data.data
+        });
+        return;
+      }
+
       const itemsPayload = selectedItems.length > 0
         ? selectedItems.map((entry) => ({
             offeringId: entry.offering.id,
@@ -331,8 +420,26 @@ export default function CheckoutBottomSheet({
                   <strong>+{formatMoney(addonsSubtotal, currency)}</strong>
                 </div>
               )}
+              {discountTotal > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803D', fontWeight: 700 }}>
+                  <span>Promo Discount</span>
+                  <strong>-{formatMoney(discountTotal, currency)}</strong>
+                </div>
+              )}
+              {isStore && shippingFee > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                  <span>Shipping Fee</span>
+                  <strong>+{formatMoney(shippingFee, currency)}</strong>
+                </div>
+              )}
+              {isStore && codFee > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                  <span>COD Convenience Fee</span>
+                  <strong>+{formatMoney(codFee, currency)}</strong>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
-                <span>GST ({gstPct}%)</span>
+                <span>{isStore ? `GST (${effectiveQuote?.taxSplitType || 'Tax'})` : `GST (${gstPct}%)`}</span>
                 <strong>+{formatMoney(taxAmount, currency)}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', paddingTop: '6px', borderTop: '1px solid #CBD5E1', fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
@@ -341,6 +448,34 @@ export default function CheckoutBottomSheet({
               </div>
             </div>
           </div>
+
+          {isStore && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: '#F8FAFC', borderRadius: '14px', border: '1px solid #E2E8F0', padding: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button type="button" onClick={() => setDeliveryType('SHIPPING')} style={{ padding: '8px', borderRadius: '8px', border: deliveryType === 'SHIPPING' ? `2px solid ${primaryColor}` : '1px solid #CBD5E1', background: '#FFFFFF', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}>Home Delivery</button>
+                <button type="button" onClick={() => setDeliveryType('STORE_PICKUP')} style={{ padding: '8px', borderRadius: '8px', border: deliveryType === 'STORE_PICKUP' ? `2px solid ${primaryColor}` : '1px solid #CBD5E1', background: '#FFFFFF', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}>Store Pickup</button>
+              </div>
+              {deliveryType === 'SHIPPING' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <input type="text" required placeholder="House / Street Address *" value={shippingAddr.line1} onChange={(e) => setShippingAddr({ ...shippingAddr, line1: e.target.value })} style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 90px', gap: '6px' }}>
+                    <input type="text" placeholder="City" value={shippingAddr.city} onChange={(e) => setShippingAddr({ ...shippingAddr, city: e.target.value })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
+                    <input type="text" placeholder="State" value={shippingAddr.stateCode} onChange={(e) => setShippingAddr({ ...shippingAddr, stateCode: e.target.value.toUpperCase() })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
+                    <input type="text" placeholder="Pincode" value={shippingAddr.pincode} onChange={(e) => setShippingAddr({ ...shippingAddr, pincode: e.target.value })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
+                  </div>
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <input type="text" placeholder="Promo Code (e.g. WELCOME10)" value={couponCode} onChange={(e) => setCouponCode(e.target.value.toUpperCase())} style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px' }} />
+                <button type="button" onClick={handleApplyCoupon} style={{ padding: '8px 12px', borderRadius: '8px', border: 'none', background: primaryColor, color: '#FFFFFF', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}>Apply</button>
+              </div>
+              {couponNotice && <div style={{ fontSize: '11.5px', color: '#15803D', fontWeight: 700 }}>{couponNotice}</div>}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button type="button" onClick={() => setPaymentMethod('ONLINE')} style={{ padding: '8px', borderRadius: '8px', border: paymentMethod === 'ONLINE' ? `2px solid ${primaryColor}` : '1px solid #CBD5E1', background: '#FFFFFF', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}>Pay Online / UPI</button>
+                <button type="button" onClick={() => setPaymentMethod('COD')} style={{ padding: '8px', borderRadius: '8px', border: paymentMethod === 'COD' ? `2px solid ${primaryColor}` : '1px solid #CBD5E1', background: '#FFFFFF', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}>Cash on Delivery</button>
+              </div>
+            </div>
+          )}
 
           {/* Guest Details */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -431,7 +566,7 @@ export default function CheckoutBottomSheet({
             }}
           >
             {submitting ? <Loader2 size={16} /> : <CheckCircle2 size={16} />}
-            <span>{submitting ? 'Confirming Reservation...' : 'Confirm Booking Request'}</span>
+            <span>{submitting ? (isStore ? 'Placing Order...' : 'Confirming Reservation...') : (isStore ? 'Place Order' : 'Confirm Booking Request')}</span>
           </button>
         </form>
       </div>

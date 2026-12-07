@@ -343,13 +343,65 @@ function calculateCartQuote(tenantId = 1, options = {}) {
     });
   }
 
-  // 3. Promo-code module is intentionally disabled across the platform (domain-agnostic rule pricing only)
-  const promoDiscount = 0;
-  const promoRuleTitle = null;
+  // 3. Evaluate Promo-Code rules (PROMO_CODE in catalog_pricing_rules OR ecom_promotions)
+  let promoDiscount = 0;
+  let promoRuleTitle = null;
+  if (promoCode && String(promoCode).trim()) {
+    const cleanPromo = String(promoCode).trim().toUpperCase();
+    const nowStr = new Date().toISOString().slice(0, 10);
+    const matchingRule = db.prepare(`
+      SELECT * FROM catalog_pricing_rules
+      WHERE tenant_id = ?
+        AND rule_type = 'PROMO_CODE'
+        AND UPPER(COALESCE(code, '')) = ?
+        AND COALESCE(is_active, 1) = 1
+        AND COALESCE(active_status, 1) = 1
+        AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(numericTenantId, cleanPromo);
+
+    if (matchingRule) {
+      const startOk = !matchingRule.start_date || String(matchingRule.start_date) <= nowStr;
+      const endOk = !matchingRule.end_date || String(matchingRule.end_date) >= nowStr;
+      if (startOk && endOk && itemsSubtotal >= Number(matchingRule.min_order_amount || 0)) {
+        promoRuleTitle = matchingRule.title || matchingRule.name || cleanPromo;
+        const val = Number(matchingRule.discount_value || 0);
+        if (String(matchingRule.discount_mode || "PERCENTAGE").toUpperCase() === "FIXED_AMOUNT") {
+          promoDiscount = Math.min(itemsSubtotal, Math.round(val * 100) / 100);
+        } else {
+          promoDiscount = Math.round(((itemsSubtotal * val) / 100) * 100) / 100;
+        }
+        if (matchingRule.max_discount_amount && Number(matchingRule.max_discount_amount) > 0) {
+          promoDiscount = Math.min(promoDiscount, Number(matchingRule.max_discount_amount));
+        }
+      }
+    } else {
+      try {
+        const ecomPromo = db.prepare(`
+          SELECT * FROM ecom_promotions
+          WHERE tenant_id = ? AND UPPER(COALESCE(code, '')) = ? AND is_active = 1 AND COALESCE(delete_status, 0) = 0
+          LIMIT 1
+        `).get(numericTenantId, cleanPromo);
+        if (ecomPromo && itemsSubtotal >= Number(ecomPromo.min_cart_amount || 0)) {
+          promoRuleTitle = ecomPromo.title || cleanPromo;
+          const val = Number(ecomPromo.discount_value || 0);
+          promoDiscount = String(ecomPromo.discount_type || "PERCENTAGE").toUpperCase() === "FIXED_AMOUNT"
+            ? Math.min(itemsSubtotal, Math.round(val * 100) / 100)
+            : Math.round(((itemsSubtotal * val) / 100) * 100) / 100;
+          if (ecomPromo.max_discount_cap && Number(ecomPromo.max_discount_cap) > 0) {
+            promoDiscount = Math.min(promoDiscount, Number(ecomPromo.max_discount_cap));
+          }
+        }
+      } catch (_) {}
+    }
+  }
 
   // 4. Totals
-  const netSubtotal = Math.max(0, Math.round((itemsSubtotal + addonsSubtotal) * 100) / 100);
-  const totalGst = Math.round((itemsGstTotal + addonsGstTotal) * 100) / 100;
+  const netSubtotal = Math.max(0, Math.round((itemsSubtotal + addonsSubtotal - promoDiscount) * 100) / 100);
+  const discountRatio = (itemsSubtotal + addonsSubtotal) > 0
+    ? Math.max(0, 1 - promoDiscount / (itemsSubtotal + addonsSubtotal))
+    : 1;
+  const totalGst = Math.round(((itemsGstTotal + addonsGstTotal) * discountRatio) * 100) / 100;
   const grandTotal = Math.round((netSubtotal + totalGst) * 100) / 100;
 
   // 5. Deposit calculation (if requested or configured)

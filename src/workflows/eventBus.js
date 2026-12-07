@@ -31,5 +31,6 @@ function emitWorkflowEvent(tenantId = 1, eventName, payload = {}) {
 
 module.exports = {
   emitWorkflowEvent,
-  emitWorkflowEventAsync
+  emitWorkflowEventAsync,
+  emitEvent: emitWorkflowEventAsync
 };

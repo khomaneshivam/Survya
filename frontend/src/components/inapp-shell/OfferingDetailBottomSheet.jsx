@@ -43,6 +43,7 @@ export default function OfferingDetailBottomSheet({
   const [mounted, setMounted] = useState(false);
   const [sheetQty, setSheetQty] = useState(Math.max(1, Number(quantity || 1)));
   const [ratePlanId, setRatePlanId] = useState(selectedRatePlanId || ratePlans[0]?.id || null);
+  const [selectedVariant, setSelectedVariant] = useState(null);
   const [addonIds, setAddonIds] = useState(selectedAddOnIds || []);
   const [liveQuote, setLiveQuote] = useState(null);
   const [quoting, setQuoting] = useState(false);
@@ -70,6 +71,8 @@ export default function OfferingDetailBottomSheet({
     if (!isOpen || !offering) return;
     setSheetQty(Math.max(1, Number(initialSelectedQty || quantity || 1)));
     setRatePlanId(selectedRatePlanId || ratePlans[0]?.id || null);
+    const vars = Array.isArray(offering.variants) ? offering.variants : [];
+    setSelectedVariant(vars.find((v) => Number(v.stock ?? v.stockSummary?.available ?? 1) > 0) || vars[0] || null);
     setAddonIds(Array.isArray(selectedAddOnIds) ? selectedAddOnIds : []);
     setShowRateForm(false);
     setOfferError('');
@@ -165,8 +168,17 @@ export default function OfferingDetailBottomSheet({
   };
 
   const handleConfirmSheet = () => {
+    const effectiveOffering = selectedVariant
+      ? {
+          ...offering,
+          variantId: selectedVariant.variantId || selectedVariant.id,
+          variantSku: selectedVariant.sku,
+          variantTitle: selectedVariant.name || selectedVariant.title,
+          price: Number(selectedVariant.price ?? selectedVariant.selling_price ?? offering.price ?? 0)
+        }
+      : offering;
     onApplySelection?.({
-      offering,
+      offering: effectiveOffering,
       quantity: sheetQty,
       ratePlanId,
       mealPlan: ratePlans.find((rp) => String(rp.id) === String(ratePlanId))?.meal_plan || null,
@@ -316,6 +328,49 @@ export default function OfferingDetailBottomSheet({
             <p style={{ margin: 0, fontSize: '13px', color: '#475569', lineHeight: 1.5 }}>
               {offering.description || offering.shortDescription}
             </p>
+          )}
+
+          {/* E-Commerce Variant Selector (Size / Color / SKU / Live Stock) */}
+          {Array.isArray(offering.variants) && offering.variants.length > 0 && (
+            <div>
+              <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>
+                Select Variant / Option
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                {offering.variants.map((v) => {
+                  const vid = v.variantId || v.id || v.sku;
+                  const activeVid = selectedVariant?.variantId || selectedVariant?.id || selectedVariant?.sku;
+                  const isSel = String(vid) === String(activeVid);
+                  const availStock = v.stock ?? v.stockSummary?.available ?? null;
+                  const soldOut = availStock !== null && Number(availStock) <= 0;
+                  return (
+                    <button
+                      key={vid}
+                      type="button"
+                      disabled={soldOut}
+                      onClick={() => setSelectedVariant(v)}
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        border: isSel ? `2px solid ${primaryColor}` : '1px solid #CBD5E1',
+                        background: soldOut ? '#F1F5F9' : (isSel ? `${primaryColor}12` : '#FFFFFF'),
+                        color: soldOut ? '#94A3B8' : '#0F172A',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: soldOut ? 'not-allowed' : 'pointer'
+                      }}
+                    >
+                      {v.name || v.title || v.sku} · {formatMoney(v.price ?? v.selling_price ?? offering.price, offering.currency)}
+                      {availStock !== null && (
+                        <span style={{ marginLeft: '6px', fontSize: '10.5px', color: soldOut ? '#DC2626' : '#059669' }}>
+                          {soldOut ? '(Out of Stock)' : `(${availStock} left)`}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           )}
 
           {/* Quantity Stepper for Multi-Room / Multi-Unit */}

@@ -25,7 +25,27 @@ export function resolveDomainShellConfig(experience = {}, offerings = []) {
     };
   }
 
-  if (domain === 'RESTAURANT' || domain === 'FOOD' || domain === 'CAFE') {
+  if (domain === 'RETAIL_ECOM' || domain === 'RETAIL' || domain === 'ECOMMERCE' || domain === 'STORE' || domain === 'B2B_WHOLESALE' || domain === 'B2B') {
+    const isWholesale = domain === 'B2B_WHOLESALE' || domain === 'B2B';
+    return {
+      domain,
+      isStorefront: true,
+      pricingMode: 'PER_UNIT_MOQ',
+      offeringsTabLabel: isWholesale ? 'Catalog' : 'Shop',
+      activityTabLabel: 'My Orders',
+      unitSingular: 'item',
+      unitPlural: 'items',
+      itemPluralLabel: 'products',
+      quantityLabel: 'Items',
+      guestLabel: 'Recipients',
+      showGuestStepper: false,
+      calendarMode: 'NONE',
+      ctaActionLabel: 'Add to Bag',
+      emptyOfferingsText: 'No products available in this store right now.'
+    };
+  }
+
+  if (domain === 'RESTAURANT' || domain === 'FOOD' || domain === 'CAFE' || domain === 'RESTAURANT_FOOD') {
     return {
       domain,
       pricingMode: 'PER_UNIT_MOQ',

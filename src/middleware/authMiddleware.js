@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 const config = require("../config/env");
 const { db } = require("../config/database");
+const { resolvePermissionsForUser } = require("./rbacMiddleware");
 
 /**
  * Extracts authentication token from Authorization header, custom auth headers,
@@ -67,13 +68,32 @@ function resolveWorkspaceAccess(user, req) {
   user.original_tenant_id = user.tenant_id;
   user.is_platform_admin = isPlatformAdmin(user);
 
+  let permOverrides = null;
+  const loadMembership = (uId, tId) => {
+    try {
+      return db.prepare(`
+        SELECT role, role_permissions_json FROM tenant_user_memberships
+        WHERE user_id = ? AND tenant_id = ?
+      `).get(uId, tId);
+    } catch (_) {
+      return db.prepare(`
+        SELECT role FROM tenant_user_memberships
+        WHERE user_id = ? AND tenant_id = ?
+      `).get(uId, tId);
+    }
+  };
+
   try {
-    const homeMembership = db.prepare(`
-      SELECT role FROM tenant_user_memberships
-      WHERE user_id = ? AND tenant_id = ?
-    `).get(user.id, user.tenant_id);
+    const homeMembership = loadMembership(user.id, user.tenant_id);
     if (homeMembership?.role) {
       user.workspace_role = String(homeMembership.role).toUpperCase();
+      if (homeMembership.role_permissions_json) {
+        try {
+          permOverrides = typeof homeMembership.role_permissions_json === "string"
+            ? JSON.parse(homeMembership.role_permissions_json)
+            : homeMembership.role_permissions_json;
+        } catch (_) {}
+      }
     } else if (user.is_platform_admin || user.role === "ADMIN") {
       user.workspace_role = "OWNER";
     } else {
@@ -95,17 +115,23 @@ function resolveWorkspaceAccess(user, req) {
           user.tenant_id = targetTid;
           user.workspace_role = "OWNER";
           user.is_switched_workspace = true;
+          permOverrides = null;
         }
       } else {
-        const membership = db.prepare(`
-          SELECT role FROM tenant_user_memberships
-          WHERE user_id = ? AND tenant_id = ?
-        `).get(user.id, targetTid);
+        const membership = loadMembership(user.id, targetTid);
 
         if (membership) {
           user.tenant_id = targetTid;
           user.workspace_role = String(membership.role).toUpperCase();
           user.is_switched_workspace = true;
+          permOverrides = null;
+          if (membership.role_permissions_json) {
+            try {
+              permOverrides = typeof membership.role_permissions_json === "string"
+                ? JSON.parse(membership.role_permissions_json)
+                : membership.role_permissions_json;
+            } catch (_) {}
+          }
         } else {
           const childTenant = db.prepare(`
             SELECT t.id, t.parent_agency_tenant_id
@@ -114,15 +140,13 @@ function resolveWorkspaceAccess(user, req) {
           `).get(targetTid);
 
           if (childTenant && childTenant.parent_agency_tenant_id) {
-            const agencyMembership = db.prepare(`
-              SELECT role FROM tenant_user_memberships
-              WHERE user_id = ? AND tenant_id = ?
-            `).get(user.id, childTenant.parent_agency_tenant_id);
+            const agencyMembership = loadMembership(user.id, childTenant.parent_agency_tenant_id);
 
             if (agencyMembership && ["OWNER", "ADMIN", "AGENCY_ADMIN"].includes(String(agencyMembership.role).toUpperCase())) {
               user.tenant_id = targetTid;
               user.workspace_role = "AGENCY_ADMIN";
               user.is_switched_workspace = true;
+              permOverrides = null;
             }
           }
         }
@@ -131,6 +155,7 @@ function resolveWorkspaceAccess(user, req) {
   }
 
   user.is_workspace_admin = isWorkspaceAdmin(user);
+  user.permissions = resolvePermissionsForUser(user, permOverrides);
   return user;
 }
 
