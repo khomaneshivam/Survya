@@ -22,18 +22,154 @@ function parseJsonSafe(raw, fallback = null) {
 
 function hydrateStore(row) {
   if (!row) return null;
+  const storefrontTheme = parseJsonSafe(row.storefront_theme_json, {});
+  const brandColor = row.brand_color || storefrontTheme?.primaryColor || "#0F766E";
+  const logoUrl = row.logo_url || storefrontTheme?.logoUrl || null;
+  const bannerUrl = row.banner_url || storefrontTheme?.coverImageUrl || null;
   return {
     ...row,
+    brand_color: brandColor,
+    logo_url: logoUrl,
+    banner_url: bannerUrl,
+    storefrontSlug: row.storefront_slug || row.store_slug || row.store_slug,
     address: parseJsonSafe(row.address_json, {}),
     storePolicies: parseJsonSafe(row.store_policies_json, {}),
     deliveryZones: parseJsonSafe(row.delivery_zones_json, []),
-    storefrontTheme: parseJsonSafe(row.storefront_theme_json, {}),
+    storefrontTheme: {
+      ...storefrontTheme,
+      primaryColor: brandColor,
+      logoUrl,
+      coverImageUrl: bannerUrl
+    },
     tax_inclusive_default: Number(row.tax_inclusive_default || 0) === 1,
     allow_cod: Number(row.allow_cod ?? 1) === 1,
     allow_store_pickup: Number(row.allow_store_pickup ?? 1) === 1,
     allow_backorder_default: Number(row.allow_backorder_default || 0) === 1,
     is_active: Number(row.is_active ?? 1) === 1
   };
+}
+
+/**
+ * Ensures every retail/ecommerce store has a live, PUBLISHED inapp_experiences record
+ * synced with its store_slug, branding, and checkout settings so Open Storefront never 404s.
+ */
+function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system") {
+  if (!storeRow) return null;
+  const numericTenantId = Number(tenantId) || 1;
+  const hydrated = storeRow.storefrontTheme ? storeRow : hydrateStore(storeRow);
+  const desiredSlug = slugify(hydrated.store_slug || hydrated.store_name || `store-${numericTenantId}`) || `store-${numericTenantId}`;
+
+  try {
+    let existingExp = null;
+    if (hydrated.entity_id) {
+      existingExp = db.prepare(`
+        SELECT * FROM inapp_experiences
+        WHERE tenant_id = ? AND business_entity_id = ?
+          AND UPPER(domain_type) IN ('RETAIL_ECOM', 'B2B_WHOLESALE', 'RETAIL', 'ECOMMERCE')
+          AND COALESCE(delete_status, 0) = 0
+        ORDER BY id ASC LIMIT 1
+      `).get(numericTenantId, hydrated.entity_id);
+    }
+    if (!existingExp) {
+      existingExp = db.prepare(`
+        SELECT * FROM inapp_experiences
+        WHERE tenant_id = ? AND slug = ? AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(numericTenantId, desiredSlug);
+    }
+    if (!existingExp) {
+      existingExp = db.prepare(`
+        SELECT * FROM inapp_experiences
+        WHERE tenant_id = ? AND UPPER(domain_type) IN ('RETAIL_ECOM', 'B2B_WHOLESALE', 'RETAIL', 'ECOMMERCE')
+          AND COALESCE(delete_status, 0) = 0
+        ORDER BY id ASC LIMIT 1
+      `).get(numericTenantId);
+    }
+
+    // Resolve slug conflict with another experience owned by someone else
+    let finalSlug = desiredSlug;
+    const conflict = db.prepare(`
+      SELECT id FROM inapp_experiences
+      WHERE slug = ? AND id != ? AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(finalSlug, existingExp?.id || 0);
+    if (conflict) {
+      finalSlug = `${desiredSlug}-${numericTenantId}`.slice(0, 120);
+    }
+
+    const existingTheme = parseJsonSafe(existingExp?.theme_json, {});
+    const existingFeatures = parseJsonSafe(existingExp?.features_json, {});
+    const themeObj = {
+      ...existingTheme,
+      ...(hydrated.storefrontTheme || {}),
+      primaryColor: hydrated.brand_color || existingTheme?.primaryColor || "#0F766E",
+      secondaryColor: existingTheme?.secondaryColor || "#F8FAFC",
+      accentColor: existingTheme?.accentColor || "#14B8A6",
+      borderRadius: existingTheme?.borderRadius || "14px",
+      ...(hydrated.logo_url ? { logoUrl: hydrated.logo_url } : {}),
+      ...(hydrated.banner_url ? { coverImageUrl: hydrated.banner_url } : {})
+    };
+    const featuresObj = {
+      ...existingFeatures,
+      enableCart: true,
+      enableCoupons: true,
+      enableCod: hydrated.allow_cod !== false,
+      allowStorePickup: hydrated.allow_store_pickup !== false,
+      flatShippingFee: Number(hydrated.flat_shipping_fee || 0),
+      freeShippingThreshold: hydrated.free_shipping_threshold ?? null,
+      codFee: Number(hydrated.cod_fee || 0),
+      taxInclusiveDefault: Boolean(hydrated.tax_inclusive_default),
+      enableGuestCheckout: true
+    };
+
+    if (existingExp) {
+      db.prepare(`
+        UPDATE inapp_experiences
+        SET slug = ?,
+            name = ?,
+            domain_type = 'RETAIL_ECOM',
+            business_entity_id = COALESCE(business_entity_id, ?),
+            entry_screen_key = CASE WHEN entry_screen_key IS NULL OR entry_screen_key = '' THEN 'explore' ELSE entry_screen_key END,
+            theme_json = ?,
+            features_json = ?,
+            status = 'PUBLISHED',
+            active_status = 1,
+            delete_status = 0,
+            updated_by = ?,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+      `).run(
+        finalSlug,
+        hydrated.store_name || existingExp.name || "Online Store",
+        hydrated.entity_id || null,
+        JSON.stringify(themeObj),
+        JSON.stringify(featuresObj),
+        String(actorUserId || "system"),
+        existingExp.id
+      );
+      return db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(existingExp.id);
+    }
+
+    const insExp = db.prepare(`
+      INSERT INTO inapp_experiences (
+        tenant_id, slug, name, domain_type, studio_mode, goal_type,
+        business_entity_id, entry_screen_key, theme_json, features_json,
+        status, active_status, delete_status, created_by, updated_by
+      ) VALUES (?, ?, ?, 'RETAIL_ECOM', 'GUIDED', 'ORDER_CHECKOUT', ?, 'explore', ?, ?, 'PUBLISHED', 1, 0, ?, ?)
+    `).run(
+      numericTenantId,
+      finalSlug,
+      hydrated.store_name || "Online Store",
+      hydrated.entity_id || null,
+      JSON.stringify(themeObj),
+      JSON.stringify(featuresObj),
+      String(actorUserId || "system"),
+      String(actorUserId || "system")
+    );
+    return db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(insExp.lastInsertRowid);
+  } catch (_) {
+    return null;
+  }
 }
 
 function ensureDefaultWarehouse(tenantId, storeId, stateCode = "MH") {
@@ -72,7 +208,10 @@ function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actor
       throw err;
     }
     const wh = ensureDefaultWarehouse(numericTenantId, row.id, row.state_code);
-    return { ...hydrateStore(row), defaultWarehouse: wh };
+    const syncedExp = syncStorefrontExperience(numericTenantId, row, actorUserId);
+    const hydrated = hydrateStore(row);
+    const storefrontSlug = syncedExp?.slug || hydrated.store_slug;
+    return { ...hydrated, storefrontSlug, defaultWarehouse: wh };
   }
 
   let existing = null;
@@ -92,7 +231,10 @@ function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actor
   }
   if (existing) {
     const wh = ensureDefaultWarehouse(numericTenantId, existing.id, existing.state_code);
-    return { ...hydrateStore(existing), defaultWarehouse: wh };
+    const syncedExp = syncStorefrontExperience(numericTenantId, existing, actorUserId);
+    const hydrated = hydrateStore(existing);
+    const storefrontSlug = syncedExp?.slug || hydrated.store_slug;
+    return { ...hydrated, storefrontSlug, defaultWarehouse: wh };
   }
 
   // Locate or create a RETAIL_ECOM business_entity
@@ -146,7 +288,9 @@ function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actor
 
   const created = db.prepare("SELECT * FROM ecom_stores WHERE id = ?").get(insStore.lastInsertRowid);
   const wh = ensureDefaultWarehouse(numericTenantId, created.id, created.state_code);
-  return { ...hydrateStore(created), defaultWarehouse: wh };
+  const syncedExp = syncStorefrontExperience(numericTenantId, created, actorUserId);
+  const hydrated = hydrateStore(created);
+  return { ...hydrated, storefrontSlug: syncedExp?.slug || hydrated.store_slug, defaultWarehouse: wh };
 }
 
 function listStores(tenantId = 1) {
@@ -172,9 +316,52 @@ function updateStore(tenantId = 1, storeId, data = {}, actorUserId = "system") {
     throw err;
   }
 
+  let nextStoreSlug = store.store_slug;
+  if (data.store_slug !== undefined && data.store_slug !== null) {
+    const normalized = slugify(data.store_slug);
+    if (!normalized || normalized.length < 3) {
+      const err = new Error("Storefront URL slug must be at least 3 alphanumeric characters.");
+      err.statusCode = 400;
+      throw err;
+    }
+    const slugConflict = db.prepare(`
+      SELECT id FROM ecom_stores
+      WHERE store_slug = ? AND id != ? AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(normalized, store.id);
+    if (slugConflict) {
+      const err = new Error(`Storefront slug "${normalized}" is already in use by another store.`);
+      err.statusCode = 409;
+      throw err;
+    }
+    const expConflict = db.prepare(`
+      SELECT id FROM inapp_experiences
+      WHERE slug = ? AND tenant_id != ? AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(normalized, numericTenantId);
+    if (expConflict) {
+      const err = new Error(`Storefront URL "/x/${normalized}" is already reserved by another workspace.`);
+      err.statusCode = 409;
+      throw err;
+    }
+    nextStoreSlug = normalized;
+  }
+
+  const nextBrandColor = String(data.brand_color ?? data.storefrontTheme?.primaryColor ?? store.brand_color ?? "#0F766E").trim() || "#0F766E";
+  const nextLogoUrl = data.logo_url !== undefined ? (String(data.logo_url || "").trim() || null) : (data.storefrontTheme?.logoUrl !== undefined ? (data.storefrontTheme.logoUrl || null) : store.logo_url);
+  const nextBannerUrl = data.banner_url !== undefined ? (String(data.banner_url || "").trim() || null) : (data.storefrontTheme?.coverImageUrl !== undefined ? (data.storefrontTheme.coverImageUrl || null) : store.banner_url);
+  const mergedTheme = {
+    ...(store.storefrontTheme || {}),
+    ...(data.storefrontTheme || {}),
+    primaryColor: nextBrandColor,
+    ...(nextLogoUrl !== undefined ? { logoUrl: nextLogoUrl } : {}),
+    ...(nextBannerUrl !== undefined ? { coverImageUrl: nextBannerUrl } : {})
+  };
+
   db.prepare(`
     UPDATE ecom_stores
-    SET store_name = ?,
+    SET store_slug = ?,
+        store_name = ?,
         legal_name = ?,
         gstin = ?,
         state_code = ?,
@@ -195,6 +382,9 @@ function updateStore(tenantId = 1, storeId, data = {}, actorUserId = "system") {
         low_stock_threshold_default = ?,
         support_phone = ?,
         support_email = ?,
+        logo_url = ?,
+        banner_url = ?,
+        brand_color = ?,
         address_json = ?,
         store_policies_json = ?,
         delivery_zones_json = ?,
@@ -202,6 +392,7 @@ function updateStore(tenantId = 1, storeId, data = {}, actorUserId = "system") {
         updated_by = ?
     WHERE id = ? AND tenant_id = ?
   `).run(
+    nextStoreSlug,
     data.store_name ?? store.store_name,
     data.legal_name ?? store.legal_name,
     data.gstin !== undefined ? data.gstin : store.gstin,
@@ -223,10 +414,13 @@ function updateStore(tenantId = 1, storeId, data = {}, actorUserId = "system") {
     data.low_stock_threshold_default !== undefined ? Math.max(0, Number(data.low_stock_threshold_default || 5)) : store.low_stock_threshold_default,
     data.support_phone !== undefined ? data.support_phone : store.support_phone,
     data.support_email !== undefined ? data.support_email : store.support_email,
+    nextLogoUrl,
+    nextBannerUrl,
+    nextBrandColor,
     JSON.stringify(data.address ?? store.address ?? {}),
     JSON.stringify(data.storePolicies ?? store.storePolicies ?? {}),
     JSON.stringify(data.deliveryZones ?? store.deliveryZones ?? []),
-    JSON.stringify(data.storefrontTheme ?? store.storefrontTheme ?? {}),
+    JSON.stringify(mergedTheme),
     String(actorUserId),
     store.id,
     numericTenantId
@@ -404,6 +598,7 @@ function upsertAttribute(tenantId = 1, storeId, data = {}) {
 module.exports = {
   slugify,
   parseJsonSafe,
+  syncStorefrontExperience,
   getOrCreateStore,
   listStores,
   updateStore,

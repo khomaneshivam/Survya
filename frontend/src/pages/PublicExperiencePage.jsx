@@ -19,6 +19,7 @@ export default function PublicExperiencePage({
   const [experience, setExperience] = useState(previewExperience);
   const [catalogItems, setCatalogItems] = useState([]);
   const [linkedProperty, setLinkedProperty] = useState(null);
+  const [storeConfig, setStoreConfig] = useState(null);
   const [ratePlans, setRatePlans] = useState([]);
   const [addOns, setAddOns] = useState([]);
   const [galleryPhotos, setGalleryPhotos] = useState([]);
@@ -60,6 +61,7 @@ export default function PublicExperiencePage({
       const expData = data.data;
       setExperience(expData.experience);
       setLinkedProperty(expData.linkedProperty || null);
+      setStoreConfig(expData.storeConfig || null);
       setRatePlans(Array.isArray(expData.ratePlans) ? expData.ratePlans : []);
       setAddOns(Array.isArray(expData.addOns) ? expData.addOns : []);
       setGalleryPhotos(Array.isArray(expData.galleryPhotos) ? expData.galleryPhotos : []);
@@ -228,6 +230,7 @@ export default function PublicExperiencePage({
         demoMode={demoMode}
         experience={experience}
         linkedProperty={linkedProperty}
+        storeConfig={storeConfig}
         offerings={catalogItems}
         ratePlans={ratePlans}
         addOns={addOns}

@@ -108,10 +108,31 @@ function getPublicExperience(slug, { versionId = null } = {}) {
     throw err;
   }
 
-  const exp = db.prepare(`
+  let exp = db.prepare(`
     SELECT * FROM inapp_experiences
     WHERE slug = ? AND delete_status = 0
   `).get(slug.trim());
+
+  if (!exp) {
+    // Auto-heal / resolve retail storefront from ecom_stores (handles exact slug or legacy "-shop" links)
+    try {
+      const cleanSlug = slug.trim();
+      const baseCandidate = cleanSlug.endsWith("-shop") ? cleanSlug.slice(0, -5) : cleanSlug;
+      const storeRow = db.prepare(`
+        SELECT * FROM ecom_stores
+        WHERE (store_slug = ? OR store_slug = ?)
+          AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(cleanSlug, baseCandidate);
+      if (storeRow) {
+        const ecomStoreService = require("../ecom/ecomStoreService");
+        const synced = ecomStoreService.syncStorefrontExperience(storeRow.tenant_id, storeRow, "system");
+        if (synced?.id) {
+          exp = db.prepare("SELECT * FROM inapp_experiences WHERE id = ? AND delete_status = 0").get(synced.id);
+        }
+      }
+    } catch (_) {}
+  }
 
   if (!exp) {
     const err = new Error("Experience not found");
@@ -158,7 +179,12 @@ function getPublicExperience(slug, { versionId = null } = {}) {
         const catalogMeta = getExperienceCatalogMeta(exp);
         const linkedProperty = getLinkedPropertyPayload(exp);
         const snapExp = snap.experience || {};
-        const resolvedTheme = { ...(snapExp.theme || JSON.parse(exp.theme_json || "{}")) };
+        const liveTheme = JSON.parse(exp.theme_json || "{}");
+        const liveFeatures = JSON.parse(exp.features_json || "{}");
+        const isRetailDomain = ["RETAIL_ECOM", "B2B_WHOLESALE", "RETAIL", "ECOMMERCE"].includes(String(exp.domain_type || "").toUpperCase());
+        const resolvedTheme = isRetailDomain
+          ? { ...(snapExp.theme || {}), ...liveTheme }
+          : { ...(snapExp.theme || liveTheme) };
         if (linkedProperty) {
           if (!resolvedTheme.logoUrl && linkedProperty.logoUrl) resolvedTheme.logoUrl = linkedProperty.logoUrl;
           if (!resolvedTheme.coverImageUrl && linkedProperty.coverImageUrl) resolvedTheme.coverImageUrl = linkedProperty.coverImageUrl;
@@ -168,14 +194,14 @@ function getPublicExperience(slug, { versionId = null } = {}) {
             id: exp.id,
             tenantId: exp.tenant_id,
             slug: exp.slug,
-            name: snapExp.name || exp.name,
+            name: isRetailDomain ? (exp.name || snapExp.name) : (snapExp.name || exp.name),
             domainType: snapExp.domainType || exp.domain_type,
             businessEntityId: exp.business_entity_id,
             crmPipelineId: exp.crm_pipeline_id,
             assignedPhoneNumberId: exp.assigned_phone_number_id,
             entryScreenKey: snapExp.entryScreenKey || exp.entry_screen_key || snapScreens[0]?.screenKey || "welcome",
             theme: resolvedTheme,
-            features: snapExp.features || JSON.parse(exp.features_json || "{}"),
+            features: isRetailDomain ? { ...(snapExp.features || {}), ...liveFeatures } : (snapExp.features || liveFeatures),
             businessHours: snapExp.businessHours || JSON.parse(exp.business_hours_json || "{}"),
             status: exp.status,
             publishedVersionId: verRow.id,
@@ -563,10 +589,31 @@ function getPublicGallery(slug) {
     throw err;
   }
 
-  const exp = db.prepare(`
+  let exp = db.prepare(`
     SELECT * FROM inapp_experiences
     WHERE slug = ? AND delete_status = 0
   `).get(slug.trim());
+
+  if (!exp) {
+    // Auto-heal / resolve retail storefront from ecom_stores (handles exact slug or legacy "-shop" links)
+    try {
+      const cleanSlug = slug.trim();
+      const baseCandidate = cleanSlug.endsWith("-shop") ? cleanSlug.slice(0, -5) : cleanSlug;
+      const storeRow = db.prepare(`
+        SELECT * FROM ecom_stores
+        WHERE (store_slug = ? OR store_slug = ?)
+          AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(cleanSlug, baseCandidate);
+      if (storeRow) {
+        const ecomStoreService = require("../ecom/ecomStoreService");
+        const synced = ecomStoreService.syncStorefrontExperience(storeRow.tenant_id, storeRow, "system");
+        if (synced?.id) {
+          exp = db.prepare("SELECT * FROM inapp_experiences WHERE id = ? AND delete_status = 0").get(synced.id);
+        }
+      }
+    } catch (_) {}
+  }
 
   if (!exp) {
     const err = new Error("Experience not found");
@@ -705,6 +752,65 @@ function enrichPublicExperienceExtras(exp, payload) {
     payload?.experience?.theme || null
   );
 
+  let storeConfig = null;
+  if (["RETAIL_ECOM", "B2B_WHOLESALE", "RETAIL", "ECOMMERCE"].includes(domainUpper)) {
+    try {
+      const storeRow = db.prepare(`
+        SELECT * FROM ecom_stores
+        WHERE tenant_id = ? AND (? IS NULL OR entity_id = ?)
+          AND COALESCE(delete_status, 0) = 0
+        ORDER BY id ASC LIMIT 1
+      `).get(tenantId, exp.business_entity_id || null, exp.business_entity_id || null)
+        || db.prepare(`
+          SELECT * FROM ecom_stores
+          WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+          ORDER BY id ASC LIMIT 1
+        `).get(tenantId);
+
+      if (storeRow) {
+        let storeTheme = {};
+        try { storeTheme = storeRow.storefront_theme_json ? JSON.parse(storeRow.storefront_theme_json) : {}; } catch (_) {}
+        const resolvedBrandColor = storeRow.brand_color || storeTheme.primaryColor || payload?.experience?.theme?.primaryColor || "#0F766E";
+        const resolvedLogoUrl = storeRow.logo_url || storeTheme.logoUrl || payload?.experience?.theme?.logoUrl || null;
+        const resolvedBannerUrl = storeRow.banner_url || storeTheme.coverImageUrl || payload?.experience?.theme?.coverImageUrl || null;
+
+        storeConfig = {
+          id: storeRow.id,
+          storeSlug: storeRow.store_slug,
+          storeName: storeRow.store_name,
+          legalName: storeRow.legal_name,
+          gstin: storeRow.gstin || null,
+          stateCode: storeRow.state_code || "MH",
+          stateName: storeRow.state_name || "Maharashtra",
+          currency: storeRow.currency || "INR",
+          taxInclusiveDefault: Number(storeRow.tax_inclusive_default || 0) === 1,
+          allowCod: Number(storeRow.allow_cod ?? 1) === 1,
+          codFee: Number(storeRow.cod_fee || 0),
+          codMaxAmount: storeRow.cod_max_amount !== null && storeRow.cod_max_amount !== undefined ? Number(storeRow.cod_max_amount) : null,
+          allowStorePickup: Number(storeRow.allow_store_pickup ?? 1) === 1,
+          flatShippingFee: Number(storeRow.flat_shipping_fee || 0),
+          freeShippingThreshold: storeRow.free_shipping_threshold !== null && storeRow.free_shipping_threshold !== undefined ? Number(storeRow.free_shipping_threshold) : null,
+          returnWindowDays: Number(storeRow.return_window_days || 7),
+          supportPhone: storeRow.support_phone || null,
+          supportEmail: storeRow.support_email || null,
+          logoUrl: resolvedLogoUrl,
+          bannerUrl: resolvedBannerUrl,
+          brandColor: resolvedBrandColor
+        };
+
+        if (payload?.experience) {
+          payload.experience.name = storeRow.store_name || payload.experience.name;
+          payload.experience.theme = {
+            ...(payload.experience.theme || {}),
+            primaryColor: resolvedBrandColor,
+            ...(resolvedLogoUrl ? { logoUrl: resolvedLogoUrl } : {}),
+            ...(resolvedBannerUrl ? { coverImageUrl: resolvedBannerUrl } : {})
+          };
+        }
+      }
+    } catch (_) {}
+  }
+
   return {
     ...payload,
     experience: {
@@ -712,6 +818,7 @@ function enrichPublicExperienceExtras(exp, payload) {
       pricingMode,
       faqs
     },
+    storeConfig,
     ratePlans,
     addOns,
     faqs,
@@ -1073,10 +1180,14 @@ function getCatalogItems(slug, query = {}) {
 
   // Standard Catalog Items query
   let sql = `
-    SELECT i.*, c.name as category_name
+    SELECT i.*, c.name as category_name, mts.tax_rate as master_tax_rate
     FROM catalog_items i
     LEFT JOIN catalog_categories c ON i.category_id = c.id
-    WHERE i.tenant_id = ? AND i.is_active = 1
+    LEFT JOIN master_tax_slabs mts ON mts.id = i.master_tax_slab_id
+    WHERE i.tenant_id = ?
+      AND COALESCE(i.is_active, 1) = 1
+      AND COALESCE(i.active_status, 1) = 1
+      AND COALESCE(i.delete_status, 0) = 0
   `;
   const params = [expTenantId];
 
@@ -1150,8 +1261,8 @@ function getCatalogItems(slug, query = {}) {
     // Also include media from catalog_item_media if available
     try {
       const dbMedia = db.prepare(`
-        SELECT media_url, caption, is_primary FROM catalog_item_media
-        WHERE catalog_item_id = ? AND delete_status = 0
+        SELECT COALESCE(media_url, image_url) as media_url, caption, is_primary FROM catalog_item_media
+        WHERE catalog_item_id = ? AND COALESCE(delete_status, 0) = 0
         ORDER BY is_primary DESC, sort_order ASC, id ASC
       `).all(item.id);
       for (const m of dbMedia) {
@@ -1165,7 +1276,51 @@ function getCatalogItems(slug, query = {}) {
       }
     } catch (_) {}
 
-    const variants = getVariantsStmt.all(item.id);
+    const legacyVariants = getVariantsStmt.all(item.id);
+    let ecomVariants = [];
+    try {
+      const rawEcomVars = db.prepare(`
+        SELECT v.*, COALESCE(SUM(b.available_qty), 0) AS available_qty
+        FROM ecom_product_variants v
+        LEFT JOIN ecom_inventory_balances b ON b.variant_id = v.id AND b.tenant_id = v.tenant_id
+        WHERE v.catalog_item_id = ? AND v.tenant_id = ?
+          AND COALESCE(v.delete_status, 0) = 0 AND v.status = 'ACTIVE'
+        GROUP BY v.id
+        ORDER BY v.is_default DESC, v.id ASC
+      `).all(item.id, expTenantId);
+      ecomVariants = rawEcomVars.map((v) => {
+        let options = {};
+        try { options = v.option_values_json ? JSON.parse(v.option_values_json) : {}; } catch (_) {}
+        return {
+          id: v.id,
+          variantId: v.id,
+          sku: v.sku,
+          title: v.title,
+          name: v.title,
+          price: Number(v.selling_price ?? item.base_price ?? 0),
+          sellingPrice: Number(v.selling_price ?? item.base_price ?? 0),
+          compareAtPrice: v.compare_at_price !== null && v.compare_at_price !== undefined ? Number(v.compare_at_price) : null,
+          options,
+          optionValues: options,
+          stockOnHand: Number(v.available_qty || 0),
+          availableQty: Number(v.available_qty || 0),
+          trackInventory: Number(v.track_inventory ?? 1) === 1,
+          allowBackorder: Number(v.allow_backorder || 0) === 1,
+          imageUrl: v.image_url || null,
+          isDefault: Number(v.is_default || 0) === 1
+        };
+      });
+    } catch (_) {}
+
+    const variants = ecomVariants.length > 0 ? ecomVariants : legacyVariants;
+    const stockQty = ecomVariants.length > 0
+      ? ecomVariants.reduce((sum, v) => sum + Number(v.availableQty || 0), 0)
+      : Number(item.stock_qty ?? item.stock_quantity ?? 0);
+    const resolvedTaxRate = Number(item.gst_percent) > 0
+      ? Number(item.gst_percent)
+      : (Number(item.tax_rate) > 0
+        ? Number(item.tax_rate)
+        : (Number(item.master_tax_rate) > 0 ? Number(item.master_tax_rate) : 0));
 
     return {
       id: item.id,
@@ -1173,16 +1328,23 @@ function getCatalogItems(slug, query = {}) {
       name: item.title,
       itemType: item.item_type,
       sku: item.sku,
+      brand: item.brand || null,
       shortDescription: item.short_description,
       description: item.description,
       price: Number(item.base_price) || 0,
       basePrice: Number(item.base_price) || 0,
-      taxRate: Number(item.tax_rate) || 0,
+      mrpPrice: item.mrp_price !== undefined && item.mrp_price !== null ? Number(item.mrp_price) : null,
+      taxRate: resolvedTaxRate,
+      gstPercent: resolvedTaxRate,
+      hsnSacCode: item.hsn_sac_code || null,
+      isTaxInclusive: Number(item.is_tax_inclusive || 0) === 1,
       categoryId: item.category_id,
       categoryName: item.category_name,
       images,
       primaryImageUrl: images[0]?.url || item.image_url || null,
       variants,
+      stockQty,
+      inventoryTracking: Number(item.inventory_tracking ?? item.track_inventory ?? 1) === 1,
       isSoldOutToday: Number(item.is_sold_out_today) || 0,
       allowRateDiscussion: Number(item.allow_rate_discussion) === 1,
       allowRateNegotiation: Number(item.allow_rate_discussion) === 1,
@@ -2361,6 +2523,7 @@ function calculatePublicQuote(slug, payload = {}) {
 
   const resolvedPayload = {
     ...payload,
+    domainType: payload.domainType || experience.domainType || undefined,
     propertyId: payload.propertyId || linkedProperty?.id || undefined
   };
 
@@ -2458,6 +2621,9 @@ function getVisitorActivity(slug, { sessionToken = null, phone = null } = {}) {
     }
   } catch (_) {}
 
+  const expDomain = String(experience.domainType || experience.domain_type || "").toUpperCase();
+  const isStorefrontExp = ["RETAIL_ECOM", "B2B_WHOLESALE", "RETAIL", "ECOMMERCE"].includes(expDomain);
+
   const items = txns.map((t) => {
     const meta = (() => {
       try {
@@ -2468,34 +2634,78 @@ function getVisitorActivity(slug, { sessionToken = null, phone = null } = {}) {
     })();
 
     const fStatus = String(t.fulfillment_status || "NEW").toUpperCase();
-    const isConfirmed = ["CONFIRMED", "CHECKED_IN", "COMPLETED"].includes(fStatus);
-    const hasRateLocked = Boolean(t.payment_status === "PAID" || isConfirmed);
+    const fStage = String(t.fulfillment_stage || fStatus || "PLACED").toUpperCase();
+    const isStoreOrder = isStorefrontExp || t.store_id !== null && t.store_id !== undefined || String(t.transaction_type || "").toUpperCase() === "ORDER";
+
+    let timeline;
+    let fulfillmentLabel = fStatus;
+    let receiptUrl = `/api/v1/public/receipt/${encodeURIComponent(t.reference_code)}`;
+    let trackingInfo = null;
+
+    if (isStoreOrder) {
+      const stageUpper = fStage;
+      const isPacked = ["PACKED", "PARTIALLY_SHIPPED", "SHIPPED", "DELIVERED", "COMPLETED"].includes(stageUpper);
+      const isShipped = ["PARTIALLY_SHIPPED", "SHIPPED", "DELIVERED", "COMPLETED"].includes(stageUpper);
+      const isDelivered = ["DELIVERED", "COMPLETED"].includes(stageUpper);
+      fulfillmentLabel = stageUpper === "NEW" ? "PLACED" : stageUpper;
+      timeline = [
+        { key: "PLACED", label: "Placed", done: true },
+        { key: "PACKED", label: "Packed", done: isPacked },
+        { key: "SHIPPED", label: "Shipped", done: isShipped },
+        { key: "DELIVERED", label: "Delivered", done: isDelivered }
+      ];
+      receiptUrl = `/api/v1/public/x/${encodeURIComponent(slug)}/orders/${encodeURIComponent(t.reference_code)}/invoice`;
+      try {
+        const sh = db.prepare(`
+          SELECT shipment_number, courier_name, awb_number, tracking_url, status
+          FROM ecom_shipments
+          WHERE transaction_id = ? AND tenant_id = ?
+          ORDER BY id DESC LIMIT 1
+        `).get(t.id, tenantId);
+        if (sh) {
+          trackingInfo = {
+            shipmentNumber: sh.shipment_number,
+            courierName: sh.courier_name,
+            awbNumber: sh.awb_number,
+            trackingUrl: sh.tracking_url || null,
+            status: sh.status
+          };
+        }
+      } catch (_) {}
+    } else {
+      const isConfirmed = ["CONFIRMED", "CHECKED_IN", "COMPLETED"].includes(fStatus);
+      const hasRateLocked = Boolean(t.payment_status === "PAID" || isConfirmed);
+      timeline = [
+        { key: "REQUEST_LOGGED", label: "Request Logged", done: true },
+        { key: "RATE_LOCKED", label: "Rate Locked", done: hasRateLocked },
+        { key: "CONFIRMED", label: "Confirmed / Check-In", done: isConfirmed }
+      ];
+    }
 
     return {
       id: t.id,
       referenceCode: t.reference_code,
-      title: meta.selectedItemTitle || meta.experienceName || t.transaction_type || "Reservation",
-      customerName: t.customer_name || session?.visitor_name || "Guest",
+      title: meta.selectedItemTitle || meta.experienceName || t.transaction_type || (isStoreOrder ? "Store Order" : "Reservation"),
+      customerName: t.customer_name || session?.visitor_name || "Customer",
       customerPhone: t.customer_phone,
       checkIn: t.service_date || null,
       checkOut: t.service_end_date || null,
       subtotal: Number(t.subtotal_amount || 0),
       addonsAmount: Number(t.addons_amount || 0),
       discountAmount: Number(t.discount_amount || 0),
+      shippingFee: Number(t.shipping_fee || 0),
       taxAmount: Number(t.tax_amount || 0),
       grandTotal: Number(t.grand_total || 0),
       currency: t.currency || "INR",
       paymentStatus: t.payment_status || "UNPAID",
-      fulfillmentStatus: fStatus,
-      receiptUrl: `/api/v1/public/receipt/${encodeURIComponent(t.reference_code)}`,
-      directionsUrl: linkedProperty?.directionsUrl || null,
+      fulfillmentStatus: fulfillmentLabel,
+      isStoreOrder,
+      receiptUrl,
+      trackingInfo,
+      directionsUrl: isStoreOrder ? null : (linkedProperty?.directionsUrl || null),
       businessPhone: linkedProperty?.phone || null,
       createdAt: t.created_at,
-      timeline: [
-        { key: "REQUEST_LOGGED", label: "Request Logged", done: true },
-        { key: "RATE_LOCKED", label: "Rate Locked", done: hasRateLocked },
-        { key: "CONFIRMED", label: "Confirmed / Check-In", done: isConfirmed }
-      ]
+      timeline
     };
   });
 

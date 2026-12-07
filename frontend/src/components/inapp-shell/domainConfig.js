@@ -31,16 +31,18 @@ export function resolveDomainShellConfig(experience = {}, offerings = []) {
       domain,
       isStorefront: true,
       pricingMode: 'PER_UNIT_MOQ',
-      offeringsTabLabel: isWholesale ? 'Catalog' : 'Shop',
+      exploreTabLabel: isWholesale ? 'Catalog' : 'Shop',
+      offeringsTabLabel: 'Categories',
+      cartTabLabel: 'Cart',
       activityTabLabel: 'My Orders',
       unitSingular: 'item',
       unitPlural: 'items',
       itemPluralLabel: 'products',
-      quantityLabel: 'Items',
-      guestLabel: 'Recipients',
+      quantityLabel: 'Qty',
+      guestLabel: 'Customers',
       showGuestStepper: false,
       calendarMode: 'NONE',
-      ctaActionLabel: 'Add to Bag',
+      ctaActionLabel: 'Add to Cart',
       emptyOfferingsText: 'No products available in this store right now.'
     };
   }

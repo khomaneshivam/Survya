@@ -140,17 +140,32 @@ export default function EcomProcurementPage() {
 
           <form onSubmit={handleCreatePo} className="sarvya-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <h4 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}><Plus size={14} /> Create Purchase Order</h4>
-            <select className="sarvya-select" required value={poForm.supplier_id} onChange={(e) => setPoForm({ ...poForm, supplier_id: e.target.value })}>
-              <option value="">Select Supplier *</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.supplier_code})</option>)}
-            </select>
-            <select className="sarvya-select" required value={poForm.variant_id} onChange={(e) => setPoForm({ ...poForm, variant_id: e.target.value })}>
-              <option value="">Select Variant SKU *</option>
-              {allVariants.map((v) => <option key={v.id} value={v.id}>{v.sku} — {v.productTitle}</option>)}
-            </select>
-            <input className="sarvya-input" type="number" min="1" required placeholder="Quantity" value={poForm.ordered_qty} onChange={(e) => setPoForm({ ...poForm, ordered_qty: e.target.value })} />
-            <input className="sarvya-input" type="number" step="0.01" placeholder="Unit Cost ₹ (blank = current cost)" value={poForm.unit_cost} onChange={(e) => setPoForm({ ...poForm, unit_cost: e.target.value })} />
-            <input className="sarvya-input" type="number" step="0.01" placeholder="Freight Cost ₹" value={poForm.freight_cost} onChange={(e) => setPoForm({ ...poForm, freight_cost: e.target.value })} />
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Supplier *</label>
+              <select className="sarvya-select" required value={poForm.supplier_id} onChange={(e) => setPoForm({ ...poForm, supplier_id: e.target.value })} style={{ width: '100%' }}>
+                <option value="">Select Supplier *</option>
+                {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.supplier_code})</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Variant SKU *</label>
+              <select className="sarvya-select" required value={poForm.variant_id} onChange={(e) => setPoForm({ ...poForm, variant_id: e.target.value })} style={{ width: '100%' }}>
+                <option value="">Select Variant SKU *</option>
+                {allVariants.map((v) => <option key={v.id} value={v.id}>{v.sku} — {v.productTitle}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Quantity *</label>
+              <input className="sarvya-input" type="number" min="1" required placeholder="e.g. 25" value={poForm.ordered_qty} onChange={(e) => setPoForm({ ...poForm, ordered_qty: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Unit Cost ₹</label>
+              <input className="sarvya-input" type="number" step="0.01" placeholder="Blank = current SKU cost" value={poForm.unit_cost} onChange={(e) => setPoForm({ ...poForm, unit_cost: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Extra / Freight Charges ₹</label>
+              <input className="sarvya-input" type="number" step="0.01" placeholder="0" value={poForm.freight_cost} onChange={(e) => setPoForm({ ...poForm, freight_cost: e.target.value })} style={{ width: '100%' }} />
+            </div>
             <button type="submit" className="sarvya-btn sarvya-btn-primary">Issue Purchase Order</button>
           </form>
         </div>
@@ -168,11 +183,26 @@ export default function EcomProcurementPage() {
           </div>
           <form onSubmit={handleCreateSupplier} className="sarvya-card" style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <h4 style={{ margin: 0 }}>Add Supplier</h4>
-            <input className="sarvya-input" required placeholder="Vendor Name *" value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} />
-            <input className="sarvya-input" placeholder="Contact Person" value={supForm.contact_name} onChange={(e) => setSupForm({ ...supForm, contact_name: e.target.value })} />
-            <input className="sarvya-input" placeholder="Phone" value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })} />
-            <input className="sarvya-input" placeholder="GSTIN" value={supForm.gstin} onChange={(e) => setSupForm({ ...supForm, gstin: e.target.value })} />
-            <input className="sarvya-input" placeholder="State Code (e.g. MH)" value={supForm.state_code} onChange={(e) => setSupForm({ ...supForm, state_code: e.target.value })} />
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Vendor Name *</label>
+              <input className="sarvya-input" required placeholder="e.g. Konkan Textiles Ltd" value={supForm.name} onChange={(e) => setSupForm({ ...supForm, name: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Contact Person</label>
+              <input className="sarvya-input" placeholder="Contact name" value={supForm.contact_name} onChange={(e) => setSupForm({ ...supForm, contact_name: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Phone Number</label>
+              <input className="sarvya-input" placeholder="Phone" value={supForm.phone} onChange={(e) => setSupForm({ ...supForm, phone: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>GSTIN</label>
+              <input className="sarvya-input" placeholder="15-character GSTIN" value={supForm.gstin} onChange={(e) => setSupForm({ ...supForm, gstin: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>State Code</label>
+              <input className="sarvya-input" placeholder="e.g. MH" value={supForm.state_code} onChange={(e) => setSupForm({ ...supForm, state_code: e.target.value })} style={{ width: '100%' }} />
+            </div>
             <button type="submit" className="sarvya-btn sarvya-btn-primary">Save Supplier</button>
           </form>
         </div>

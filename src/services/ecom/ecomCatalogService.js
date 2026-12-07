@@ -402,6 +402,56 @@ function updateProduct(tenantId = 1, storeId, productId, data = {}, actorUserId 
     numericTenantId
   );
 
+  // Sync product gallery/media URLs when provided
+  if (Array.isArray(data.gallery)) {
+    const cleanUrls = data.gallery
+      .map((entry) => (typeof entry === "string" ? entry : entry?.image_url || entry?.media_url || entry?.url || "").trim())
+      .filter(Boolean);
+    db.prepare(`
+      UPDATE catalog_item_media
+      SET delete_status = 1, active_status = 0, updated_at = CURRENT_TIMESTAMP
+      WHERE tenant_id = ? AND catalog_item_id = ? AND COALESCE(delete_status, 0) = 0
+    `).run(numericTenantId, existing.id);
+
+    const primaryUrl = data.image_url !== undefined ? data.image_url : (cleanUrls[0] || null);
+    const orderedUrls = primaryUrl
+      ? [primaryUrl, ...cleanUrls.filter((u) => u !== primaryUrl)]
+      : cleanUrls;
+
+    for (let idx = 0; idx < orderedUrls.length; idx++) {
+      db.prepare(`
+        INSERT INTO catalog_item_media (tenant_id, catalog_item_id, media_type, media_url, image_url, is_primary, display_order, sort_order)
+        VALUES (?, ?, 'IMAGE', ?, ?, ?, ?, ?)
+      `).run(numericTenantId, existing.id, orderedUrls[idx], orderedUrls[idx], idx === 0 ? 1 : 0, idx, idx);
+    }
+    db.prepare("UPDATE catalog_items SET image_url = ?, gallery_json = ? WHERE id = ? AND tenant_id = ?")
+      .run(primaryUrl || null, JSON.stringify(orderedUrls), existing.id, numericTenantId);
+  } else if (data.image_url !== undefined) {
+    const cleanImg = String(data.image_url || "").trim() || null;
+    if (cleanImg) {
+      const existsMedia = db.prepare(`
+        SELECT id FROM catalog_item_media
+        WHERE tenant_id = ? AND catalog_item_id = ? AND (media_url = ? OR image_url = ?) AND COALESCE(delete_status, 0) = 0
+        LIMIT 1
+      `).get(numericTenantId, existing.id, cleanImg, cleanImg);
+      if (!existsMedia) {
+        db.prepare(`
+          UPDATE catalog_item_media SET is_primary = 0
+          WHERE tenant_id = ? AND catalog_item_id = ? AND COALESCE(delete_status, 0) = 0
+        `).run(numericTenantId, existing.id);
+        db.prepare(`
+          INSERT INTO catalog_item_media (tenant_id, catalog_item_id, media_type, media_url, image_url, is_primary, display_order, sort_order)
+          VALUES (?, ?, 'IMAGE', ?, ?, 1, 0, 0)
+        `).run(numericTenantId, existing.id, cleanImg, cleanImg);
+      } else {
+        db.prepare(`
+          UPDATE catalog_item_media SET is_primary = CASE WHEN id = ? THEN 1 ELSE 0 END
+          WHERE tenant_id = ? AND catalog_item_id = ? AND COALESCE(delete_status, 0) = 0
+        `).run(existsMedia.id, numericTenantId, existing.id);
+      }
+    }
+  }
+
   return getProductById(numericTenantId, existing.id, storeId);
 }
 
@@ -553,9 +603,31 @@ function updateVariant(tenantId = 1, variantId, data = {}, actorUserId = "system
     throw err;
   }
 
+  let nextSku = existing.sku;
+  if (data.sku && String(data.sku).trim() !== existing.sku) {
+    const cleanSku = String(data.sku).trim().slice(0, 96);
+    const conflict = db.prepare(`
+      SELECT id FROM ecom_product_variants
+      WHERE tenant_id = ? AND store_id = ? AND sku = ? AND id != ? AND COALESCE(delete_status, 0) = 0
+      LIMIT 1
+    `).get(numericTenantId, existing.store_id, cleanSku, variantId);
+    if (conflict) {
+      const err = new Error(`SKU "${cleanSku}" already exists in this store.`);
+      err.statusCode = 409;
+      throw err;
+    }
+    nextSku = cleanSku;
+  }
+
+  let normalizedOptions = existing.option_values_json;
+  if (data.options !== undefined) {
+    normalizedOptions = JSON.stringify(data.options && typeof data.options === "object" ? data.options : {});
+  }
+
   db.prepare(`
     UPDATE ecom_product_variants
-    SET title = ?,
+    SET sku = ?,
+        title = ?,
         barcode = ?,
         option_values_json = ?,
         selling_price = ?,
@@ -566,13 +638,15 @@ function updateVariant(tenantId = 1, variantId, data = {}, actorUserId = "system
         track_inventory = ?,
         allow_backorder = ?,
         low_stock_threshold = ?,
+        image_url = ?,
         status = ?,
         updated_by = ?
     WHERE id = ? AND tenant_id = ?
   `).run(
+    nextSku,
     data.title ?? existing.title,
     data.barcode !== undefined ? data.barcode : existing.barcode,
-    data.options !== undefined ? JSON.stringify(data.options) : existing.option_values_json,
+    normalizedOptions,
     data.selling_price !== undefined ? Number(data.selling_price) : existing.selling_price,
     data.compare_at_price !== undefined ? data.compare_at_price : existing.compare_at_price,
     data.cost_price !== undefined ? Number(data.cost_price) : existing.cost_price,
@@ -581,6 +655,7 @@ function updateVariant(tenantId = 1, variantId, data = {}, actorUserId = "system
     data.track_inventory !== undefined ? (data.track_inventory ? 1 : 0) : existing.track_inventory,
     data.allow_backorder !== undefined ? (data.allow_backorder ? 1 : 0) : existing.allow_backorder,
     data.low_stock_threshold !== undefined ? Number(data.low_stock_threshold) : existing.low_stock_threshold,
+    data.image_url !== undefined ? (String(data.image_url || "").trim() || null) : existing.image_url,
     data.status ? String(data.status).toUpperCase() : existing.status,
     String(actorUserId),
     variantId,

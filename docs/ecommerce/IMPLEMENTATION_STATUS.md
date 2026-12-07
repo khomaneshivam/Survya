@@ -43,6 +43,7 @@
   - [x] `tests/ecom_05_procurement_costing.test.js` (T41–T50)
   - [x] `tests/ecom_06_orders_shipments_returns.test.js` (T51–T60)
   - [x] `tests/ecom_07_analytics_workflows_e2e.test.js` (T61–T70)
+  - [x] `tests/ecom_08_storefront_bugfixes.test.js` (T71–T75: Auto-Provisioned `/x/:slug` Storefront & Branding Sync, Qty × Price × 18% GST & Shipping Threshold Math, Product/Multi-Attribute Variant Edit & Gallery Sync, Multi-SKU Manual Orders, Demo Turn Non-Repetition & 6-Digit Pincode Validation)
 - [x] **Layer 8: Final Documentation & Handoff**
   - [x] User Guide (`docs/ecommerce/USER_GUIDE.md`) & Implementation Status (`docs/ecommerce/IMPLEMENTATION_STATUS.md`)
 
@@ -54,8 +55,8 @@ Run in Windows PowerShell on your laptop (`d:\whatsapp_bulk`):
 ```powershell
 cd d:\whatsapp_bulk
 npm test
-# Or run only the 70 new E-Commerce ERP tests:
-node scripts/run-tests.js tests/ecom_01_capabilities_rbac.test.js tests/ecom_02_catalog_variants_csv.test.js tests/ecom_03_pricing_coupons_tax.test.js tests/ecom_04_inventory_concurrency.test.js tests/ecom_05_procurement_costing.test.js tests/ecom_06_orders_shipments_returns.test.js tests/ecom_07_analytics_workflows_e2e.test.js
+# Or run only the E-Commerce ERP & Storefront Fix tests:
+node scripts/run-tests.js tests/ecom_01_capabilities_rbac.test.js tests/ecom_02_catalog_variants_csv.test.js tests/ecom_03_pricing_coupons_tax.test.js tests/ecom_04_inventory_concurrency.test.js tests/ecom_05_procurement_costing.test.js tests/ecom_06_orders_shipments_returns.test.js tests/ecom_07_analytics_workflows_e2e.test.js tests/ecom_08_storefront_bugfixes.test.js
 
 cd d:\whatsapp_bulk\frontend
 npm run lint; npm run build

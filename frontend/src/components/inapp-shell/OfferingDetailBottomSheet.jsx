@@ -94,19 +94,20 @@ export default function OfferingDetailBottomSheet({
     ? offerResult.negotiationId
     : (activeNegotiation && String(activeNegotiation.offeringId) === String(offering?.id) ? activeNegotiation.negotiationId : undefined);
 
-  // Live quote recalculation on plan / add-on / negotiation change
+  // Live quote recalculation on plan / add-on / variant / quantity change
   useEffect(() => {
     if (!isOpen || !offering || !slug) return undefined;
+    const activeVariantId = selectedVariant?.variantId || selectedVariant?.id || null;
     if (isPreview) {
-      const base = Number(offering.price ?? offering.basePrice ?? 0);
+      const base = Number(selectedVariant?.price ?? selectedVariant?.selling_price ?? offering.price ?? offering.basePrice ?? 0);
       const chosenPlan = ratePlans.find((rp) => String(rp.id) === String(ratePlanId));
       const planSurcharge = getMealPlanNightlySurcharge(chosenPlan, base);
-      const nights = stayNights;
+      const nights = domainCfg.calendarMode === 'RANGE' ? stayNights : 1;
       const addonsSub = addOns
         .filter((a) => addonIds.includes(a.id))
         .reduce((sum, a) => sum + Number(a.price || 0), 0);
       const sub = (base + planSurcharge) * nights * sheetQty + addonsSub;
-      const gstPct = Number(offering.taxRate || 12);
+      const gstPct = Number(offering.gstPercent ?? offering.taxRate ?? (domainCfg.isStorefront ? 0 : 12));
       const gst = Math.round(((sub * gstPct) / 100) * 100) / 100;
       setLiveQuote({
         nights,
@@ -132,6 +133,8 @@ export default function OfferingDetailBottomSheet({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         offeringId: offering.id,
+        itemId: offering.id,
+        variantId: activeVariantId || undefined,
         roomTypeId: offering.roomTypeId || offering.room_type_id || undefined,
         checkIn: checkIn || undefined,
         checkOut: checkOut || undefined,
@@ -155,7 +158,7 @@ export default function OfferingDetailBottomSheet({
       });
 
     return () => { active = false; };
-  }, [isOpen, offering?.id, slug, isPreview, checkIn, checkOut, stayNights, sheetQty, adults, ratePlanId, JSON.stringify(addonIds), activeNegId]);
+  }, [isOpen, offering?.id, selectedVariant?.variantId, selectedVariant?.id, slug, isPreview, checkIn, checkOut, stayNights, sheetQty, adults, ratePlanId, JSON.stringify(addonIds), activeNegId]);
 
   if (!isOpen || !offering) return null;
 
@@ -623,7 +626,11 @@ export default function OfferingDetailBottomSheet({
           {liveQuote && (
             <div style={{ background: '#F8FAFC', borderRadius: '12px', border: '1px solid #E2E8F0', padding: '12px', fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '5px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                <span>Subtotal ({displayNights} {displayNightUnit} × {sheetQty})</span>
+                <span>
+                  {domainCfg.calendarMode === 'RANGE'
+                    ? `Subtotal (${displayNights} ${displayNightUnit} × ${sheetQty})`
+                    : `Subtotal (${sheetQty} ${sheetQty === 1 ? (domainCfg.unitSingular || 'item') : (domainCfg.unitPlural || 'items')})`}
+                </span>
                 <strong>{formatMoney(liveQuote.itemsSubtotal ?? liveQuote.netSubtotal, liveQuote.currency)}</strong>
               </div>
               {Number(liveQuote.negotiatedSavings || 0) > 0 && (
@@ -639,7 +646,7 @@ export default function OfferingDetailBottomSheet({
                 </div>
               )}
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
-                <span>GST ({liveQuote.gstPercent ?? liveQuote.taxPercent ?? 12}%)</span>
+                <span>GST ({liveQuote.gstPercent ?? liveQuote.taxPercent ?? offering.gstPercent ?? offering.taxRate ?? (domainCfg.isStorefront ? 0 : 12)}%)</span>
                 <strong>+{formatMoney(liveQuote.totalGst, liveQuote.currency)}</strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '6px', borderTop: '1px solid #E2E8F0', fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
@@ -670,7 +677,11 @@ export default function OfferingDetailBottomSheet({
               justifyContent: 'space-between'
             }}
           >
-            <span>{initialSelectedQty > 0 ? `Update ${sheetQty} × ${offering.title || offering.name}` : `Add ${sheetQty} × ${offering.title || offering.name}`}</span>
+            <span>
+              {domainCfg.isStorefront
+                ? (initialSelectedQty > 0 ? `Update Cart (${sheetQty})` : `Add to Cart · ${sheetQty} × ${selectedVariant?.title || offering.title || offering.name}`)
+                : (initialSelectedQty > 0 ? `Update ${sheetQty} × ${offering.title || offering.name}` : `Add ${sheetQty} × ${offering.title || offering.name}`)}
+            </span>
             <span>{formatMoney(displayTotal, offering.currency)}</span>
           </button>
         </div>

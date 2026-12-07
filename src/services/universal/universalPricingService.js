@@ -44,7 +44,19 @@ function getMasterUnit(tenantId, unitId) {
  */
 function calculateCartQuote(tenantId = 1, options = {}) {
   const numericTenantId = Number(tenantId) || 1;
-  const rawItems = Array.isArray(options.items) ? options.items : (options.itemId ? [{ itemId: options.itemId, quantity: options.quantity || 1 }] : []);
+  const fallbackItemId = options.itemId || options.offeringId || options.catalogItemId || options.id || null;
+  const rawItems = Array.isArray(options.items)
+    ? options.items
+    : (fallbackItemId
+      ? [{
+          itemId: fallbackItemId,
+          offeringId: options.offeringId || fallbackItemId,
+          catalogItemId: options.catalogItemId || fallbackItemId,
+          variantId: options.variantId || null,
+          variantSku: options.variantSku || null,
+          quantity: options.quantity || 1
+        }]
+      : []);
   const rawAddons = Array.isArray(options.addOns) ? options.addOns : (options.addonId ? [{ addonId: options.addonId, quantity: 1 }] : []);
   const promoCode = options.promoCode ? String(options.promoCode).trim().toUpperCase() : null;
 
@@ -70,6 +82,8 @@ function calculateCartQuote(tenantId = 1, options = {}) {
   const processedItems = [];
 
   for (const raw of rawItems) {
+    const resolvedItemId = Number(raw.itemId || raw.offeringId || raw.catalogItemId || raw.id);
+    if (!resolvedItemId) continue;
     const item = db.prepare(`
       SELECT i.*, mc.name as master_category_name, mu.name as master_unit_name, mu.unit_symbol as master_unit_symbol,
              mt.tax_rate as master_tax_rate, mt.cgst_rate, mt.sgst_rate, mt.igst_rate
@@ -78,7 +92,7 @@ function calculateCartQuote(tenantId = 1, options = {}) {
       LEFT JOIN master_units mu ON mu.id = i.master_unit_id AND mu.delete_status = 0
       LEFT JOIN master_tax_slabs mt ON mt.id = i.master_tax_slab_id AND mt.delete_status = 0
       WHERE i.tenant_id = ? AND i.id = ? AND i.delete_status = 0
-    `).get(numericTenantId, raw.itemId);
+    `).get(numericTenantId, resolvedItemId);
 
     if (!item) continue;
 
@@ -141,8 +155,22 @@ function calculateCartQuote(tenantId = 1, options = {}) {
       }
     }
 
-    // Check variant override if sku passed
-    if (raw.variantSku) {
+    // Check variant override if variantId or sku passed
+    if (raw.variantId) {
+      try {
+        const ecomVar = db.prepare(`
+          SELECT id, sku, title, selling_price FROM ecom_product_variants
+          WHERE id = ? AND catalog_item_id = ? AND tenant_id = ? AND COALESCE(delete_status, 0) = 0
+          LIMIT 1
+        `).get(Number(raw.variantId), item.id, numericTenantId);
+        if (ecomVar) {
+          if (ecomVar.selling_price !== undefined && ecomVar.selling_price !== null) {
+            unitBasePrice = Number(ecomVar.selling_price);
+          }
+          variantName = ecomVar.title || ecomVar.sku;
+        }
+      } catch (_) {}
+    } else if (raw.variantSku) {
       let variants = [];
       try {
         variants = typeof item.variants_json === "string" ? JSON.parse(item.variants_json || "[]") : (item.variants_json || []);
@@ -416,6 +444,11 @@ function calculateCartQuote(tenantId = 1, options = {}) {
     balanceDueLater = Math.max(0, grandTotal - depositDueNow);
   }
 
+  const uniqueTaxRates = [...new Set(processedItems.map((p) => Number(p.gstPercent ?? p.taxRate ?? 0)))];
+  const topGstPercent = uniqueTaxRates.length === 1
+    ? uniqueTaxRates[0]
+    : (netSubtotal > 0 ? Math.round((totalGst / netSubtotal) * 10000) / 100 : 0);
+
   return {
     items: processedItems,
     addOns: processedAddons,
@@ -425,6 +458,8 @@ function calculateCartQuote(tenantId = 1, options = {}) {
     itemsSubtotal,
     addonsSubtotal,
     netSubtotal,
+    gstPercent: topGstPercent,
+    taxPercent: topGstPercent,
     totalGst,
     grandTotal,
     depositDueNow,

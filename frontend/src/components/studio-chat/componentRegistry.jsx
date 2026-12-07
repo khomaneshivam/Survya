@@ -345,9 +345,12 @@ export function renderConversationalStep({
     case 'address_collection':
       return (
         <AddressCollectionWidget
+          initialCustomerName={stateData.customerName || stateData.customer_name || stateData.name || ''}
+          initialPhone={stateData.customerPhone || stateData.phone || ''}
           initialAddress={stateData.address || ''}
           initialCity={stateData.city || ''}
           initialPincode={stateData.pincode || ''}
+          serverErrors={serverFieldErrors}
           primaryColor={primaryColor}
           submitting={submitting}
           onSubmit={(vals) => onAction('NEXT', { formValues: vals })}
@@ -688,21 +691,79 @@ function QuickInputWidget({ inputType, placeholder, initialValue, error, primary
   );
 }
 
-function AddressCollectionWidget({ initialAddress, initialCity, initialPincode, primaryColor, submitting, onSubmit }) {
+function AddressCollectionWidget({
+  initialCustomerName = '',
+  initialPhone = '',
+  initialAddress = '',
+  initialCity = '',
+  initialPincode = '',
+  serverErrors = {},
+  primaryColor,
+  submitting,
+  onSubmit
+}) {
+  const [customerName, setCustomerName] = useState(initialCustomerName);
+  const [customerPhone, setCustomerPhone] = useState(initialPhone);
   const [address, setAddress] = useState(initialAddress);
   const [city, setCity] = useState(initialCity);
   const [pincode, setPincode] = useState(initialPincode);
+  const [validationError, setValidationError] = useState('');
+
+  const cleanPhoneDigits = String(customerPhone || '').replace(/\D/g, '');
+  const isPincodeValid = /^\d{6}$/.test(String(pincode || '').trim());
+  const canSubmit = customerName.trim().length >= 2 && cleanPhoneDigits.length >= 10 && address.trim().length >= 4 && city.trim().length >= 2 && isPincodeValid;
+
+  const handleSave = () => {
+    if (customerName.trim().length < 2) {
+      setValidationError('Please enter your full name.');
+      return;
+    }
+    if (cleanPhoneDigits.length < 10) {
+      setValidationError('Please enter a valid 10+ digit phone number.');
+      return;
+    }
+    if (address.trim().length < 4) {
+      setValidationError('Please enter your street / house address.');
+      return;
+    }
+    if (city.trim().length < 2) {
+      setValidationError('Please enter your city.');
+      return;
+    }
+    if (!isPincodeValid) {
+      setValidationError('Please enter a valid 6-digit pincode.');
+      return;
+    }
+    setValidationError('');
+    onSubmit({
+      customerName: customerName.trim(),
+      customerPhone: cleanPhoneDigits,
+      address: address.trim(),
+      city: city.trim(),
+      pincode: pincode.trim()
+    });
+  };
+
+  const serverErrMsg = serverErrors?.customerName || serverErrors?.customerPhone || serverErrors?.address || serverErrors?.city || serverErrors?.pincode || '';
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      <input type="text" placeholder="Street / House Address" value={address} onChange={(e) => setAddress(e.target.value)} style={inputStyle()} />
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '8px' }}>
-        <input type="text" placeholder="City" value={city} onChange={(e) => setCity(e.target.value)} style={inputStyle()} />
-        <input type="text" placeholder="Pincode" value={pincode} onChange={(e) => setPincode(e.target.value)} style={inputStyle()} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+        <input type="text" placeholder="Full Name *" value={customerName} onChange={(e) => { setCustomerName(e.target.value); setValidationError(''); }} style={inputStyle()} />
+        <input type="tel" placeholder="Phone (10 digits) *" value={customerPhone} onChange={(e) => { setCustomerPhone(e.target.value); setValidationError(''); }} style={inputStyle()} />
       </div>
+      <input type="text" placeholder="Street / House Address *" value={address} onChange={(e) => { setAddress(e.target.value); setValidationError(''); }} style={inputStyle()} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '8px' }}>
+        <input type="text" placeholder="City *" value={city} onChange={(e) => { setCity(e.target.value); setValidationError(''); }} style={inputStyle()} />
+        <input type="text" maxLength={6} placeholder="6-digit PIN *" value={pincode} onChange={(e) => { setPincode(e.target.value.replace(/[^\d]/g, '').slice(0, 6)); setValidationError(''); }} style={inputStyle()} />
+      </div>
+      {(validationError || serverErrMsg) && (
+        <div style={{ color: '#dc2626', fontSize: '12px', fontWeight: 500 }}>{validationError || serverErrMsg}</div>
+      )}
       <button
         type="button"
-        disabled={submitting || !address.trim()}
-        onClick={() => onSubmit({ address, city, pincode })}
+        disabled={submitting || !canSubmit}
+        onClick={handleSave}
         style={btnPrimaryStyle(primaryColor)}
       >
         Save Address
@@ -771,9 +832,12 @@ function SummaryCardWidget({
             Dates: <strong>{booking.checkIn} → {booking.checkOut}</strong> ({booking.nights} {booking.nights === 1 ? 'night' : 'nights'})
           </div>
         )}
-        <div>Guests: <strong>{booking.guests}</strong></div>
+        <div>{componentType === 'cart_summary' || booking.isRetailOrder ? 'Qty' : 'Guests'}: <strong>{componentType === 'cart_summary' || booking.isRetailOrder ? booking.quantity : booking.guests}</strong></div>
         {booking.guestName && booking.guestName !== 'Guest' && (
-          <div>Guest: <strong>{booking.guestName}</strong>{booking.guestPhone ? ` (${booking.guestPhone})` : ''}</div>
+          <div>{componentType === 'cart_summary' || booking.isRetailOrder ? 'Customer' : 'Guest'}: <strong>{booking.guestName}</strong>{booking.guestPhone ? ` (${booking.guestPhone})` : ''}</div>
+        )}
+        {booking.address && (
+          <div>Delivery: <strong>{[booking.address, booking.city, booking.pincode].filter(Boolean).join(', ')}</strong></div>
         )}
         {booking.subtotal > 0 && booking.taxAmount > 0 && (
           <div>Subtotal: <strong>₹{booking.subtotal.toLocaleString('en-IN')}</strong> + GST ({booking.taxRate}%): <strong>₹{booking.taxAmount.toLocaleString('en-IN')}</strong></div>

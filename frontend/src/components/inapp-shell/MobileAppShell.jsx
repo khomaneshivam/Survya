@@ -5,6 +5,9 @@ import {
   Grid,
   CalendarCheck2,
   MessageCircle,
+  ShoppingCart,
+  Store,
+  PackageCheck,
   ArrowRight,
   CheckCircle2,
   X
@@ -13,6 +16,7 @@ import { resolveDomainShellConfig, formatMoney, isDarkColor, isMidToneColor } fr
 import ExploreTab from './ExploreTab';
 import GalleryTab from './GalleryTab';
 import OfferingsTab from './OfferingsTab';
+import StoreCartTab from './StoreCartTab';
 import MyActivityTab from './MyActivityTab';
 import ConciergeChatTab from './ConciergeChatTab';
 import OfferingDetailBottomSheet from './OfferingDetailBottomSheet';
@@ -31,6 +35,7 @@ export default function MobileAppShell({
   demoMode = false,
   experience = {},
   linkedProperty = null,
+  storeConfig = null,
   offerings = [],
   ratePlans = [],
   addOns = [],
@@ -115,7 +120,8 @@ export default function MobileAppShell({
   const selectedQuantities = useMemo(() => {
     const map = {};
     selectedItems.forEach((entry) => {
-      map[String(entry.offering.id)] = entry.quantity;
+      const k = String(entry.offering.id);
+      map[k] = (map[k] || 0) + Math.max(1, Number(entry.quantity || 1));
     });
     return map;
   }, [selectedItems]);
@@ -146,9 +152,11 @@ export default function MobileAppShell({
 
   const handleSetOfferingQty = (item, nextQty, extras = {}) => {
     if (!item) return;
-    const qtyNum = Math.max(0, Math.min(20, Number(nextQty || 0)));
+    const qtyNum = Math.max(0, Math.min(99, Number(nextQty || 0)));
+    const keyMatches = (entry) => String(entry.offering.id) === String(item.id) &&
+      String(entry.offering.variantId || '') === String(item.variantId || '');
     setSelectedItems((prev) => {
-      const idx = prev.findIndex((e) => String(e.offering.id) === String(item.id));
+      const idx = prev.findIndex(keyMatches);
       if (qtyNum === 0) {
         if (idx === -1) return prev;
         return prev.filter((_, i) => i !== idx);
@@ -176,7 +184,7 @@ export default function MobileAppShell({
     });
   };
 
-  // Keep sticky quote bar synced live whenever dates/selected rooms/plan/add-ons update
+  // Keep sticky quote bar synced live whenever dates/selected items/plan/add-ons update
   useEffect(() => {
     if (selectedItems.length === 0 || !slug) {
       setLiveQuote(null);
@@ -184,6 +192,10 @@ export default function MobileAppShell({
     }
     const itemsPayload = selectedItems.map((entry) => ({
       offeringId: entry.offering.id,
+      itemId: entry.offering.id,
+      catalogItemId: entry.offering.id,
+      variantId: entry.offering.variantId || undefined,
+      variantSku: entry.offering.variantSku || undefined,
       roomTypeId: entry.offering.roomTypeId || entry.offering.room_type_id || undefined,
       title: entry.offering.title || entry.offering.name,
       quantity: entry.quantity,
@@ -192,18 +204,18 @@ export default function MobileAppShell({
     }));
 
     if (isPreview) {
-      const nights = checkIn && checkOut && checkOut > checkIn
+      const nights = domainCfg.calendarMode === 'RANGE' && checkIn && checkOut && checkOut > checkIn
         ? Math.max(1, Math.round((new Date(checkOut) - new Date(checkIn)) / 86400000))
         : 1;
       const itemsSub = selectedItems.reduce((sum, entry) => {
         const base = Number(entry.offering.price ?? entry.offering.basePrice ?? 0);
-        return sum + base * nights * entry.quantity;
+        return sum + base * (domainCfg.calendarMode === 'RANGE' ? nights : 1) * entry.quantity;
       }, 0);
       const addonsSub = addOns
         .filter((a) => selectedAddOnIds.includes(a.id))
         .reduce((sum, a) => sum + Number(a.price || 0), 0);
       const sub = itemsSub + addonsSub;
-      const gstPct = Number(selectedItems[0]?.offering?.taxRate || 12);
+      const gstPct = Number(selectedItems[0]?.offering?.gstPercent ?? selectedItems[0]?.offering?.taxRate ?? (domainCfg.isStorefront ? 0 : 12));
       const gst = Math.round(((sub * gstPct) / 100) * 100) / 100;
       setLiveQuote({
         nights,
@@ -225,6 +237,8 @@ export default function MobileAppShell({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         offeringId: selectedItems[0].offering.id,
+        itemId: selectedItems[0].offering.id,
+        variantId: selectedItems[0].offering.variantId || undefined,
         roomTypeId: selectedItems[0].offering.roomTypeId || selectedItems[0].offering.room_type_id || undefined,
         items: itemsPayload,
         checkIn: checkIn || undefined,
@@ -247,7 +261,7 @@ export default function MobileAppShell({
 
     return () => { active = false; };
   }, [
-    JSON.stringify(selectedItems.map((e) => [e.offering.id, e.quantity, e.ratePlanId])),
+    JSON.stringify(selectedItems.map((e) => [e.offering.id, e.offering.variantId || null, e.quantity, e.ratePlanId])),
     slug,
     isPreview,
     checkIn,
@@ -294,6 +308,7 @@ export default function MobileAppShell({
 
   const showStickyQuote = Boolean(
     selectedItems.length > 0 &&
+    activeTab !== 'cart' &&
     (activeTab === 'explore' || activeTab === 'gallery' || activeTab === 'offerings')
   );
   const quoteTotal = liveQuote?.grandTotal ?? selectedItems.reduce(
@@ -306,13 +321,21 @@ export default function MobileAppShell({
       ? `${selectedOffering.title || selectedOffering.name}${selectedItems[0].quantity > 1 ? ` ×${selectedItems[0].quantity}` : ''}`
       : '';
 
-  const tabs = [
-    { id: 'explore', label: 'Explore', icon: Compass },
-    { id: 'gallery', label: 'Gallery', icon: Images },
-    { id: 'offerings', label: domainCfg.offeringsTabLabel || 'Offerings', icon: Grid },
-    { id: 'activity', label: domainCfg.activityTabLabel || 'My Activity', icon: CalendarCheck2 },
-    { id: 'chat', label: 'Chat', icon: MessageCircle }
-  ];
+  const tabs = domainCfg.isStorefront
+    ? [
+        { id: 'explore', label: domainCfg.exploreTabLabel || 'Shop', icon: Store },
+        { id: 'offerings', label: domainCfg.offeringsTabLabel || 'Categories', icon: Grid },
+        { id: 'cart', label: totalSelectedUnits > 0 ? `Cart (${totalSelectedUnits})` : 'Cart', icon: ShoppingCart },
+        { id: 'activity', label: domainCfg.activityTabLabel || 'My Orders', icon: PackageCheck },
+        { id: 'chat', label: 'Chat', icon: MessageCircle }
+      ]
+    : [
+        { id: 'explore', label: 'Explore', icon: Compass },
+        { id: 'gallery', label: 'Gallery', icon: Images },
+        { id: 'offerings', label: domainCfg.offeringsTabLabel || 'Offerings', icon: Grid },
+        { id: 'activity', label: domainCfg.activityTabLabel || 'My Activity', icon: CalendarCheck2 },
+        { id: 'chat', label: 'Chat', icon: MessageCircle }
+      ];
 
   return (
     <div style={{ minHeight: '100dvh', width: '100%', background: '#E2E8F0', display: 'flex', justifyContent: 'center', overflowX: 'hidden' }}>
@@ -417,6 +440,7 @@ export default function MobileAppShell({
               isPreview={isPreview}
               experience={experience}
               linkedProperty={linkedProperty}
+              storeConfig={storeConfig}
               offerings={offerings}
               domainCfg={domainCfg}
               checkIn={checkIn}
@@ -463,6 +487,21 @@ export default function MobileAppShell({
               onOpenOfferingSheet={(item) => setSheetOffering(item)}
               onChangeOfferingQty={handleSetOfferingQty}
               onQuickSelectOffering={handleQuickSelectOffering}
+            />
+          )}
+
+          {activeTab === 'cart' && domainCfg.isStorefront && (
+            <StoreCartTab
+              slug={slug}
+              isPreview={isPreview}
+              sessionToken={sessionToken}
+              experience={experience}
+              storeConfig={storeConfig}
+              stateData={stateData}
+              selectedItems={selectedItems}
+              onChangeItemQty={handleSetOfferingQty}
+              onGoToCatalog={() => setActiveTab('offerings')}
+              onOrderCompleted={handleBookingCompleted}
             />
           )}
 
@@ -528,7 +567,7 @@ export default function MobileAppShell({
 
             <button
               type="button"
-              onClick={() => setCheckoutOpen(true)}
+              onClick={() => (domainCfg.isStorefront ? setActiveTab('cart') : setCheckoutOpen(true))}
               style={{
                 flexShrink: 0,
                 padding: '9px 14px',
@@ -544,7 +583,7 @@ export default function MobileAppShell({
                 gap: '5px'
               }}
             >
-              <span>Review &amp; Book</span>
+              <span>{domainCfg.isStorefront ? 'View Cart' : 'Review & Book'}</span>
               <ArrowRight size={14} />
             </button>
           </div>

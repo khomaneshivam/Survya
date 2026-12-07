@@ -1,11 +1,13 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   MapPin,
   ShieldCheck,
   Clock,
   ChevronRight,
   CheckCircle2,
-  Star
+  Star,
+  Search,
+  Truck
 } from 'lucide-react';
 import VisualAvailabilityCalendar from './VisualAvailabilityCalendar';
 import { formatMoney } from './domainConfig';
@@ -15,6 +17,7 @@ export default function ExploreTab({
   isPreview = false,
   experience = {},
   linkedProperty = null,
+  storeConfig = null,
   offerings = [],
   domainCfg = {},
   checkIn,
@@ -32,14 +35,28 @@ export default function ExploreTab({
   onOpenOfferingSheet,
   onGoToOfferings
 }) {
+  const [storeSearch, setStoreSearch] = useState('');
   const theme = experience.theme || {};
-  const primaryColor = theme.primaryColor || '#2F5219';
+  const primaryColor = theme.primaryColor || storeConfig?.brandColor || '#2F5219';
   const accentColor = theme.accentColor || '#15803D';
-  const coverUrl = theme.coverImageUrl || linkedProperty?.coverImageUrl || offerings[0]?.primaryImageUrl || '';
-  const logoUrl = theme.logoUrl || linkedProperty?.logoUrl || '';
+  const coverUrl = theme.coverImageUrl || storeConfig?.bannerUrl || linkedProperty?.coverImageUrl || offerings[0]?.primaryImageUrl || '';
+  const logoUrl = theme.logoUrl || storeConfig?.logoUrl || linkedProperty?.logoUrl || '';
   const trustBadges = Array.isArray(theme.trustBadges) && theme.trustBadges.length > 0
     ? theme.trustBadges
-    : ['Instant Confirmation', 'Best Direct Rate', 'WhatsApp Concierge'];
+    : (domainCfg.isStorefront
+      ? ['Verified Store', storeConfig?.allowCod !== false ? 'COD & UPI Available' : 'Fast Online Checkout', 'GST Invoice']
+      : ['Instant Confirmation', 'Best Direct Rate', 'WhatsApp Concierge']);
+
+  const displayedOfferings = useMemo(() => {
+    if (!domainCfg.isStorefront || !storeSearch.trim()) return offerings;
+    const q = storeSearch.trim().toLowerCase();
+    return offerings.filter((o) =>
+      String(o.title || o.name || '').toLowerCase().includes(q) ||
+      String(o.sku || '').toLowerCase().includes(q) ||
+      String(o.brand || '').toLowerCase().includes(q) ||
+      String(o.categoryName || '').toLowerCase().includes(q)
+    );
+  }, [offerings, storeSearch, domainCfg.isStorefront]);
   const facilities = Array.isArray(linkedProperty?.facilities) ? linkedProperty.facilities : [];
   const policies = Array.isArray(linkedProperty?.policies) ? linkedProperty.policies : [];
   const rawCity = String(linkedProperty?.city || '').trim();
@@ -72,7 +89,7 @@ export default function ExploreTab({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(255,255,255,0.95)', backdropFilter: 'blur(6px)', padding: '4px 10px', borderRadius: '999px', fontSize: '11px', fontWeight: 700, color: '#0F172A' }}>
               <Star size={12} fill="#F59E0B" color="#F59E0B" />
-              <span>Official Direct Concierge</span>
+              <span>{domainCfg.isStorefront ? 'Official Online Store' : 'Official Direct Concierge'}</span>
             </div>
           </div>
 
@@ -125,6 +142,48 @@ export default function ExploreTab({
         ))}
       </div>
 
+      {/* Free Shipping Progress Strip & Product Search for Storefronts */}
+      {domainCfg.isStorefront && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {storeConfig?.freeShippingThreshold !== null && storeConfig?.freeShippingThreshold !== undefined && (
+            <div style={{
+              padding: '9px 12px',
+              borderRadius: '12px',
+              background: '#ECFDF5',
+              border: '1px solid #A7F3D0',
+              color: '#065F46',
+              fontSize: '12px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}>
+              <Truck size={15} style={{ flexShrink: 0 }} />
+              <span>Free shipping on orders above {formatMoney(storeConfig.freeShippingThreshold, storeConfig.currency || 'INR')}</span>
+            </div>
+          )}
+          <div style={{ position: 'relative' }}>
+            <Search size={15} style={{ position: 'absolute', left: '12px', top: '11px', color: '#94A3B8' }} />
+            <input
+              type="text"
+              value={storeSearch}
+              onChange={(e) => setStoreSearch(e.target.value)}
+              placeholder="Search products, brands, or SKUs..."
+              style={{
+                width: '100%',
+                padding: '9px 12px 9px 36px',
+                borderRadius: '12px',
+                border: '1px solid #E2E8F0',
+                background: '#FFFFFF',
+                fontSize: '13px',
+                boxSizing: 'border-box',
+                outline: 'none'
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Visual Availability Calendar + Steppers */}
       {domainCfg.calendarMode !== 'NONE' && (
         <div>
@@ -159,11 +218,11 @@ export default function ExploreTab({
       )}
 
       {/* Popular Offerings Strip */}
-      {offerings.length > 0 && (
+      {displayedOfferings.length > 0 && (
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', gap: '8px', ...greenHeaderScrimStyle }}>
             <h2 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: headingTextColor }}>
-              Popular {domainCfg.offeringsTabLabel}
+              {domainCfg.isStorefront ? 'Featured Products' : `Popular ${domainCfg.offeringsTabLabel}`}
             </h2>
             <button
               type="button"
@@ -188,7 +247,7 @@ export default function ExploreTab({
           </div>
 
           <div style={{ display: 'flex', gap: '12px', overflowX: 'auto', paddingBottom: '6px', scrollSnapType: 'x mandatory' }}>
-            {offerings.slice(0, 6).map((item) => {
+            {displayedOfferings.slice(0, 8).map((item) => {
               const price = Number(item.price ?? item.basePrice ?? item.base_rate ?? 0);
               const imgUrl = item.primaryImageUrl || item.images?.[0]?.url || item.images?.[0] || '';
               const itemQty = Number(selectedQuantities[String(item.id)] || 0);

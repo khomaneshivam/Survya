@@ -15,6 +15,12 @@ const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage'));
 const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
 
 function FullPageLoader() {
+  const isPublicRoute = typeof window !== 'undefined' && (
+    window.location.pathname.startsWith('/x/') ||
+    window.location.pathname.startsWith('/c/') ||
+    window.location.pathname.startsWith('/chat/') ||
+    window.location.pathname.startsWith('/r/')
+  );
   return (
     <div style={{
       minHeight: '100dvh',
@@ -26,24 +32,32 @@ function FullPageLoader() {
       background: 'var(--bg-app)',
       color: 'var(--text-secondary)'
     }}>
-      <div style={{
-        width: '40px',
-        height: '40px',
-        borderRadius: '10px',
-        background: 'var(--sarvya-blue)',
-        color: '#FFFFFF',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontFamily: 'var(--font-display)',
-        fontWeight: 800,
-        fontSize: '18px'
-      }}>
-        S
-      </div>
-      <div style={{ fontSize: '13.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
-        Loading SARVYA Workspace...
-      </div>
+      {isPublicRoute ? (
+        <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#475569' }}>
+          Loading storefront experience...
+        </div>
+      ) : (
+        <>
+          <div style={{
+            width: '40px',
+            height: '40px',
+            borderRadius: '10px',
+            background: 'var(--sarvya-blue)',
+            color: '#FFFFFF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontFamily: 'var(--font-display)',
+            fontWeight: 800,
+            fontSize: '18px'
+          }}>
+            S
+          </div>
+          <div style={{ fontSize: '13.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
+            Loading SARVYA Workspace...
+          </div>
+        </>
+      )}
     </div>
   );
 }
