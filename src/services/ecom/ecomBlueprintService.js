@@ -206,30 +206,8 @@ async function seedDemoEcommerceSuite(tenantId = 1, { storeName = "Verdant Livin
     }, actorUserId);
   }
 
-  // Public Storefront inapp_experience for RETAIL_ECOM (creates only if missing)
-  let storefrontExp = db.prepare(`
-    SELECT * FROM inapp_experiences
-    WHERE tenant_id = ? AND UPPER(domain_type) = 'RETAIL_ECOM' AND delete_status = 0
-    ORDER BY id ASC LIMIT 1
-  `).get(numericTenantId);
-
-  if (!storefrontExp) {
-    const slug = `${store.store_slug}-shop`;
-    const insExp = db.prepare(`
-      INSERT INTO inapp_experiences (
-        tenant_id, slug, name, domain_type, studio_mode, goal_type,
-        business_entity_id, entry_screen_key, theme_json, features_json, status
-      ) VALUES (?, ?, ?, 'RETAIL_ECOM', 'GUIDED', 'ORDER_CHECKOUT', ?, 'explore', ?, ?, 'PUBLISHED')
-    `).run(
-      numericTenantId,
-      slug,
-      `${storeName} Storefront`,
-      store.entity_id,
-      JSON.stringify({ primaryColor: "#0F766E", secondaryColor: "#F8FAFC", accentColor: "#14B8A6", borderRadius: "14px" }),
-      JSON.stringify({ enableCart: true, enableCoupons: true, enableCod: true, enableGuestCheckout: true })
-    );
-    storefrontExp = db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(insExp.lastInsertRowid);
-  }
+  // Public Storefront inapp_experience for RETAIL_ECOM (synced cleanly via storeService)
+  const storefrontExp = storeService.syncStorefrontExperience(numericTenantId, store, actorUserId);
 
   // Seed Store Workflow templates safely (draft/published in conversation_flows without overwriting existing)
   const seededFlows = [];

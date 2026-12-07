@@ -1101,7 +1101,7 @@ export default function CatalogInventoryPage() {
               <Search size={15} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-secondary)' }} />
               <input
                 type="text"
-                placeholder="Search dish, villa, SKU..."
+                placeholder="Search products, rooms, or SKUs..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="sarvya-input"

@@ -284,15 +284,15 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
         </button>
 
         {/* Workspace & Agency Switcher: Clean Popover for All Authenticated Users */}
-        <div style={{ position: 'relative', minWidth: 0, flexShrink: 1 }}>
+        <div style={{ position: 'relative', flex: '0 1 auto', minWidth: '165px', maxWidth: '280px' }}>
           <button
             type="button"
             className="sarvya-btn sarvya-btn-secondary sarvya-btn-sm"
             onClick={() => setOpenMenu(openMenu === 'workspace' ? null : 'workspace')}
             aria-expanded={openMenu === 'workspace'}
-            style={{ maxWidth: 'clamp(145px, 17vw, 230px)', width: '100%', justifyContent: 'space-between', gap: '6px' }}
+            style={{ width: '100%', justifyContent: 'space-between', gap: '8px', overflow: 'hidden', boxSizing: 'border-box' }}
           >
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
               <Building size={14} color="var(--sarvya-blue)" style={{ flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>
                 {user?.tenant?.name || 'SARVYA Workspace'}
@@ -430,7 +430,7 @@ export default function Topbar({ activeTab, setActiveTab, setMobileOpen }) {
         </div>
 
         {/* Breadcrumb */}
-        <div className="topbar-sender-chip" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text-secondary)', minWidth: 0, flexShrink: 0, maxWidth: '100%' }}>
+        <div className="topbar-sender-chip" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: 'var(--text-secondary)', minWidth: 0, flexShrink: 1, overflow: 'hidden' }}>
           <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{currentMeta.module}</span>
           <ChevronRight size={13} color="var(--text-muted)" style={{ flexShrink: 0 }} />
           <span style={{ color: 'var(--text-primary)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>

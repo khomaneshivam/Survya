@@ -34,6 +34,17 @@ export const ecomApi = {
   updateProduct: (id, payload) => ecomFetch(`/products/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteProduct: (id) => ecomFetch(`/products/${id}`, { method: 'DELETE' }),
   createVariant: (productId, payload) => ecomFetch(`/products/${productId}/variants`, { method: 'POST', body: JSON.stringify(payload) }),
+  updateVariant: (variantId, payload) => ecomFetch(`/variants/${variantId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  uploadImage: async (file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetchWithAuth('/api/upload/media', { method: 'POST', body: fd });
+    const json = await res.json();
+    if (!res.ok || json?.success === false) {
+      throw new Error(json?.message || `Upload failed (${res.status})`);
+    }
+    return json;
+  },
   importProductsCsv: (csvText) => ecomFetch('/products/import-csv', { method: 'POST', body: JSON.stringify({ csvText }) }),
 
   getInventoryBalances: (params = '') => ecomFetch(`/inventory/balances${params ? `?${params}` : ''}`),

@@ -444,6 +444,24 @@ function validateComponentTurnInput(componentType, input = {}, config = {}) {
       }
       break;
     }
+    case COMPONENT_TYPES.ADDRESS_COLLECTION: {
+      const nameVal = String(cleanInput.customerName || cleanInput.customer_name || cleanInput.name || "").trim();
+      const phoneDigits = String(cleanInput.customerPhone || cleanInput.phone || "").replace(/\D/g, "");
+      const addrVal = String(cleanInput.address || cleanInput.line1 || "").trim();
+      const cityVal = String(cleanInput.city || "").trim();
+      const pinVal = String(cleanInput.pincode || "").trim();
+
+      if (config.requireContact !== false) {
+        if (!nameVal || nameVal.length < 2) fieldErrors.customerName = "Full name is required.";
+        if (!phoneDigits || phoneDigits.length < 10) fieldErrors.customerPhone = "Valid 10+ digit phone number is required.";
+      }
+      if (!addrVal || addrVal.length < 4) fieldErrors.address = "Street / house address is required.";
+      if (!cityVal || cityVal.length < 2) fieldErrors.city = "City is required.";
+      if (!/^\d{6}$/.test(pinVal)) fieldErrors.pincode = "Valid 6-digit pincode is required.";
+      if (nameVal) cleanInput.customerName = nameVal;
+      if (phoneDigits) cleanInput.customerPhone = phoneDigits;
+      break;
+    }
     default:
       break;
   }

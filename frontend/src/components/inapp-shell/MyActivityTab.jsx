@@ -131,8 +131,8 @@ export default function MyActivityTab({
               </div>
             </div>
 
-            {/* 3-Step Status Timeline */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', background: '#F8FAFC', borderRadius: '10px', padding: '10px 8px' }}>
+            {/* Dynamic 3-Step / 4-Step Status Timeline */}
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, (item.timeline || []).length)}, minmax(0, 1fr))`, gap: '6px', background: '#F8FAFC', borderRadius: '10px', padding: '10px 8px' }}>
               {(item.timeline || []).map((st) => (
                 <div key={st.key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '4px' }}>
                   <div style={{
@@ -154,18 +154,27 @@ export default function MyActivityTab({
               ))}
             </div>
 
-            {/* Itemized GST Summary & Receipt Link */}
+            {item.trackingInfo?.awbNumber && (
+              <div style={{ padding: '7px 10px', borderRadius: '8px', background: '#EFF6FF', fontSize: '11.5px', color: '#1E40AF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <span><strong>{item.trackingInfo.courierName || 'Courier'}</strong> · AWB: <code>{item.trackingInfo.awbNumber}</code></span>
+                {item.trackingInfo.trackingUrl && (
+                  <a href={item.trackingInfo.trackingUrl} target="_blank" rel="noreferrer" style={{ color: '#1D4ED8', fontWeight: 700, textDecoration: 'none' }}>Track ↗</a>
+                )}
+              </div>
+            )}
+
+            {/* Itemized GST Summary & Receipt / Invoice Link */}
             <div style={{ fontSize: '12px', color: '#475569', display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '6px', borderTop: '1px solid #F1F5F9' }}>
-              <span>Subtotal {formatMoney(item.subtotal, item.currency)} + GST {formatMoney(item.taxAmount, item.currency)}</span>
+              <span>Subtotal {formatMoney(item.subtotal, item.currency)} + GST {formatMoney(item.taxAmount, item.currency)}{Number(item.shippingFee || 0) > 0 ? ` + Ship ${formatMoney(item.shippingFee, item.currency)}` : ''}</span>
               {item.receiptUrl && (
                 <a
                   href={item.receiptUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: primaryColor, fontWeight: 700, textDecoration: 'none' }}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: primaryColor, fontWeight: 700, textDecoration: 'none', flexShrink: 0 }}
                 >
                   <FileText size={13} />
-                  <span>GST Receipt</span>
+                  <span>{item.isStoreOrder || domainCfg.isStorefront ? 'GST Invoice' : 'GST Receipt'}</span>
                   <ExternalLink size={11} />
                 </a>
               )}

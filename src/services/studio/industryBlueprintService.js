@@ -101,8 +101,26 @@ const BUILTIN_BLUEPRINTS = [
     description: "Showcase featured products, select quantity & delivery address, review order breakdown, and confirm orders.",
     defaultWelcome: "Browse our curated catalog and place your order in seconds.",
     demoCatalog: [
-      { id: 911, title: "Artisan Gift Hamper", price: 2499, currency: "INR", description: "Curated box with organic teas, honey & brass diffuser." },
-      { id: 912, title: "Cold-Pressed Gift Set", price: 1450, currency: "INR", description: "Small-batch wellness collection ready to ship." }
+      {
+        id: 911,
+        title: "Artisan Gift Hamper",
+        price: 2499,
+        taxRate: 18,
+        gstPercent: 18,
+        currency: "INR",
+        imageUrl: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240"><defs><linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#0F766E"/><stop offset="100%" stop-color="#14B8A6"/></linearGradient></defs><rect width="400" height="240" fill="url(#g1)"/><circle cx="200" cy="96" r="44" fill="rgba(255,255,255,0.18)"/><rect x="172" y="72" width="56" height="48" rx="8" fill="#FFFFFF" opacity="0.95"/><rect x="166" y="66" width="68" height="14" rx="4" fill="#FDE68A"/><line x1="200" y1="66" x2="200" y2="120" stroke="#0F766E" stroke-width="4"/><text x="200" y="178" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif" font-size="18" font-weight="700">Artisan Gift Hamper</text><text x="200" y="202" text-anchor="middle" fill="#CCFBF1" font-family="sans-serif" font-size="13">Organic Teas, Honey &amp; Brass Diffuser</text></svg>')}`,
+        description: "Curated box with organic teas, honey & brass diffuser."
+      },
+      {
+        id: 912,
+        title: "Cold-Pressed Gift Set",
+        price: 1450,
+        taxRate: 18,
+        gstPercent: 18,
+        currency: "INR",
+        imageUrl: `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240" viewBox="0 0 400 240"><defs><linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1E3A8A"/><stop offset="100%" stop-color="#3B82F6"/></linearGradient></defs><rect width="400" height="240" fill="url(#g2)"/><circle cx="200" cy="96" r="44" fill="rgba(255,255,255,0.18)"/><rect x="176" y="68" width="20" height="54" rx="6" fill="#FDE68A"/><rect x="204" y="74" width="20" height="48" rx="6" fill="#FFFFFF"/><text x="200" y="178" text-anchor="middle" fill="#FFFFFF" font-family="sans-serif" font-size="18" font-weight="700">Cold-Pressed Gift Set</text><text x="200" y="202" text-anchor="middle" fill="#DBEAFE" font-family="sans-serif" font-size="13">Small-Batch Botanical Wellness Box</text></svg>')}`,
+        description: "Small-batch wellness collection ready to ship."
+      }
     ],
     steps: [
       {
@@ -528,10 +546,10 @@ function advanceInteractiveDemo(demoToken, {
   const fromScreen = screens.find((s) => s.screenKey === activeKey);
   const safeValues = sanitizePayloadValue(formValues || {});
 
-  if (fromScreen?.component?.componentType && Object.keys(safeValues).length > 0) {
+  if (fromScreen?.component?.componentType && (Object.keys(safeValues).length > 0 || fromScreen.component.componentType === "address_collection")) {
     const check = validateComponentTurnInput(fromScreen.component.componentType, safeValues, fromScreen.config || {});
     if (!check.valid) {
-      const err = new Error("Demo step validation failed");
+      const err = new Error(Object.values(check.fieldErrors || {})[0] || "Demo step validation failed");
       err.statusCode = 422;
       err.fieldErrors = check.fieldErrors;
       throw err;
@@ -540,13 +558,16 @@ function advanceInteractiveDemo(demoToken, {
 
   sess.stateData = { ...sess.stateData, ...safeValues };
 
+  let selectedThisTurnTitle = null;
   if (selectedItemId) {
     const matched = sess.catalogItems.find((i) => String(i.id) === String(selectedItemId));
     if (matched) {
+      selectedThisTurnTitle = matched.title;
       sess.stateData.selectedItemId = matched.id;
       sess.stateData.selectedItem = matched;
       sess.stateData.selectedItemTitle = matched.title;
       sess.stateData.selectedItemPrice = matched.price;
+      sess.stateData.taxRate = matched.gstPercent ?? matched.taxRate ?? 18;
     }
   }
 
@@ -564,8 +585,26 @@ function advanceInteractiveDemo(demoToken, {
     sess.stateData.referenceCode = `DEMO-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   }
 
-  const summaryText = sess.stateData.selectedItemTitle
-    || (Object.keys(safeValues).length > 0 ? Object.values(safeValues).slice(0, 3).join(", ") : action);
+  let summaryText = selectedThisTurnTitle || null;
+  if (!summaryText) {
+    if (safeValues.quantity !== undefined) {
+      summaryText = `Qty: ${safeValues.quantity}`;
+    } else if (safeValues.address || safeValues.city || safeValues.pincode) {
+      summaryText = [safeValues.customerName, safeValues.address, safeValues.city, safeValues.pincode]
+        .filter((v) => v && String(v).trim() !== "")
+        .join(", ");
+    } else if (safeValues.summary_confirmed) {
+      summaryText = isDone ? "Confirm Order" : "Proceed";
+    } else if (Object.keys(safeValues).length > 0) {
+      summaryText = Object.values(safeValues)
+        .filter((v) => v !== null && v !== undefined && String(v).trim() !== "")
+        .slice(0, 3)
+        .join(", ");
+    }
+  }
+  if (!summaryText) {
+    summaryText = fromScreen?.title || action;
+  }
 
   sess.transcript = appendConversationTurn(sess.transcript, {
     userSummary: summaryText,

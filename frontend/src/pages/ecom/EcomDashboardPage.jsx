@@ -74,9 +74,9 @@ export default function EcomDashboardPage({ onNavigate }) {
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {store?.store_slug && (
+          {(store?.storefrontSlug || store?.store_slug) && (
             <a
-              href={`/x/${store.store_slug}-shop`}
+              href={`/x/${store.storefrontSlug || store.store_slug}`}
               target="_blank"
               rel="noreferrer"
               className="sarvya-btn sarvya-btn-secondary"

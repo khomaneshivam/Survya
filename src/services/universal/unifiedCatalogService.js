@@ -1103,8 +1103,94 @@ function calculateUnifiedQuote(tenantId = 1, payload = {}) {
     };
   }
 
-  // Fallback to Universal Pricing Service for catalog_items (promo module disabled globally)
-  const sanitizedPayload = { ...payload, promoCode: null };
+  const mappedItems = rawItemsInput.map((entry) => ({
+    ...entry,
+    itemId: entry.itemId || entry.offeringId || entry.catalogItemId || entry.id || null,
+    catalogItemId: entry.catalogItemId || entry.itemId || entry.offeringId || entry.id || null,
+    variantId: entry.variantId || null,
+    variantSku: entry.variantSku || null,
+    quantity: Math.max(1, Number(entry.quantity || payload.quantity || 1))
+  })).filter((entry) => entry.itemId);
+
+  const isExplicitRetailDomain = ["RETAIL", "RETAIL_ECOM", "ECOMMERCE", "B2B_WHOLESALE"].includes(
+    String(payload.domainType || "").toUpperCase()
+  );
+  if (mappedItems.length > 0 && (isExplicitRetailDomain || payload.storeId || payload.deliveryType || payload.paymentMethod || payload.shippingPincode)) {
+    try {
+      const storeRow = db.prepare(`
+        SELECT id FROM ecom_stores
+        WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        ORDER BY id ASC LIMIT 1
+      `).get(numericTenantId);
+      if (storeRow?.id) {
+        const ecomPricingEngine = require("../ecom/ecomPricingEngine");
+        const ecomQuote = ecomPricingEngine.calculateStoreQuote(numericTenantId, {
+          storeId: payload.storeId || storeRow.id,
+          items: mappedItems,
+          couponCode: payload.couponCode || payload.promoCode || null,
+          deliveryType: payload.deliveryType || "SHIPPING",
+          paymentMethod: payload.paymentMethod || "ONLINE",
+          buyerStateCode: payload.buyerStateCode || null,
+          shippingPincode: payload.shippingPincode || null,
+          customerPhone: payload.customerPhone || null
+        });
+        const totalQuantity = ecomQuote.items.reduce((sum, l) => sum + Math.max(1, Number(l.quantity || 1)), 0);
+        const uniqueTaxes = [...new Set(ecomQuote.items.map((l) => Number(l.taxPercent || 0)))];
+        const effectiveTaxPct = uniqueTaxes.length === 1
+          ? uniqueTaxes[0]
+          : (ecomQuote.taxableSubtotal > 0 ? Math.round((ecomQuote.taxTotal / ecomQuote.taxableSubtotal) * 10000) / 100 : 0);
+
+        return {
+          source: "ECOM_PRICING",
+          pricingMode: "PER_UNIT_MOQ",
+          customQuoteRequired: false,
+          storeId: ecomQuote.storeId,
+          totalQuantity,
+          items: ecomQuote.items.map((l) => ({
+            ...l,
+            id: l.catalogItemId,
+            itemId: l.catalogItemId,
+            gstPercent: l.taxPercent,
+            taxRate: l.taxPercent,
+            gstAmount: l.taxAmount,
+            lineSubtotal: l.preTaxAmount
+          })),
+          itemsSubtotal: ecomQuote.rawPreTaxSubtotal,
+          addonsSubtotal: 0,
+          discountTotal: ecomQuote.discountTotal,
+          promoDiscount: ecomQuote.discountTotal,
+          promoCode: ecomQuote.couponCode,
+          couponCode: ecomQuote.couponCode,
+          couponError: ecomQuote.couponError,
+          appliedPromo: ecomQuote.appliedPromo,
+          freeShippingApplied: ecomQuote.freeShippingApplied,
+          netSubtotal: ecomQuote.taxableSubtotal,
+          taxableSubtotal: ecomQuote.taxableSubtotal,
+          taxPercent: effectiveTaxPct,
+          gstPercent: effectiveTaxPct,
+          cgstTotal: ecomQuote.cgstTotal,
+          sgstTotal: ecomQuote.sgstTotal,
+          igstTotal: ecomQuote.igstTotal,
+          totalGst: ecomQuote.taxTotal,
+          shippingFee: ecomQuote.shippingFee,
+          codFee: ecomQuote.codFee,
+          grandTotal: ecomQuote.grandTotal,
+          currency: ecomQuote.currency || "INR"
+        };
+      }
+    } catch (ecomErr) {
+      if (ecomErr.code === "MOQ_VIOLATION" || ecomErr.code === "COD_DISABLED" || ecomErr.code === "COD_LIMIT_EXCEEDED") {
+        throw ecomErr;
+      }
+    }
+  }
+
+  // Fallback to Universal Pricing Service for catalog_items
+  const sanitizedPayload = {
+    ...payload,
+    items: mappedItems.length > 0 ? mappedItems : payload.items,
+    promoCode: payload.promoCode || payload.couponCode || null
+  };
   const cartQuote = universalPricingService.calculateCartQuote(numericTenantId, sanitizedPayload);
   const firstProcessed = cartQuote.items?.[0] || null;
   const totalQuantity = Array.isArray(cartQuote.items)

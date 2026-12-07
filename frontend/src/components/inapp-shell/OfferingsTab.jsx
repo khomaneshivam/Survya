@@ -19,12 +19,19 @@ export default function OfferingsTab({
 
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
 
-  const categories = useMemo(() => {
-    const set = new Set();
+  const { categories, categoryCounts } = useMemo(() => {
+    const counts = {};
+    const order = [];
     offerings.forEach((o) => {
-      if (o.categoryName) set.add(o.categoryName);
+      if (o.categoryName) {
+        if (!counts[o.categoryName]) {
+          counts[o.categoryName] = 0;
+          order.push(o.categoryName);
+        }
+        counts[o.categoryName] += 1;
+      }
     });
-    return ['ALL', ...Array.from(set)];
+    return { categories: ['ALL', ...order], categoryCounts: counts };
   }, [offerings]);
 
   const filtered = useMemo(() => {
@@ -105,7 +112,7 @@ export default function OfferingsTab({
                 cursor: 'pointer'
               }}
             >
-              {cat === 'ALL' ? 'All' : cat}
+              {cat === 'ALL' ? `All (${offerings.length})` : `${cat} (${categoryCounts[cat] || 0})`}
             </button>
           ))}
         </div>
@@ -152,6 +159,20 @@ export default function OfferingsTab({
                     <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
                       {item.title || item.name}
                     </h3>
+                    {domainCfg.isStorefront && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                        {Array.isArray(item.variants) && item.variants.length > 0 && (
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: '#EFF6FF', color: '#1D4ED8' }}>
+                            {item.variants.length} {item.variants.length === 1 ? 'variant' : 'variants'}
+                          </span>
+                        )}
+                        {item.stockQty !== undefined && (
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: Number(item.stockQty) > 0 ? '#ECFDF5' : '#FEF2F2', color: Number(item.stockQty) > 0 ? '#065F46' : '#DC2626' }}>
+                            {Number(item.stockQty) > 0 ? `${item.stockQty} in stock` : 'Out of stock'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {(() => {
                       const desc =
                         item.shortDescription ||
@@ -196,8 +217,8 @@ export default function OfferingsTab({
                       {formatMoney(price, item.currency)}
                       <span style={{ fontSize: '11.5px', fontWeight: 500, color: '#64748B' }}> / {domainCfg.unitSingular}</span>
                     </div>
-                    {Number(item.taxRate || 0) > 0 && (
-                      <div style={{ fontSize: '10.5px', color: '#94A3B8' }}>+{item.taxRate}% GST applicable</div>
+                    {Number(item.gstPercent ?? item.taxRate ?? 0) > 0 && (
+                      <div style={{ fontSize: '10.5px', color: '#94A3B8' }}>+{Number(item.gstPercent ?? item.taxRate)}% GST applicable</div>
                     )}
                   </div>
 

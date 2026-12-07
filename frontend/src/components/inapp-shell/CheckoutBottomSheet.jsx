@@ -74,8 +74,37 @@ export default function CheckoutBottomSheet({
   const shippingFee = Number(effectiveQuote?.shippingFee || 0);
   const codFee = Number(effectiveQuote?.codFee || 0);
   const taxAmount = Number(effectiveQuote?.taxTotal ?? effectiveQuote?.totalGst ?? 0);
-  const gstPct = Number(effectiveQuote?.gstPercent ?? effectiveQuote?.taxPercent ?? selectedOffering.taxRate ?? 12);
+  const gstPct = Number(effectiveQuote?.gstPercent ?? effectiveQuote?.taxPercent ?? selectedOffering.gstPercent ?? selectedOffering.taxRate ?? (isStore ? 0 : 12));
   const currency = effectiveQuote?.currency || selectedOffering.currency || 'INR';
+
+  useEffect(() => {
+    if (!isOpen || !isStore || isPreview || !slug || !selectedOffering) return undefined;
+    let active = true;
+    const itemsReq = (selectedItems.length > 0 ? selectedItems : [{ offering: selectedOffering, quantity }]).map((entry) => ({
+      catalogItemId: entry.offering.id,
+      variantId: entry.offering.variantId || undefined,
+      quantity: entry.quantity
+    }));
+    fetch(`/api/v1/public/x/${slug}/validate-coupon`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: itemsReq,
+        couponCode: couponCode.trim() || null,
+        deliveryType,
+        paymentMethod,
+        buyerStateCode: shippingAddr.stateCode || 'MH',
+        shippingPincode: shippingAddr.pincode || null,
+        customerPhone: guestPhone
+      })
+    })
+      .then((r) => r.json())
+      .then((json) => {
+        if (active && json?.quote) setStoreQuote(json.quote);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isOpen, isStore, isPreview, slug, deliveryType, paymentMethod, shippingAddr.stateCode, JSON.stringify(selectedItems.map((e) => [e.offering.id, e.offering.variantId || null, e.quantity]))]);
 
   const handleApplyCoupon = async () => {
     setError('');
@@ -148,9 +177,19 @@ export default function CheckoutBottomSheet({
       return;
     }
 
-    if (isStore && deliveryType === 'SHIPPING' && !shippingAddr.line1.trim()) {
-      setError('Please enter your delivery street address.');
-      return;
+    if (isStore && deliveryType === 'SHIPPING') {
+      if (!shippingAddr.line1.trim() || shippingAddr.line1.trim().length < 4) {
+        setError('Please enter your delivery street address.');
+        return;
+      }
+      if (!shippingAddr.city.trim() || shippingAddr.city.trim().length < 2) {
+        setError('Please enter your delivery city.');
+        return;
+      }
+      if (!/^\d{6}$/.test(String(shippingAddr.pincode || '').trim())) {
+        setError('Please enter a valid 6-digit delivery pincode.');
+        return;
+      }
     }
 
     if (isPreview) {
@@ -458,10 +497,10 @@ export default function CheckoutBottomSheet({
               {deliveryType === 'SHIPPING' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <input type="text" required placeholder="House / Street Address *" value={shippingAddr.line1} onChange={(e) => setShippingAddr({ ...shippingAddr, line1: e.target.value })} style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }} />
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 90px', gap: '6px' }}>
-                    <input type="text" placeholder="City" value={shippingAddr.city} onChange={(e) => setShippingAddr({ ...shippingAddr, city: e.target.value })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 70px 96px', gap: '6px' }}>
+                    <input type="text" required placeholder="City *" value={shippingAddr.city} onChange={(e) => setShippingAddr({ ...shippingAddr, city: e.target.value })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
                     <input type="text" placeholder="State" value={shippingAddr.stateCode} onChange={(e) => setShippingAddr({ ...shippingAddr, stateCode: e.target.value.toUpperCase() })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
-                    <input type="text" placeholder="Pincode" value={shippingAddr.pincode} onChange={(e) => setShippingAddr({ ...shippingAddr, pincode: e.target.value })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
+                    <input type="text" required maxLength={6} placeholder="6-digit PIN *" value={shippingAddr.pincode} onChange={(e) => setShippingAddr({ ...shippingAddr, pincode: e.target.value.replace(/[^\d]/g, '').slice(0, 6) })} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12px', boxSizing: 'border-box' }} />
                   </div>
                 </div>
               )}
