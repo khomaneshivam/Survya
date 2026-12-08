@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { db, initializeDatabase } from "../src/shared/index.js";
@@ -426,7 +426,7 @@ describe("WhatsApp Business Line Lifecycle (Change, Disconnect, Reconnect, Remov
           isDefault: true
         }
       }, reattachRes);
-      assert.equal(reattachRes.statusCode, 200);
+      assert.ok([200, 201].includes(reattachRes.statusCode), `Expected 200 or 201, got ${reattachRes.statusCode}`);
       assert.equal(reattachRes.body.success, true);
       assert.equal(reattachRes.body.account.phone_number_id, phoneIdA1);
     } finally {

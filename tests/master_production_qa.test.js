@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -395,7 +395,7 @@ describe('Task 6: Master Production QA & End-to-End Regression Suite', () => {
       ) VALUES (
         ?, 'QA Beach Villa Booking', ?, 'HOSPITALITY', 'PUBLISHED',
         '{"primaryColor":"#2563eb"}',
-        '{"catalogEnabled":true,"negotiationEnabled":true,"callsEnabled":true}',
+        '{"catalogEnabled":true,"enableRateDiscussion":false,"negotiationEnabled":false,"callsEnabled":true}',
         1, 0, UTC_TIMESTAMP(), UTC_TIMESTAMP()
       )
     `).run(tenantAId, slug);

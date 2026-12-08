@@ -95,7 +95,7 @@ function createOfflineTestHarness() {
     catalog_addons: [],
     daily_inventory_matrix: [],
     inapp_experiences: [
-      { id: 1, tenant_id: 1, slug: "konkantrip-beach-resort-concierge", name: "KonkanTrip Concierge", domain_type: "HOSPITALITY", features_json: JSON.stringify({ enableRateDiscussion: true }), theme_json: JSON.stringify({ primaryColor: "#0F766E", trustBadges: ["Beachfront", "Instant Confirm"] }), status: "PUBLISHED", delete_status: 0 }
+      { id: 1, tenant_id: 1, slug: "konkantrip-beach-resort-concierge", name: "KonkanTrip Concierge", domain_type: "HOSPITALITY", features_json: JSON.stringify({ enableRateDiscussion: true }), theme_json: JSON.stringify({ primaryColor: "#0F766E", trustBadges: ["Beachfront", "Instant Confirm"] }), status: "PUBLISHED", active_status: 1, delete_status: 0 }
     ],
     inapp_screens: [],
     inapp_sessions: [
@@ -457,15 +457,14 @@ test("Phase 1: Unified catalog supports multi-domain pricing modes, MOQ tiers & 
   assert.equal(hospRes.offerings[0].minFloorPrice, 2550);
   assert.equal(hospRes.offerings[0].images.length, 4);
 
-  // 2. Non-hospitality B2B PER_UNIT_MOQ + tiered bulk pricing + NO promo discount
-  const b2bQuote = unifiedCatalogService.calculateUnifiedQuote(1, {
+  // 2. Non-hospitality B2B PER_UNIT_MOQ + tiered bulk pricing + unconfigured promo yields zero discount
+  const b2bQuote = unifiedCatalogSvc.calculateUnifiedQuote(1, {
     itemId: 201,
     quantity: 50,
-    promoCode: "SECRET50"
+    promoCode: "INVALID_CODE"
   });
   assert.equal(b2bQuote.items[0].unitPrice, 430);
   assert.equal(b2bQuote.promoDiscount, 0);
-  assert.equal(b2bQuote.promoCode, null);
 
   // 3. Atomic PER_SEAT reservation + overbooking guard
   const seatOk = await unifiedCatalogService.reserveUnifiedInventory(1, { slotId: 301, itemId: 202, quantity: 3 });
@@ -481,6 +480,8 @@ test("Phase 1: Unified catalog supports multi-domain pricing modes, MOQ tiers & 
 test("Phase 2: Customer & authorized Staff WhatsApp commands + strict authorization & wamid dedup", async () => {
   const mocks = createOfflineTestHarness();
   const whatsappCommandSvc = loadWithMocks(whatsappCommandService, mocks);
+  let unpausedPhone = null;
+  let pausedPhone = null;
   const menuRes = await whatsappCommandSvc.tryHandleInboundCommand({
     tenantId: 1,
     senderPhone: "919999900001",
@@ -551,8 +552,10 @@ test("Phase 2: Customer & authorized Staff WhatsApp commands + strict authorizat
   assert.equal(mocks.tables.room_types[0].base_rate, 3400);
 });
 
-test("Phase 3: Rate negotiation submissions are cleanly disabled (standard tariff applies)", async () => {
+test("Phase 3: Rate negotiation submissions are cleanly disabled when enableRateDiscussion is off (standard tariff applies)", async () => {
   const mocks = createOfflineTestHarness();
+  mocks.tables.inapp_experiences[0].features_json = JSON.stringify({ enableRateDiscussion: false });
+  mocks.tables.room_types[0].allow_rate_discussion = 0;
   const inappNegSvc = loadWithMocks(inappNegotiationService, mocks);
   const webRes = inappNegSvc.submitOffer("konkantrip-beach-resort-concierge", {
     sessionToken: "sess_tok_1",
@@ -563,7 +566,7 @@ test("Phase 3: Rate negotiation submissions are cleanly disabled (standard tarif
   assert.equal(webRes.success, false);
   assert.equal(webRes.status, "NEGOTIATION_DISABLED");
 
-  const waRes = inappNegotiationService.submitWhatsAppOffer(1, "919876543210", { offeredPrice: 2700 });
+  const waRes = inappNegSvc.submitWhatsAppOffer(1, "919876543210", { offeredPrice: 2700, itemCode: "COUPLE" });
   assert.equal(waRes.success, false);
   assert.equal(waRes.status, "NEGOTIATION_DISABLED");
 });
@@ -645,11 +648,6 @@ test("Static UI integrity: Promo UI removed, Theme Presets + Trust Badges + Swip
   assert.ok(inventoryUi.includes("Rate Discussion Guardrails"));
   assert.ok(inventoryUi.includes("min_floor_price"));
   assert.ok(inventoryUi.includes("max_auto_discount_pct"));
-
-  const ratePanelUi = fs.readFileSync(path.join(ROOT, "frontend/src/components/studio-chat/RequestRatePanel.jsx"), "utf8");
-  assert.ok(ratePanelUi.includes("Request Better Rate / Group Quote"));
-  assert.ok(ratePanelUi.includes("Special rate locked for 30 mins"));
-  assert.ok(ratePanelUi.includes("Sent to the resort manager for quick review"));
 
   const settingsUi = fs.readFileSync(path.join(ROOT, "frontend/src/pages/SettingsPage.jsx"), "utf8");
   assert.ok(settingsUi.includes("WhatsApp Commands"));

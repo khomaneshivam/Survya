@@ -28,6 +28,7 @@ class InternalEventBus extends EventEmitter {
       eventName: String(eventName || "").trim(),
       tenantId: Number(payload?.tenantId || 1),
       timestamp: new Date().toISOString(),
+      async: true,
       payload
     };
     const handlers = [

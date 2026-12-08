@@ -43,6 +43,7 @@ export default function CheckoutBottomSheet({
   const [shippingAddr, setShippingAddr] = useState({ line1: '', city: '', stateCode: 'MH', pincode: '' });
 
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
+  const isStore = Boolean(domainCfg.isStorefront);
 
   useEffect(() => {
     if (isOpen) {
@@ -62,20 +63,6 @@ export default function CheckoutBottomSheet({
     setMounted(false);
     return undefined;
   }, [isOpen, stateData?.full_name, stateData?.whatsapp_phone]);
-
-  if (!isOpen || !selectedOffering) return null;
-
-  const isStore = Boolean(domainCfg.isStorefront);
-  const effectiveQuote = isStore && storeQuote ? storeQuote : quote;
-  const grandTotal = Number(effectiveQuote?.grandTotal ?? selectedOffering.price ?? selectedOffering.basePrice ?? 0);
-  const itemsSubtotal = Number(effectiveQuote?.rawPreTaxSubtotal ?? effectiveQuote?.itemsSubtotal ?? effectiveQuote?.netSubtotal ?? grandTotal);
-  const addonsSubtotal = Number(effectiveQuote?.addonsSubtotal || 0);
-  const discountTotal = Number(effectiveQuote?.discountTotal || 0);
-  const shippingFee = Number(effectiveQuote?.shippingFee || 0);
-  const codFee = Number(effectiveQuote?.codFee || 0);
-  const taxAmount = Number(effectiveQuote?.taxTotal ?? effectiveQuote?.totalGst ?? 0);
-  const gstPct = Number(effectiveQuote?.gstPercent ?? effectiveQuote?.taxPercent ?? selectedOffering.gstPercent ?? selectedOffering.taxRate ?? (isStore ? 0 : 12));
-  const currency = effectiveQuote?.currency || selectedOffering.currency || 'INR';
 
   useEffect(() => {
     if (!isOpen || !isStore || isPreview || !slug || !selectedOffering) return undefined;
@@ -105,6 +92,19 @@ export default function CheckoutBottomSheet({
       .catch(() => {});
     return () => { active = false; };
   }, [isOpen, isStore, isPreview, slug, deliveryType, paymentMethod, shippingAddr.stateCode, JSON.stringify(selectedItems.map((e) => [e.offering.id, e.offering.variantId || null, e.quantity]))]);
+
+  if (!isOpen || !selectedOffering) return null;
+
+  const effectiveQuote = isStore && storeQuote ? storeQuote : quote;
+  const grandTotal = Number(effectiveQuote?.grandTotal ?? selectedOffering.price ?? selectedOffering.basePrice ?? 0);
+  const itemsSubtotal = Number(effectiveQuote?.rawPreTaxSubtotal ?? effectiveQuote?.itemsSubtotal ?? effectiveQuote?.netSubtotal ?? grandTotal);
+  const addonsSubtotal = Number(effectiveQuote?.addonsSubtotal || 0);
+  const discountTotal = Number(effectiveQuote?.discountTotal || 0);
+  const shippingFee = Number(effectiveQuote?.shippingFee || 0);
+  const codFee = Number(effectiveQuote?.codFee || 0);
+  const taxAmount = Number(effectiveQuote?.taxTotal ?? effectiveQuote?.totalGst ?? 0);
+  const gstPct = Number(effectiveQuote?.gstPercent ?? effectiveQuote?.taxPercent ?? selectedOffering.gstPercent ?? selectedOffering.taxRate ?? (isStore ? 0 : 12));
+  const currency = effectiveQuote?.currency || selectedOffering.currency || 'INR';
 
   const handleApplyCoupon = async () => {
     setError('');

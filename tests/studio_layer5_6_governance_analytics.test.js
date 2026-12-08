@@ -52,6 +52,11 @@ describe("Survya Studio Layers 5 & 6 — Governance, Immutable Versioning, Rollb
     db.prepare("DELETE FROM studio_audit_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM experience_versions WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM business_goal_outcomes WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM customer_replies WHERE tenant_id = ?").run(T1);
+    try { db.prepare("DELETE FROM conversations WHERE tenant_id = ?").run(T1); } catch {}
+    db.prepare("DELETE FROM chat_links WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_sessions WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_screens WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_experiences WHERE tenant_id = ?").run(T1);
@@ -112,6 +117,11 @@ describe("Survya Studio Layers 5 & 6 — Governance, Immutable Versioning, Rollb
     db.prepare("DELETE FROM studio_audit_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM experience_versions WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM business_goal_outcomes WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM booking_enquiries WHERE tenant_id = ?").run(T1);
+    db.prepare("DELETE FROM customer_replies WHERE tenant_id = ?").run(T1);
+    try { db.prepare("DELETE FROM conversations WHERE tenant_id = ?").run(T1); } catch {}
+    db.prepare("DELETE FROM chat_links WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_sessions WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_screens WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM inapp_experiences WHERE tenant_id = ?").run(T1);

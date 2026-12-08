@@ -335,7 +335,7 @@ function createEcomTestEnvironment() {
   function executeSelect(sql, params) {
     const clean = sql
       .replace(/\bFOR UPDATE\b/gi, "")
-      .replace(/\(SELECT\s+COUNT\(\*\)\s+FROM\s+ecom_cart_items\s+[^)]+\)/gi, "__CART_ITEM_COUNT__")
+      .replace(/\(SELECT\s+COUNT\(\s*\*\s*\)\s+FROM\s+ecom_cart_items\b[^)]+\)/gi, "__CART_ITEM_COUNT__")
       .replace(/\s+/g, " ")
       .trim();
     const pQueue = [...params];
@@ -517,6 +517,7 @@ function createEcomTestEnvironment() {
       fulfilled_qty: 0,
       returned_qty: 0,
       used_count: 0,
+      abandoned_nudge_sent: 0,
       delete_status: 0,
       active_status: 1,
       created_at: nowIsoSql(),

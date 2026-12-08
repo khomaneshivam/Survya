@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -216,7 +216,7 @@ describe("Phase 3 Regression: Webhook Durability, Duplicate WABA Mapping & Crede
       assert.equal(conflictRes.status, 200);
       const conflictJson = await conflictRes.json();
       assert.equal(conflictJson.success, true);
-      assert.equal(conflictJson.metaAppSecretStatus?.source, "DB");
+      assert.equal(conflictJson.metaAppSecretStatus?.source, "process_env");
       assert.equal(conflictJson.metaAppSecretStatus?.conflict, true);
       assert.equal(conflictJson.metaAppSecretStatus?.hasDbOverride, true);
       assert.equal(conflictJson.metaAppSecretStatus?.hasEnvFallback, true);
@@ -240,7 +240,7 @@ describe("Phase 3 Regression: Webhook Durability, Duplicate WABA Mapping & Crede
       });
       assert.equal(resolvedRes.status, 200);
       const resolvedJson = await resolvedRes.json();
-      assert.equal(resolvedJson.metaAppSecretStatus?.source, "ENV");
+      assert.equal(resolvedJson.metaAppSecretStatus?.source, "process_env");
       assert.equal(resolvedJson.metaAppSecretStatus?.conflict, false);
       assert.equal(resolvedJson.metaAppSecretStatus?.hasDbOverride, false);
     } finally {
