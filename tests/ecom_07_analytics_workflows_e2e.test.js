@@ -1,19 +1,19 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { createEcomTestEnvironment } = require("./helpers/ecomMockDb");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
+import { ecomBlueprintService as blueprintService } from "../src/modules/ecommerce/index.js";
+import { ecomCatalogService as catalogService } from "../src/modules/ecommerce/index.js";
+import { ecomCartCheckoutService as cartCheckoutService } from "../src/modules/ecommerce/index.js";
+import { ecomPaymentService as paymentService } from "../src/modules/ecommerce/index.js";
+import { ecomAnalyticsService as analyticsService } from "../src/modules/ecommerce/index.js";
+import { ecomProcurementService as procurementService } from "../src/modules/ecommerce/index.js";
+import { ecomPublicStorefrontService as storefrontService } from "../src/modules/ecommerce/index.js";
+import { getNodeDefinition } from "../src/modules/workflows/index.js";
+import { eventBus } from "../src/modules/workflows/index.js";
 
 const env = createEcomTestEnvironment();
 env.install();
 
-const blueprintService = require("../src/services/ecom/ecomBlueprintService");
-const catalogService = require("../src/services/ecom/ecomCatalogService");
-const cartCheckoutService = require("../src/services/ecom/ecomCartCheckoutService");
-const paymentService = require("../src/services/ecom/ecomPaymentService");
-const analyticsService = require("../src/services/ecom/ecomAnalyticsService");
-const procurementService = require("../src/services/ecom/ecomProcurementService");
-const storefrontService = require("../src/services/ecom/ecomPublicStorefrontService");
-const { getNodeDefinition } = require("../src/workflows/nodeRegistry");
-const eventBus = require("../src/workflows/eventBus");
 
 let demoInfo = null;
 let sampleOrder = null;

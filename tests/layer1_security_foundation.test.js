@@ -1,12 +1,13 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const jwt = require("jsonwebtoken");
-const { app } = require("../server");
-const { db } = require("../src/config/database");
-const config = require("../src/config/env");
-const webhookExecutor = require("../src/services/workflow/nodeExecutors/webhookExecutor");
-const { ensureTestAdmin, closeTestResources } = require("./helpers/testFixtures");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import { app } from "../server.js";
+import { db } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import webhookExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/webhookExecutor.js";
+import { ensureTestAdmin, closeTestResources } from "./helpers/testFixtures.js";
+import { templateBindingService } from "../src/modules/whatsapp/index.js";
 
 describe("Layer 1: Security Foundation, RBAC, Tenant Isolation & SSRF Defense", () => {
   let server;
@@ -254,7 +255,7 @@ describe("Layer 1: Security Foundation, RBAC, Tenant Isolation & SSRF Defense", 
     assert.equal(repJson.data.length, 0);
 
     // Tenant B cannot bind Tenant A's private property or WhatsApp line in Template Binding Service
-    const templateBindingService = require("../src/modules/templateLibrary/templateBindingService");
+    // templateBindingService imported at module top
     const propA = db.prepare(`
       INSERT INTO properties (tenant_id, name, city, status)
       VALUES (?, 'Tenant A Private Villa', 'Alibaug', 'ACTIVE')

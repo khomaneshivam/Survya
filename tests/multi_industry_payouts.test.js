@@ -1,11 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const config = require("../src/config/env");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db, setSetting, getSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 describe("SARVYA Multi-Industry Polymorphic Commerce, Pay-In & Merchant Payouts", () => {
   let server;
@@ -53,7 +54,7 @@ describe("SARVYA Multi-Industry Polymorphic Commerce, Pay-In & Merchant Payouts"
       db.prepare("DELETE FROM catalog_categories WHERE entity_id = ?").run(eid);
       db.prepare("DELETE FROM business_entities WHERE id = ?").run(eid);
     }
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

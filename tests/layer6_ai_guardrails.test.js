@@ -1,18 +1,19 @@
+﻿import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { taskScopedAiAgentService } from "../src/modules/crm-inbox/index.js";
+import { inboxCopilotService } from "../src/modules/crm-inbox/index.js";
+import aiHybridExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/aiHybridExecutor.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 /**
  * Layer 6: Domain-Agnostic AI Parameterization, Prompt-Injection Sanitization,
  * Strict JSON Output Validation & Per-Tenant Token/Cost Metering Tests.
  */
 
-const { describe, test, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db } = require("../src/config/database");
-const config = require("../src/config/env");
-const taskScopedAiAgentService = require("../src/services/ai/taskScopedAiAgentService");
-const inboxCopilotService = require("../src/services/ai/inboxCopilotService");
-const aiHybridExecutor = require("../src/services/workflow/nodeExecutors/aiHybridExecutor");
 
 describe("Layer 6: Domain-Agnostic AI, Prompt Guardrails, Strict JSON & Token Metering", { concurrency: 1 }, () => {
   const clinicTenant = 9601;
@@ -85,7 +86,7 @@ describe("Layer 6: Domain-Agnostic AI, Prompt Guardrails, Strict JSON & Token Me
     try {
       db.prepare("DELETE FROM tenants WHERE id IN (9601, 9602)").run();
     } catch (_) {}
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

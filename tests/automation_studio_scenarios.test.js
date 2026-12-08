@@ -1,3 +1,10 @@
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { templateCatalogService } from "../src/modules/whatsapp/index.js";
+import { templateInstallService } from "../src/modules/whatsapp/index.js";
+import { templateRepository } from "../src/modules/whatsapp/index.js";
+import { processTurn } from "../src/modules/workflows/index.js";
 /**
  * Enterprise Automation Studio Demonstration Scenarios Test Suite
  *
@@ -17,14 +24,7 @@
  * Mandatory Safety Directives: Zero live messages dispatched (100% in-memory / mock mode).
  */
 
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
 
-const templateCatalogService = require("../src/modules/templateLibrary/templateCatalogService");
-const templateInstallService = require("../src/modules/templateLibrary/templateInstallService");
-const templateRepository = require("../src/modules/templateLibrary/templateRepository");
-const { processTurn } = require("../src/services/conversationFlowEngine");
 
 describe("Section 15: Required Demonstration Scenarios", () => {
   const tenantA = 8801;

@@ -1,10 +1,10 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const conversationFlowService = require("../src/services/conversationFlowService");
-const conversationFlowSeeds = require("../src/services/conversationFlowSeeds");
-const conversationFlowEngine = require("../src/services/conversationFlowEngine");
-const workflowTriggerService = require("../src/services/workflow/workflowTriggerService");
-const { db } = require("../src/config/database");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { conversationFlowService } from "../src/modules/workflows/index.js";
+import { conversationFlowSeeds } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine } from "../src/modules/workflows/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { db } from "../src/shared/index.js";
 
 // Dynamic ESM loader for frontend modules
 async function loadFrontendAdapter() {

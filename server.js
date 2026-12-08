@@ -1,22 +1,74 @@
-// Enforce Indian Standard Time (IST) globally across all Node.js operations
+﻿// Enforce Indian Standard Time (IST) globally across all Node.js operations
 process.env.TZ = "Asia/Kolkata";
 
-const express = require("express");
-const cors = require("cors");
-const path = require("path");
-const fs = require("fs");
-const zlib = require("zlib");
-const config = require("./src/config/env");
-require("./src/config/database"); // Initializes local SQLite DB
-const schedulerService = require("./src/services/schedulerService");
-const { JobWorkerEngine } = require("./src/services/queue/jobWorkerEngine");
+import express from "express";
+import cors from "cors";
+import path from "node:path";
+import fs from "node:fs";
+import zlib from "node:zlib";
+import { fileURLToPath } from "node:url";
+import {
+  config,
+  db,
+  initializeDatabase,
+  closeAsyncPool,
+  schedulerService,
+  JobWorkerEngine,
+  securityHeaders,
+  correlationMiddleware,
+  authenticateToken,
+  getBuildInfo,
+  apiLimiter,
+  publicLimiter,
+  masterRoutes,
+  jobQueueRoutes,
+  PROJECT_ROOT
+} from "./src/shared/index.js";
+import { bootstrapModules } from "./src/bootstrap.js";
+import apiRoutes from "./src/routes/apiRoutes.js";
+import {
+  webhookController,
+  metaWhatsAppService,
+  downloadAndSaveInboundMedia,
+  chatLinkService
+} from "./src/modules/whatsapp/index.js";
+import {
+  flowController,
+  workflowTriggerService,
+  dagEngine,
+  conversationFlowRoutes
+} from "./src/modules/workflows/index.js";
+import {
+  inappExperienceRoutes,
+  studioRoutes,
+  publicInappRoutes,
+  universalCatalogRoutes,
+  universalFulfillmentRoutes
+} from "./src/modules/studio/index.js";
+import {
+  aiAssistantRoutes,
+  publicUniversalFulfillmentRoutes
+} from "./src/modules/crm-inbox/index.js";
+
+bootstrapModules();
+if (process.env.NODE_ENV !== "test") {
+  initializeDatabase();
+}
+// cors imported above
+// path imported above
+// fs imported above
+// zlib imported above
+// config imported above
+// database initialized via bootstrapModules + initializeDatabase above
+// schedulerService imported above
+// JobWorkerEngine imported above
 const webhookWorker = new JobWorkerEngine({ queueName: "webhook", pollIntervalMs: 1000 });
 const defaultWorker = new JobWorkerEngine({ queueName: "default", pollIntervalMs: 3000 });
 const maintenanceWorker = new JobWorkerEngine({ queueName: "maintenance", pollIntervalMs: 10000 });
-const apiRoutes = require("./src/routes/apiRoutes");
-const webhookController = require("./src/controllers/webhookController");
-const securityHeaders = require("./src/middleware/securityHeaders");
-const { correlationMiddleware } = require("./src/utils/logger");
+// apiRoutes imported above
+// webhookController imported above
+// securityHeaders imported above
+// correlationMiddleware imported above
 
 const app = express();
 
@@ -175,9 +227,9 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
-const distPath = path.join(__dirname, "frontend", "dist");
-const frontendPublicPath = path.join(__dirname, "frontend", "public");
-const publicPath = path.join(__dirname, "public");
+const distPath = path.join(PROJECT_ROOT, "frontend", "dist");
+const frontendPublicPath = path.join(PROJECT_ROOT, "frontend", "public");
+const publicPath = path.join(PROJECT_ROOT, "public");
 
 // Uploads Path Traversal Guard & File Execution Defense (must execute BEFORE /uploads/inbound auth)
 app.use("/uploads", (req, res, next) => {
@@ -199,7 +251,7 @@ app.use("/uploads", (req, res, next) => {
 
 // Private inbound media must never be served by Express static without tenant
 // authentication and an ownership lookup. This gate runs before publicPath.
-const { authenticateToken } = require("./src/middleware/authMiddleware");
+// authenticateToken imported at module top
 app.use("/uploads/inbound", authenticateToken, (req, res, next) => {
   const filename = path.basename(req.path || "").replace(/^\//, "");
   const mediaId = filename.replace(/\.[a-zA-Z0-9]+$/, "");
@@ -207,7 +259,7 @@ app.use("/uploads/inbound", authenticateToken, (req, res, next) => {
     return res.status(400).json({ success: false, message: "Invalid media ID." });
   }
   try {
-    const { db } = require("./src/config/database");
+    // db imported at module top
     const permitted = db.prepare(`
       SELECT id FROM customer_replies
       WHERE tenant_id = ? AND deleted_at IS NULL
@@ -243,7 +295,7 @@ if (fs.existsSync(frontendPublicPath)) {
 }
 app.use(express.static(publicPath, { setHeaders: setCustomCacheHeaders }));
 
-const uploadsPath = path.join(__dirname, "public", "uploads");
+const uploadsPath = path.join(PROJECT_ROOT, "public", "uploads");
 const inboundUploadsPath = path.join(uploadsPath, "inbound");
 if (!fs.existsSync(inboundUploadsPath)) {
   fs.mkdirSync(inboundUploadsPath, { recursive: true });
@@ -267,7 +319,7 @@ app.get("/uploads/inbound/:filename", async (req, res, next) => {
   try {
     const rawId = safeFilename.replace(/\.[a-zA-Z0-9]+$/, "");
     if (/^[a-zA-Z0-9_.-]+$/.test(rawId)) {
-      const { downloadAndSaveInboundMedia } = require("./src/services/metaWhatsAppService");
+      // downloadAndSaveInboundMedia imported at module top
       const downloadRes = await downloadAndSaveInboundMedia(rawId, req.user?.tenant_id || null);
       if (downloadRes?.localPath && fs.existsSync(downloadRes.localPath)) {
         res.setHeader("Cache-Control", "private, no-store");
@@ -284,7 +336,7 @@ app.get("/uploads/inbound/:filename", async (req, res, next) => {
 app.use("/uploads", express.static(uploadsPath));
 
 // 4. Comprehensive Root & API Webhook endpoints for Meta
-const flowController = require("./src/controllers/flowController");
+// flowController imported at module top
 const webhookAliases = [
   "/webhook",
   "/webhook/",
@@ -301,13 +353,13 @@ const webhookAliases = [
   "/api/v1/webhooks/meta/whatsapp",
   "/api/v1/webhooks/meta/whatsapp/"
 ];
-app.get(webhookAliases, webhookController.handleVerification);
-app.post(webhookAliases, webhookController.handleIncomingEvent);
-app.post(["/flows/exchange", "/webhooks/meta/flows", "/api/flows/exchange"], flowController.handleDataExchange);
+app.get(webhookAliases, (req, res, next) => webhookController.handleVerification(req, res, next));
+app.post(webhookAliases, (req, res, next) => webhookController.handleIncomingEvent(req, res, next));
+app.post(["/flows/exchange", "/webhooks/meta/flows", "/api/flows/exchange"], (req, res, next) => flowController.handleDataExchange(req, res, next));
 
 // Public Workflow Webhook Trigger Endpoints
-const workflowTriggerService = require("./src/services/workflow/workflowTriggerService");
-const dagEngine = require("./src/workflows/dagEngine");
+// workflowTriggerService imported at module top
+// dagEngine imported at module top
 
 app.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey", "/api/v1/workflows/hooks/:triggerKey"], async (req, res) => {
   try {
@@ -358,7 +410,7 @@ app.post(["/api/v1/hooks/resume/:waitToken", "/api/hooks/resume/:waitToken"], as
 // Dedicated Click-to-Chat / QR Redirect Route with tracking (/r/:slug, /c/:slug/redirect)
 app.get(["/r/:slug", "/c/:slug/redirect"], (req, res) => {
   try {
-    const chatLinkService = require("./src/services/chatLinkService");
+    // chatLinkService imported at module top
     const visitorIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || null;
     const sessionToken = req.query.s || null;
     const link = chatLinkService.getLinkByIdOrSlug(req.params.slug, {
@@ -378,7 +430,7 @@ app.get(["/r/:slug", "/c/:slug/redirect"], (req, res) => {
 app.get(["/c/:slug", "/chat/:slug"], (req, res, next) => {
   if (req.query.redirect === "whatsapp" || req.query.wa === "1") {
     try {
-      const chatLinkService = require("./src/services/chatLinkService");
+      // chatLinkService imported at module top
       const visitorIp = req.headers["x-forwarded-for"]?.split(",")[0]?.trim() || req.socket?.remoteAddress || null;
       const sessionToken = req.query.s || null;
       const link = chatLinkService.getLinkByIdOrSlug(req.params.slug, {
@@ -396,7 +448,7 @@ app.get(["/c/:slug", "/chat/:slug"], (req, res, next) => {
 });
 
 // 4b. Liveness, Database-Verified Readiness & Lightweight Operational Metrics Endpoints
-const { getBuildInfo } = require("./src/utils/buildInfo");
+// getBuildInfo imported at module top
 
 app.get("/livez", (req, res) => {
   return res.status(200).json({
@@ -411,7 +463,7 @@ app.get("/livez", (req, res) => {
 app.get(["/api/health", "/health", "/readyz", "/api/system/health"], (req, res) => {
   const startedAt = process.hrtime.bigint();
   try {
-    const { db } = require("./src/config/database");
+    // db imported at module top
     const row = db.prepare("SELECT 1 as ok").get();
     const dbLatencyMs = Math.round((Number(process.hrtime.bigint() - startedAt) / 1e6) * 100) / 100;
     if (!row || Number(row.ok) !== 1) {
@@ -442,7 +494,7 @@ app.get("/metrics", (req, res) => {
   const mem = process.memoryUsage();
   let queueStats = { pending: 0, dead_letter: 0 };
   try {
-    const { db } = require("./src/config/database");
+    // db imported at module top
     const qRow = db.prepare(`
       SELECT
         SUM(CASE WHEN status = 'PENDING' THEN 1 ELSE 0 END) as pending,
@@ -474,41 +526,41 @@ app.get("/metrics", (req, res) => {
   return res.status(200).send(lines.join("\n") + "\n");
 });
 
-const { apiLimiter, publicLimiter } = require("./src/middleware/rateLimiter");
+// rateLimiters imported at module top
 
 // 4c. In-App Experience & Survya Studio APIs (rate-limited uniformly with /api)
-const inappExperienceRoutes = require("./src/routes/inappExperienceRoutes");
+// inappExperienceRoutes imported above
 app.use(["/api/v1/inapp", "/api/inapp"], apiLimiter, inappExperienceRoutes);
-const studioRoutes = require("./src/routes/studioRoutes");
+// studioRoutes imported above
 app.use(["/api/v1/studio", "/api/studio", "/v1/studio"], apiLimiter, studioRoutes);
 
 // 4d. Public Dynamic In-App Experience Runtime (/api/v1/public/x/:slug)
-const publicInappRoutes = require("./src/routes/publicInappRoutes");
+// publicInappRoutes imported above
 app.use(["/api/v1/public/x", "/v1/public/x", "/public/x"], publicLimiter, publicInappRoutes);
 
 // 4e. Admin Transactional Job Queue API (/api/v1/admin/queue)
-const jobQueueRoutes = require("./src/routes/jobQueueRoutes");
+// jobQueueRoutes imported above
 app.use(["/api/v1/admin/queue", "/api/admin/queue", "/api/queue"], apiLimiter, jobQueueRoutes);
 
 // 4f. Task-Scoped AI Agent & Inbox Copilot API (/api/v1/ai)
-const aiAssistantRoutes = require("./src/routes/aiAssistantRoutes");
+// aiAssistantRoutes imported above
 app.use(["/api/v1/ai", "/api/ai"], apiLimiter, aiAssistantRoutes);
 
 // 4g. Universal Master Data Layer API (/api/v1/masters)
-const masterRoutes = require("./src/routes/masterRoutes");
+// masterRoutes imported above
 app.use(["/api/v1/masters", "/api/masters"], apiLimiter, masterRoutes);
 
 // 4h. Universal Catalog, Availability, Addons & Pricing Engine API (/api/v1/universal-catalog)
-const universalCatalogRoutes = require("./src/routes/universalCatalogRoutes");
+// universalCatalogRoutes imported above
 app.use(["/api/v1/universal-catalog", "/api/universal-catalog"], apiLimiter, universalCatalogRoutes);
 
 // 4i. Universal Multi-Flow Hub & Studio API (/api/v1/flows)
-const conversationFlowRoutes = require("./src/routes/conversationFlowRoutes");
+// conversationFlowRoutes imported above
 app.use(["/api/v1/flows", "/v1/flows", "/api/flows", "/flows"], apiLimiter, conversationFlowRoutes);
 
 // 4j. Universal Fulfillment & Transactions API (/api/v1/transactions)
-const universalFulfillmentRoutes = require("./src/routes/universalFulfillmentRoutes");
-const publicUniversalFulfillmentRoutes = require("./src/routes/publicUniversalFulfillmentRoutes");
+// universalFulfillmentRoutes imported above
+// publicUniversalFulfillmentRoutes imported above
 app.use(["/api/v1/transactions", "/api/transactions"], apiLimiter, universalFulfillmentRoutes);
 app.use(["/api/v1/public", "/api/public", "/public"], publicLimiter, publicUniversalFulfillmentRoutes);
 
@@ -660,7 +712,9 @@ app.use((err, req, res, next) => {
 
 let server = null;
 
-if (require.main === module) {
+const __entryFilename = fileURLToPath(import.meta.url);
+const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__entryFilename);
+if (isMainModule) {
   const PORT = config.PORT || 5000;
   const HOST = process.env.HOST || "0.0.0.0";
   server = app.listen(PORT, HOST, () => {
@@ -678,7 +732,7 @@ if (require.main === module) {
     // Log active Meta Webhook App Secret source on startup so stale DB overrides never silently cause HMAC failures
     let secretSourceLabel = "Not Configured";
     try {
-      const metaService = require("./src/services/metaWhatsAppService");
+      const metaService = metaWhatsAppService;
       const secInfo = metaService.resolveMetaAppSecret();
       secretSourceLabel = `${secInfo.source}${secInfo.appSecret ? ` (len=${secInfo.appSecret.length})` : ""}`;
       if (secInfo.conflict) {
@@ -693,12 +747,12 @@ if (require.main === module) {
 
     console.log(`
 ========================================================================
-🚀 WhatsApp Bulk Broadcast System
-📡 Server running on: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}
-💾 Database: ${dbTarget}
-📱 Meta Phone ID: ${config.WHATSAPP_PHONE_NUMBER_ID || "Not Configured"}
-🔐 Webhook App Secret Source: ${secretSourceLabel}
-⏰ Scheduler: Active (Auto-Dispatches Scheduled Campaigns)
+ðŸš€ WhatsApp Bulk Broadcast System
+ðŸ“¡ Server running on: http://${HOST === "0.0.0.0" ? "localhost" : HOST}:${PORT}
+ðŸ’¾ Database: ${dbTarget}
+ðŸ“± Meta Phone ID: ${config.WHATSAPP_PHONE_NUMBER_ID || "Not Configured"}
+ðŸ” Webhook App Secret Source: ${secretSourceLabel}
+â° Scheduler: Active (Auto-Dispatches Scheduled Campaigns)
 ========================================================================
     `);
   });
@@ -715,7 +769,7 @@ if (require.main === module) {
     const forceExitTimer = setTimeout(() => {
       console.warn("[Server] Graceful shutdown timeout (10s) reached. Forcing clean exit.");
       try {
-        const { db } = require("./src/config/database");
+        // db imported at module top
         if (db && typeof db.close === "function") db.close();
       } catch (e) {}
       process.exit(0);
@@ -751,7 +805,7 @@ if (require.main === module) {
 
         // 3. Close database worker cleanly
         try {
-          const { db } = require("./src/config/database");
+          // db imported at module top
           if (db && typeof db.close === "function") {
             db.close();
             console.log("[Server] Database connection worker closed.");
@@ -761,7 +815,7 @@ if (require.main === module) {
         }
 
         try {
-          const { closeAsyncPool } = require("./src/config/asyncDb");
+          // closeAsyncPool imported at module top
           closeAsyncPool();
         } catch (_) {}
 
@@ -771,7 +825,7 @@ if (require.main === module) {
       });
     } else {
       try {
-        const { db } = require("./src/config/database");
+        // db imported at module top
         if (db && typeof db.close === "function") db.close();
       } catch (e) {}
       clearTimeout(forceExitTimer);
@@ -783,4 +837,5 @@ if (require.main === module) {
   process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
 }
 
-module.exports = { app };
+export { app };
+export default app;

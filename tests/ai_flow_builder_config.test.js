@@ -1,10 +1,8 @@
-const { after, test } = require("node:test");
-const assert = require("node:assert/strict");
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { __setMockDatabase, __resetDatabase } from "../src/shared/index.js";
+import { aiFlowBuilderConfigController as controller } from "../src/modules/workflows/index.js";
 
-const databaseModulePath = require.resolve("../src/config/database");
-const controllerModulePath = require.resolve("../src/controllers/aiFlowBuilderConfigController");
-const originalDatabaseModule = require.cache[databaseModulePath];
-const originalControllerModule = require.cache[controllerModulePath];
 const originalGeminiKey = process.env.GEMINI_API_KEY;
 const originalOpenAiKey = process.env.OPENAI_API_KEY;
 const storedSettings = new Map();
@@ -13,20 +11,13 @@ const auditRows = [];
 delete process.env.GEMINI_API_KEY;
 delete process.env.OPENAI_API_KEY;
 
-require.cache[databaseModulePath] = {
-  id: databaseModulePath,
-  filename: databaseModulePath,
-  loaded: true,
-  exports: {
-    getSetting: (key) => storedSettings.get(key) || null,
-    setSetting: (key, value) => storedSettings.set(key, String(value)),
-    db: {
-      prepare: () => ({ run: (...args) => auditRows.push(args) })
-    }
+__setMockDatabase({
+  getSetting: (key) => storedSettings.get(key) || null,
+  setSetting: (key, value) => storedSettings.set(key, String(value)),
+  db: {
+    prepare: () => ({ run: (...args) => auditRows.push(args) })
   }
-};
-delete require.cache[controllerModulePath];
-const controller = require("../src/controllers/aiFlowBuilderConfigController");
+});
 
 function response() {
   return {
@@ -44,10 +35,7 @@ function response() {
 }
 
 after(() => {
-  if (originalDatabaseModule) require.cache[databaseModulePath] = originalDatabaseModule;
-  else delete require.cache[databaseModulePath];
-  if (originalControllerModule) require.cache[controllerModulePath] = originalControllerModule;
-  else delete require.cache[controllerModulePath];
+  __resetDatabase();
   if (originalGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
   else process.env.GEMINI_API_KEY = originalGeminiKey;
   if (originalOpenAiKey === undefined) delete process.env.OPENAI_API_KEY;

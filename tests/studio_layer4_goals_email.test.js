@@ -1,16 +1,16 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const express = require("express");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { studioRoutes } from "../src/modules/studio/index.js";
+import { inappExperienceService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { emailNotificationService } from "../src/modules/studio/index.js";
+import { businessGoalService } from "../src/modules/studio/index.js";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const config = require("../src/config/env");
-const studioRoutes = require("../src/routes/studioRoutes");
-const inappExperienceService = require("../src/services/inapp/inappExperienceService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const emailNotificationService = require("../src/services/studio/emailNotificationService");
-const businessGoalService = require("../src/services/studio/businessGoalService");
 
 initializeDatabase();
 
@@ -180,7 +180,7 @@ describe("Survya Studio Layer 4 — Business Goals, Server Pricing & Durable Ema
       contactName: "Neha Kulkarni"
     });
 
-    const nav = inappRuntimeService.navigateSession(testExp.slug, {
+    const nav = await inappRuntimeService.navigateSession(testExp.slug, {
       sessionToken: sess.sessionToken,
       fromScreenKey: "welcome",
       action: "NEXT",

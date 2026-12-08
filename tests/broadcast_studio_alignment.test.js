@@ -1,12 +1,12 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert');
-const http = require('http');
-const express = require('express');
-const jwt = require('jsonwebtoken');
-const config = require('../src/config/env');
-const { db } = require('../src/config/database');
-const apiRoutes = require('../src/routes/apiRoutes');
-const { ensureTestAdmin, ensureTestWabaLine, closeTestResources } = require('./helpers/testFixtures');
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import http from "node:http";
+import express from "express";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db } from "../src/shared/index.js";
+import apiRoutes from "../src/routes/apiRoutes.js";
+import { ensureTestAdmin, ensureTestWabaLine, closeTestResources } from "./helpers/testFixtures.js";
 
 describe('WhatsApp Broadcast Studio End-to-End Alignment Test Suite', () => {
   let server = null;

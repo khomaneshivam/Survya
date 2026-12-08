@@ -1,3 +1,12 @@
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { buildSystemCapabilitiesContext } from "../src/modules/workflows/index.js";
+import { aiFlowGeneratorService as aiFlowGenerator } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { flowApprovalService } from "../src/modules/workflows/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
 /**
  * AI Flow Architect & Direct WhatsApp Line Assignment Test Suite
  * Tests prompt-to-workflow generation, live capability introspection,
@@ -6,7 +15,6 @@
  * SAFETY CONSTRAINT: All dispatch assertions run strictly in simulation/mock mode (isSimulation: true).
  */
 
-const { test, describe, before, after } = require('node:test');
 
 // This legacy suite reads and mutates a configured database and may use a
 // configured AI provider. It is deliberately opt-in so the default test run
@@ -14,14 +22,6 @@ const { test, describe, before, after } = require('node:test');
 if (process.env.RUN_DATABASE_INTEGRATION_TESTS !== 'true') {
   test('database integration suite is opt-in', { skip: 'Run only in an explicitly approved isolated test environment.' }, () => {});
 } else {
-const assert = require('node:assert/strict');
-const { db } = require('../src/config/database');
-const { buildSystemCapabilitiesContext } = require('../src/services/workflow/aiFlowContextBuilder');
-const aiFlowGenerator = require('../src/services/workflow/aiFlowGeneratorService');
-const flowService = require('../src/services/conversationFlowService');
-const flowApprovalService = require('../src/services/flowApprovalService');
-const workflowTriggerService = require('../src/services/workflow/workflowTriggerService');
-const flowEngine = require('../src/services/conversationFlowEngine');
 
 describe('AI Flow Architect & WhatsApp Line Binding', () => {
   const TEST_USER = { id: 'test_admin_ai', name: 'AI Test Admin' };

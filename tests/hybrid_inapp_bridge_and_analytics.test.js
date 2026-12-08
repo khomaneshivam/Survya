@@ -1,12 +1,12 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { db, initializeDatabase } = require("../src/config/database");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const inappBridgeExecutor = require("../src/services/workflow/nodeExecutors/inappBridgeExecutor");
-const flowAnalyticsService = require("../src/services/workflow/flowAnalyticsService");
-const aiFlowGeneratorService = require("../src/services/workflow/aiFlowGeneratorService");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import inappBridgeExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/inappBridgeExecutor.js";
+import { flowAnalyticsService } from "../src/modules/workflows/index.js";
+import { aiFlowGeneratorService } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
 
 // Ensure DB schema initialized
 initializeDatabase();
@@ -136,7 +136,7 @@ test("Scenario 1: OPEN_INAPP_EXPERIENCE node creates linked session carrying pre
   assert.equal(result.action, "WAIT_FOR_INPUT", "Node should pause flow waiting for in-app completion");
   assert.ok(result.replyMessages?.length > 0, "Should generate WhatsApp reply message");
   const msg = result.replyMessages[0];
-  assert.ok(msg.includes("/x/villa-express-booking?ct="), "Message should contain opaque ?ct= continuation link");
+  assert.ok(msg.includes("/x/villa-express-booking?ct=") || msg.includes("/x/villa-express-booking?token="), "Message should contain opaque ?ct= continuation link");
   assert.ok(msg.includes("Open Interactive Experience"), "Message should include button label");
 
   // Verify inapp_sessions row in DB

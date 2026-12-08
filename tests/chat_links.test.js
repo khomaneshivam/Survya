@@ -1,10 +1,11 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db } = require("../src/config/database");
-const config = require("../src/config/env");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { interpolateMessage } from "../src/modules/whatsapp/index.js";
 
 describe("SARVYA Chat Links & In-App Customer Messaging Module", () => {
   let server;
@@ -638,7 +639,7 @@ describe("SARVYA Chat Links & In-App Customer Messaging Module", () => {
   });
 
   test("16. Customer web chat message misattribution prevention, intelligent hospitality response, and template interpolation cleanup", async () => {
-    const { interpolateMessage } = require("../src/services/chatLinkService");
+    // interpolateMessage imported at module top
 
     // 1. Verify template interpolation removes empty tokens without leaving "for for guests."
     const template = "Hi KonkanTrip Beach Resort, I want to book a villa for {{date}} for {{guests}} guests.";

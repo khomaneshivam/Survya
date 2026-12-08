@@ -1,8 +1,14 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const path = require("node:path");
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { __setMockDatabase, __setMockAsyncPool } from "../src/shared/index.js";
+import { inappRuntimeService, inappNegotiationService } from "../src/modules/studio/index.js";
+import { whatsappCommandController } from "../src/modules/whatsapp/index.js";
 
-const ROOT = path.resolve(__dirname, "..");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const ROOT = path.resolve(currentDirname, "..");
 
 /**
  * Offline In-Memory Harness for Public Mobile App Shell (/x/:slug) backend APIs.
@@ -80,7 +86,7 @@ function createMobileShellTestHarness() {
           accentColor: "#14B8A6",
           logoUrl: "https://cdn.example.com/konkan-logo.png",
           coverImageUrl: "https://cdn.example.com/konkan-cover.jpg",
-          trustBadges: ["Beachfront", "Direct Rate", "Instant Confirm", "4.9★ Rated"]
+          trustBadges: ["Beachfront", "Direct Rate", "Instant Confirm", "4.9â˜… Rated"]
         }),
         features_json: JSON.stringify({ enableRateDiscussion: true }),
         business_hours_json: "{}",
@@ -532,33 +538,15 @@ function createMobileShellTestHarness() {
     }
   };
 
-  const dbModulePath = path.join(ROOT, "src", "config", "database.js");
-  if (require.cache[dbModulePath]?.exports) {
-    require.cache[dbModulePath].exports.db = mockDb;
-    require.cache[dbModulePath].exports.getDb = () => mockDb;
-  } else {
-    require.cache[dbModulePath] = {
-      id: dbModulePath,
-      filename: dbModulePath,
-      loaded: true,
-      exports: { db: mockDb, getDb: () => mockDb, initializeDatabase: () => {}, getSetting: () => "false" }
-    };
-  }
-
-  const asyncDbPath = path.join(ROOT, "src", "config", "asyncDb.js");
-  require.cache[asyncDbPath] = {
-    id: asyncDbPath,
-    filename: asyncDbPath,
-    loaded: true,
-    exports: { getAsyncPool: () => mockPool, closeAsyncPool: async () => {} }
-  };
+  __setMockDatabase({ db: mockDb, getDb: () => mockDb, initializeDatabase: () => {}, getSetting: () => "false" });
+  __setMockAsyncPool(() => mockPool);
 
   return { tables, mockDb };
 }
 
 test("Mobile Shell PWA Manifest, Enriched Experience Metadata, and Live December Availability Calendar", () => {
   createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  // inappRuntimeService imported at module top
 
   // 1. Verify PWA Manifest
   const manifest = inappRuntimeService.getExperienceManifest("konkantrip-beach-resort-concierge");
@@ -596,7 +584,7 @@ test("Mobile Shell PWA Manifest, Enriched Experience Metadata, and Live December
 
 test("Mobile Shell Standard Tariff Quote (+ Add-Ons + GST), Today Date Support, Past Date Block & Activity Timeline", async () => {
   const { tables } = createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  // inappRuntimeService imported at module top
   const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const tom = new Date(Date.now() + 86400000);
   const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
@@ -695,7 +683,7 @@ test("Mobile Shell Standard Tariff Quote (+ Add-Ons + GST), Today Date Support, 
 
 test("Multi-Room Quote Calculation, Atomic Multi-Room Reservation & Overbooking Protection", async () => {
   createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  // inappRuntimeService imported at module top
   const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const tom = new Date(Date.now() + 86400000);
   const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
@@ -756,7 +744,7 @@ test("Multi-Room Quote Calculation, Atomic Multi-Room Reservation & Overbooking 
 
 test("Hospitality Pooled Category Booking (/book) handles prefixed ID (room_103), zero physical keys, and avoids 422", async () => {
   const { tables } = createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  // inappRuntimeService imported at module top
   const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const tom = new Date(Date.now() + 86400000);
   const tomorrowStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(tom);
@@ -838,7 +826,7 @@ test("Hospitality Pooled Category Booking (/book) handles prefixed ID (room_103)
 
 test("Unified Gallery Feed deduplicates photos, tags offeringId/group, and reflects #inventory edits without republishing", () => {
   const { tables } = createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  // inappRuntimeService imported at module top
 
   // 1. Experience payload includes deduplicated galleryPhotos across property + room photos
   const expPayload = inappRuntimeService.getPublicExperience("konkantrip-beach-resort-concierge");
@@ -881,9 +869,9 @@ test("Unified Gallery Feed deduplicates photos, tags offeringId/group, and refle
 
 test("QA P1/P2 Regression Guards: Rate Discussion Floor Check, Authorized Owner Phones & Unified Room Descriptions", async () => {
   createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-  const inappNegotiationService = require("../src/services/inapp/inappNegotiationService");
-  const whatsappCommandController = require("../src/controllers/whatsappCommandController");
+  // inappRuntimeService imported at module top
+  // inappNegotiationService imported at module top
+  // whatsappCommandController imported at module top
 
   // 1. Every room card includes non-empty shortDescription for UI consistency
   const catalog = inappRuntimeService.getCatalogItems("konkantrip-beach-resort-concierge");
@@ -927,7 +915,7 @@ test("QA P1/P2 Regression Guards: Rate Discussion Floor Check, Authorized Owner 
 
 test("DEF-002 Property Location Priority: Active Dapoli property with rooms overrides stale Alibaug entity reference", () => {
   const { tables } = createMobileShellTestHarness();
-  const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+  // inappRuntimeService imported at module top
 
   // Simulate stale Property #1 (Alibaug, 0 rooms) referenced by entity, while Property #2 (Dapoli) owns all active room_types
   tables.properties = [

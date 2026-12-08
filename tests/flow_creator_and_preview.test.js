@@ -1,7 +1,7 @@
-const { test, describe, after } = require('node:test');
-const assert = require('node:assert');
-const flowController = require('../src/controllers/flowController');
-const { db } = require('../src/config/database');
+﻿import { test, describe, after } from "node:test";
+import assert from "node:assert";
+import { flowController } from "../src/modules/workflows/index.js";
+import { db } from "../src/shared/index.js";
 
 describe('Meta Flow Creator & Live Preview Intake Test Suite', () => {
   after(async () => {

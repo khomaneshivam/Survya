@@ -1,18 +1,20 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db } = require("../src/config/database");
-const config = require("../src/config/env");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { expressionEvaluator } from "../src/modules/workflows/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { crmPipelineService as crmService } from "../src/modules/crm-inbox/index.js";
+import { schedulerService } from "../src/shared/index.js";
+import webhookExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/webhookExecutor.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
+import delayExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/delayExecutor.js";
 
-const expressionEvaluator = require("../src/services/workflow/expressionEvaluator");
-const workflowTriggerService = require("../src/services/workflow/workflowTriggerService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const flowService = require("../src/services/conversationFlowService");
-const crmService = require("../src/services/crmPipelineService");
-const schedulerService = require("../src/services/schedulerService");
-const webhookExecutor = require("../src/services/workflow/nodeExecutors/webhookExecutor");
 
 describe("Dynamic Multi-Industry Workflow Platform Test Suite (Phases 2, 3 & 4)", () => {
   let server;
@@ -225,7 +227,7 @@ describe("Dynamic Multi-Industry Workflow Platform Test Suite (Phases 2, 3 & 4)"
           db.prepare("DELETE FROM workflow_triggers WHERE flow_id = ?").run(String(createdTriggerFlowId));
           db.prepare("DELETE FROM conversation_flow_versions WHERE flow_id = ?").run(createdTriggerFlowId);
           db.prepare("DELETE FROM conversation_flows WHERE id = ?").run(createdTriggerFlowId);
-          require("../src/services/workflow/runtimeCache").invalidateTriggers(1);
+          runtimeCache.invalidateTriggers(1);
         } catch (_) {}
       }
     });
@@ -311,7 +313,7 @@ describe("Dynamic Multi-Industry Workflow Platform Test Suite (Phases 2, 3 & 4)"
       };
 
       // In simulation mode (dryRun: true), WAIT_DELAY should return pendingDelay without blocking
-      const delayExecutor = require("../src/services/workflow/nodeExecutors/delayExecutor");
+      // delayExecutor imported at module top
       const res = await delayExecutor.execute(delayNode, {
         session: { id: "test_sess_1" },
         collectedData: {},

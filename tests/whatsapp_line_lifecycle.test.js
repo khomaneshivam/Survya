@@ -1,15 +1,15 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { db, initializeDatabase } = require("../src/config/database");
-const whatsappLineController = require("../src/controllers/whatsappLineController");
-const sarvyaConnectController = require("../src/controllers/sarvyaConnectController");
-const settingsController = require("../src/controllers/settingsController");
-const adminController = require("../src/controllers/adminController");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const { resolveWhatsAppContext } = require("../src/services/workflow/conversationContextResolver");
-const webhookService = require("../src/services/webhookService");
-const { closeTestResources } = require("./helpers/testFixtures");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { whatsappLineController } from "../src/modules/whatsapp/index.js";
+import { sarvyaConnectController } from "../src/modules/auth-tenants/index.js";
+import { settingsController } from "../src/modules/auth-tenants/index.js";
+import { adminController } from "../src/modules/auth-tenants/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { resolveWhatsAppContext } from "../src/modules/workflows/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 function mockRes() {
   const res = {

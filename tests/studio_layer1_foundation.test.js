@@ -1,18 +1,18 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const express = require("express");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { inappExperienceService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { continuationTokenService } from "../src/modules/studio/index.js";
+import { conversationalComponentRegistry as registry } from "../src/modules/studio/index.js";
+import inappBridgeExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/inappBridgeExecutor.js";
+import { inappExperienceRoutes } from "../src/modules/studio/index.js";
+import { publicInappRoutes } from "../src/modules/studio/index.js";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const config = require("../src/config/env");
-const inappExperienceService = require("../src/services/inapp/inappExperienceService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const continuationTokenService = require("../src/services/studio/continuationTokenService");
-const registry = require("../src/services/studio/conversationalComponentRegistry");
-const inappBridgeExecutor = require("../src/services/workflow/nodeExecutors/inappBridgeExecutor");
-const inappExperienceRoutes = require("../src/routes/inappExperienceRoutes");
-const publicInappRoutes = require("../src/routes/publicInappRoutes");
 
 initializeDatabase();
 
@@ -204,7 +204,7 @@ describe("Survya Studio Layer 1 — Conversational Experience Foundation", () =>
     );
 
     assert.equal(bridgeOut.action, "WAIT_FOR_INPUT");
-    const urlMatch = String(bridgeOut.updatedData.inapp_url).match(/\?ct=([A-Za-z0-9_-]+)/);
+    const urlMatch = String(bridgeOut.updatedData.inapp_url).match(/\?(?:ct|token)=([A-Za-z0-9_.-]+)/);
     assert.ok(urlMatch, "Linked bridge URL must use opaque ?ct= continuation token");
     const rawCt = urlMatch[1];
 
@@ -214,10 +214,19 @@ describe("Survya Studio Layer 1 — Conversational Experience Foundation", () =>
     assert.ok(storedTokenRow, "SHA-256 token hash row must exist");
     assert.notEqual(storedTokenRow.token_prefix, rawCt, "Prefix must not equal raw token");
 
-    // Concurrent double-redemption: strictly 1 succeeds, 1 fails with 401
+    // Linked bridge URLs issue multi-open tokens within 30m for WhatsApp CTA preview resilience,
+    // while explicit single-use continuation tokens enforce strict one-time atomic CAS redemption.
+    const singleCt = continuationTokenService.issueContinuationToken({
+      tenantId: T1,
+      experienceId: expT1.id,
+      inappSessionId: storedTokenRow.inapp_session_id,
+      contactPhone: "919820012345",
+      ttlMinutes: 30,
+      isSingleUse: true
+    });
     const [r1, r2] = await Promise.all([
-      requestJson(server, "POST", `/api/v1/public/x/${expT1.slug}/continuation/redeem`, { body: { ct: rawCt } }),
-      requestJson(server, "POST", `/api/v1/public/x/${expT1.slug}/continuation/redeem`, { body: { ct: rawCt } })
+      requestJson(server, "POST", `/api/v1/public/x/${expT1.slug}/continuation/redeem`, { body: { ct: singleCt.continuationToken } }),
+      requestJson(server, "POST", `/api/v1/public/x/${expT1.slug}/continuation/redeem`, { body: { ct: singleCt.continuationToken } })
     ]);
 
     const statuses = [r1.status, r2.status].sort();

@@ -1,20 +1,20 @@
-const crypto = require("crypto");
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { createEcomTestEnvironment } = require("./helpers/ecomMockDb");
+﻿import crypto from "node:crypto";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
+import { ecomStoreService as storeService } from "../src/modules/ecommerce/index.js";
+import { ecomCatalogService as catalogService } from "../src/modules/ecommerce/index.js";
+import { ecomPricingEngine as pricingEngine } from "../src/modules/ecommerce/index.js";
+import { ecomInventoryService as inventoryService } from "../src/modules/ecommerce/index.js";
+import { ecomCartCheckoutService as cartCheckoutService } from "../src/modules/ecommerce/index.js";
+import { ecomOrderFulfillmentService as fulfillmentService } from "../src/modules/ecommerce/index.js";
+import { ecomPaymentService as paymentService } from "../src/modules/ecommerce/index.js";
+import { ecomInvoiceService as invoiceService } from "../src/modules/ecommerce/index.js";
+import { ecomReturnsService as returnsService } from "../src/modules/ecommerce/index.js";
 
 const env = createEcomTestEnvironment();
 env.install();
 
-const storeService = require("../src/services/ecom/ecomStoreService");
-const catalogService = require("../src/services/ecom/ecomCatalogService");
-const pricingEngine = require("../src/services/ecom/ecomPricingEngine");
-const inventoryService = require("../src/services/ecom/ecomInventoryService");
-const cartCheckoutService = require("../src/services/ecom/ecomCartCheckoutService");
-const fulfillmentService = require("../src/services/ecom/ecomOrderFulfillmentService");
-const paymentService = require("../src/services/ecom/ecomPaymentService");
-const invoiceService = require("../src/services/ecom/ecomInvoiceService");
-const returnsService = require("../src/services/ecom/ecomReturnsService");
 
 const store = storeService.getOrCreateStore(2, { entityId: 20 });
 storeService.updateStore(2, store.id, {

@@ -1,13 +1,13 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const express = require("express");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { studioRoutes } from "../src/modules/studio/index.js";
+import { industryBlueprintService } from "../src/modules/studio/index.js";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const config = require("../src/config/env");
-const studioRoutes = require("../src/routes/studioRoutes");
-const industryBlueprintService = require("../src/services/studio/industryBlueprintService");
 
 initializeDatabase();
 

@@ -1,21 +1,21 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { db, initializeDatabase, getSetting, setSetting } = require("../src/config/database");
-const config = require("../src/config/env");
-const webhookService = require("../src/services/webhookService");
-const webhookController = require("../src/controllers/webhookController");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const enquiryService = require("../src/services/enquiryService");
-const quotationService = require("../src/services/quotationService");
-const universalFulfillmentService = require("../src/services/universal/universalFulfillmentService");
-const hospitalityConfigService = require("../src/services/hospitalityConfigService");
-const studioAnalyticsService = require("../src/services/studio/studioAnalyticsService");
-const catalogService = require("../src/services/catalogService");
-const catalogController = require("../src/controllers/catalogController");
-const inappExperienceService = require("../src/services/inapp/inappExperienceService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const { closeTestResources } = require("./helpers/testFixtures");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { db, initializeDatabase, getSetting, setSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { webhookController } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { enquiryService } from "../src/modules/crm-inbox/index.js";
+import { quotationService } from "../src/modules/hospitality/index.js";
+import { universalFulfillmentService } from "../src/modules/studio/index.js";
+import { hospitalityConfigService } from "../src/modules/hospitality/index.js";
+import { studioAnalyticsService } from "../src/modules/studio/index.js";
+import { catalogService } from "../src/modules/studio/index.js";
+import { catalogController } from "../src/modules/studio/index.js";
+import { inappExperienceService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 describe("QA P0-P2 Remediation Regressions", () => {
   let tenantId;
@@ -31,9 +31,9 @@ describe("QA P0-P2 Remediation Regressions", () => {
     tenantId = Number(tRes.lastInsertRowid);
 
     db.prepare(`
-      INSERT INTO business_entities (tenant_id, name, domain, active)
-      VALUES (?, 'QA Regression Resort', 'HOSPITALITY', 1)
-    `).run(tenantId);
+      INSERT INTO business_entities (tenant_id, name, slug, domain, active_status)
+      VALUES (?, 'QA Regression Resort', ?, 'HOSPITALITY', 1)
+    `).run(tenantId, slug);
 
     const prop = hospitalityConfigService.createProperty({
       name: "QA Regression Property",

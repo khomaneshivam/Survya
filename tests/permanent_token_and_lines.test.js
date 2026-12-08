@@ -1,14 +1,14 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert");
-const http = require("http");
-const express = require("express");
-const jwt = require("jsonwebtoken");
-const config = require("../src/config/env");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const apiRoutes = require("../src/routes/apiRoutes");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const cryptoUtil = require("../src/utils/cryptoUtil");
-const { closeAsyncPool } = require("../src/config/asyncDb");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import http from "node:http";
+import express from "express";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import apiRoutes from "../src/routes/apiRoutes.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { closeAsyncPool } from "../src/shared/index.js";
 
 describe("Permanent Meta Token Storage & Line Management Test Suite", () => {
   let server = null;

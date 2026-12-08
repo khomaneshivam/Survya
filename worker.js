@@ -2,16 +2,15 @@
  * SARVYA Dedicated Transactional Job Worker Process (sarvya-worker)
  * Powered by MySQL 8.4 SELECT ... FOR UPDATE SKIP LOCKED
  */
-const { initializeDatabase } = require("./src/config/database");
-const { closeAsyncPool } = require("./src/config/asyncDb");
-const jobWorkerEngine = require("./src/services/queue/jobWorkerEngine");
-const { logEvent } = require("./src/utils/logger");
+import { initializeDatabase, closeAsyncPool, jobWorkerEngine, logEvent } from "./src/shared/index.js";
+import { bootstrapModules } from "./src/bootstrap.js";
 
 console.log("==================================================================");
 console.log(`[SARVYA Worker] Starting transactional MySQL 8.4 job worker (PID: ${process.pid})`);
 console.log("==================================================================");
 
-// Ensure database schema is ready
+// Register domain seed hooks and event bus listeners before initializing database schema
+bootstrapModules();
 initializeDatabase();
 
 // Worker event telemetry logging
@@ -66,4 +65,3 @@ process.on("unhandledRejection", (reason) => {
 process.on("uncaughtException", (error) => {
   console.error("[SARVYA Worker] Uncaught Exception:", error);
 });
-

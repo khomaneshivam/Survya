@@ -1,14 +1,15 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { billingService } from "../src/modules/auth-tenants/index.js";
+import { broadcastEngine } from "../src/modules/whatsapp/index.js";
+import { logEvent } from "../src/shared/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
-const config = require("../src/config/env");
-const { db, initializeDatabase } = require("../src/config/database");
-const { app } = require("../server");
-const billingService = require("../src/services/billingService");
-const broadcastEngine = require("../src/services/broadcastEngine");
-const { logEvent } = require("../src/utils/logger");
 
 describe("Layer 9: SaaS Plan Quotas, Composite Indexes, Correlation Logging & DB Health Check", () => {
   let tenantXId = null;
@@ -76,7 +77,7 @@ describe("Layer 9: SaaS Plan Quotas, Composite Indexes, Correlation Logging & DB
 
   after(async () => {
     cleanup();
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

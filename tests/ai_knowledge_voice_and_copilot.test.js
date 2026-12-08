@@ -1,11 +1,11 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { db, initializeDatabase } = require('../src/config/database');
-const knowledgeRetrievalService = require('../src/services/ai/knowledgeRetrievalService');
-const voiceTranscriptionService = require('../src/services/ai/voiceTranscriptionService');
-const taskScopedAiAgentService = require('../src/services/ai/taskScopedAiAgentService');
-const inboxCopilotService = require('../src/services/ai/inboxCopilotService');
-const aiReplyExecutor = require('../src/services/workflow/nodeExecutors/aiReplyExecutor');
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { knowledgeRetrievalService } from "../src/modules/crm-inbox/index.js";
+import { voiceTranscriptionService } from "../src/modules/crm-inbox/index.js";
+import { taskScopedAiAgentService } from "../src/modules/crm-inbox/index.js";
+import { inboxCopilotService } from "../src/modules/crm-inbox/index.js";
+import aiReplyExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/aiReplyExecutor.js";
 
 describe('Task 2: Task-Scoped Knowledge AI Agent, Voice-Note Transcription & Copilot Suite', () => {
   const tenantId = 1;

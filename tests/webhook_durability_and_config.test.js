@@ -1,20 +1,20 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import { app } from "../server.js";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase, getSetting, setSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { whatsappMessagingService } from "../src/modules/whatsapp/index.js";
+import { jobQueueService } from "../src/shared/index.js";
+import { jobWorkerEngine } from "../src/shared/index.js";
+import { resolveWhatsAppContext } from "../src/modules/workflows/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { ensureTestAdmin, closeTestResources } from "./helpers/testFixtures.js";
 
-const { app } = require("../server");
-const config = require("../src/config/env");
-const { db, initializeDatabase, getSetting, setSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const whatsappMessagingService = require("../src/services/whatsappMessagingService");
-const jobQueueService = require("../src/services/queue/jobQueueService");
-const jobWorkerEngine = require("../src/services/queue/jobWorkerEngine");
-const { resolveWhatsAppContext } = require("../src/services/workflow/conversationContextResolver");
-const cryptoUtil = require("../src/utils/cryptoUtil");
-const { ensureTestAdmin, closeTestResources } = require("./helpers/testFixtures");
 
 describe("Phase 3 Regression: Webhook Durability, Duplicate WABA Mapping & Credential Precedence", () => {
   let server;

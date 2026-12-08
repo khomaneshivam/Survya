@@ -1,10 +1,14 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const flowService = require("../src/services/flowService");
-const flowCryptoService = require("../src/services/flowCryptoService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { db, setSetting, getSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { flowService, conversationFlowService } from "../src/modules/workflows/index.js";
+import { flowCryptoService } from "../src/modules/workflows/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { RESORT_BOOKING_TEMPLATE } from "../src/modules/studio/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
+import { db as fcsDb } from "../src/shared/index.js";
 
 test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Test Suite", async (t) => {
   const testPhone = `919811${Date.now().toString().slice(-6)}`;
@@ -15,7 +19,7 @@ test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Te
     // Ensure test flow exists and is published
     const publishedFlow = db.prepare("SELECT * FROM whatsapp_flows WHERE id = 'flow_hospitality_booking'").get();
     if (!publishedFlow) {
-      const { RESORT_BOOKING_TEMPLATE } = require("../src/services/flowStarterTemplates");
+      // RESORT_BOOKING_TEMPLATE imported at module top
       db.prepare(`
         INSERT INTO whatsapp_flows (
           id, user_id, name, description, meta_flow_id, status, categories,
@@ -40,7 +44,7 @@ test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Te
     testFlowId = "flow_hospitality_booking";
 
     // Set bot to HOSPITALITY_FLOW engine
-    const { getSetting } = require("../src/config/database");
+    //  imported at module top
     t._prevFlowsEnabled = getSetting("WHATSAPP_FLOWS_ENABLED");
     setSetting("AUTO_REPLY_ENABLED", "true");
     setSetting("AUTO_REPLY_ENGINE_MODE", "HOSPITALITY_FLOW");
@@ -99,8 +103,8 @@ test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Te
       return { success: true, messageId: `wamid.FLOW_DISPATCH_${Date.now()}` };
     };
 
-    const flowService = require("../src/services/conversationFlowService");
-    const createdFlow = flowService.createFlow({
+    // flowService imported at module top
+    const createdFlow = conversationFlowService.createFlow({
       tenant_id: 1,
       name: "Meta Flow Screen Booking Trigger Test",
       description: "Verifies SEND_WHATSAPP_FLOW node dispatch via conversationFlowEngine",
@@ -133,7 +137,7 @@ test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Te
     const verId = createdFlow.draftVersion.id;
     db.prepare("UPDATE conversation_flow_versions SET status = 'PUBLISHED' WHERE id = ?").run(verId);
     db.prepare("UPDATE conversation_flows SET status = 'PUBLISHED', published_version_id = ? WHERE id = ?").run(verId, createdFlow.flow.id);
-    require("../src/services/workflow/workflowTriggerService").syncFlowTriggers(1, createdFlow.flow.id, createdFlow.draftVersion.nodes);
+    workflowTriggerService.syncFlowTriggers(1, createdFlow.flow.id, createdFlow.draftVersion.nodes);
 
     try {
       const inboundMsg = {
@@ -169,7 +173,7 @@ test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Te
         db.prepare("DELETE FROM conversation_flow_sessions WHERE flow_id = ?").run(createdFlow.flow.id);
         db.prepare("DELETE FROM conversation_flow_versions WHERE flow_id = ?").run(createdFlow.flow.id);
         db.prepare("DELETE FROM conversation_flows WHERE id = ?").run(createdFlow.flow.id);
-        require("../src/services/workflow/runtimeCache").invalidateTriggers(1);
+        runtimeCache.invalidateTriggers(1);
       } catch (_) {}
     }
   });
@@ -346,7 +350,7 @@ test("WhatsApp Flow Screens: Data Collection, Validation & Automated Response Te
 
     // 6b. Check success and dynamic rooms returned when dates are valid.
     // Use tenant_id=1 and property_id resolved from seed data so the DB lookup succeeds.
-    const { db: fcsDb } = require("../src/config/database");
+    // db as fcsDb imported at module top
     const seedProp = fcsDb.prepare(
       "SELECT id FROM properties WHERE tenant_id = 1 AND COALESCE(delete_status,0) = 0 ORDER BY id ASC LIMIT 1"
     ).get();

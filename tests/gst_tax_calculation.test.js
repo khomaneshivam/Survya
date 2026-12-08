@@ -1,13 +1,14 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const { createOrder } = require("../src/services/unifiedOrderService");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { createOrder } from "../src/modules/studio/index.js";
 
 describe("GST Tax Slab and Pricing Calculation Engine", () => {
   let testEntityId;
   let foodItemId;
   let taxInclusiveItemId;
   let variantItemId;
+  let variantItemId_varId;
 
   before(async () => {
     // Ensure test business entity exists

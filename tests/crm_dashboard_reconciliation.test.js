@@ -1,11 +1,11 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { app } from "../server.js";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase } from "../src/shared/index.js";
 
-const { app } = require("../server");
-const config = require("../src/config/env");
-const { db, initializeDatabase } = require("../src/config/database");
 
 describe("Phase 4 Regression: CRM Stages, Bookings/Dashboard Revenue & Campaign/Subscription Reconciliation", () => {
   let server;

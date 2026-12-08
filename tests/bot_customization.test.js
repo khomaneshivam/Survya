@@ -1,12 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const config = require("../src/config/env");
-const webhookService = require("../src/services/webhookService");
-const chatLinkService = require("../src/services/chatLinkService");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db, setSetting, getSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { chatLinkService } from "../src/modules/whatsapp/index.js";
 
 describe("Conversational Concierge & Auto-Reply Bot Customization Test Suite", { concurrency: 1 }, () => {
   let server;

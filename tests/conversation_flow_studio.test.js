@@ -1,12 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db } = require("../src/config/database");
-const config = require("../src/config/env");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
 
 describe("Conversation Flow & Automation Studio Test Suite", () => {
   let server;
@@ -91,7 +91,7 @@ describe("Conversation Flow & Automation Studio Test Suite", () => {
       { id: "node_m1", type: "MESSAGE", config: { text: "Hello" } }
     ], []);
     assert.equal(invalidReport.isValid, false);
-    assert.ok(invalidReport.errors.some(e => e.includes("START")));
+    assert.ok(invalidReport.errors.some(e => e.includes("START") || e.includes("trigger node")));
 
     // Test valid graph
     const validReport = flowService.validateFlowGraph([

@@ -1,15 +1,16 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("node:http");
-const express = require("express");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import express from "express";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import apiRoutes from "../src/routes/apiRoutes.js";
+import { broadcastEngine } from "../src/modules/whatsapp/index.js";
+import { schedulerService } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
-const config = require("../src/config/env");
-const { db, initializeDatabase } = require("../src/config/database");
-const apiRoutes = require("../src/routes/apiRoutes");
-const broadcastEngine = require("../src/services/broadcastEngine");
-const schedulerService = require("../src/services/schedulerService");
-const flowService = require("../src/services/conversationFlowService");
 
 describe("Layer 7: Campaigns, Delivery Shield, Retention Jobs & Verified Analytics", () => {
   const TENANT_A = 9701;
@@ -138,7 +139,7 @@ describe("Layer 7: Campaigns, Delivery Shield, Retention Jobs & Verified Analyti
       try { mockMetaServer.closeAllConnections?.(); await new Promise(r => mockMetaServer.close(r)); } catch (_) {}
     }
     cleanup();
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(apiServer);
   });
 

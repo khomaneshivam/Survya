@@ -1,10 +1,10 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { db, initializeDatabase } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const { JobWorkerEngine } = require("../src/services/queue/jobWorkerEngine");
-const { closeTestResources } = require("./helpers/testFixtures");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { JobWorkerEngine } from "../src/shared/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 describe("PM2 Worker Deadlock, Handler & getConversationMessages RCA Regressions", () => {
   const suffix = Date.now();

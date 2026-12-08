@@ -1,11 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const config = require("../src/config/env");
-const { db } = require("../src/config/database");
-const { authenticateToken } = require("../src/middleware/authMiddleware");
-const { app } = require("../server");
-const http = require("http");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db } from "../src/shared/index.js";
+import { authenticateToken } from "../src/shared/index.js";
+import { app } from "../server.js";
+import http from "node:http";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 describe("Authentication & Bearer Token Resolution Suite", { concurrency: 1 }, () => {
   let serverInstance = null;
@@ -43,7 +44,7 @@ describe("Authentication & Bearer Token Resolution Suite", { concurrency: 1 }, (
   });
 
   after(async () => {
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(serverInstance);
   });
 

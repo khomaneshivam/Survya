@@ -141,44 +141,41 @@ whatsapp_bulk/
 │       └── inbound/                 # Received customer WhatsApp media (images, voice notes, PDFs)
 ├── scripts/                         # Operational CLI scripts & diagnostics
 │   ├── account-recovery.js          # CLI utility to recover admin accounts and reset passwords
+│   ├── check-esm-boundaries.mjs     # Static ES6 & modular monolith boundary checker
 │   ├── deploy.sh                    # Zero-downtime Linux production deployment script
 │   ├── migrate-to-mysql.js          # SQLite to MySQL database data migration utility
+│   ├── run-tests.js                 # Cross-platform offline-safe test runner
 │   ├── seed_hospitality.js          # Initial demo data seeder for hospitality resorts
 │   └── test_fresh_deployment.js     # Cold-start database initialization & integrity verification
-├── src/                             # Core Backend Application Source Code
-│   ├── config/                      # Configuration, environment loading, and database drivers
-│   │   ├── asyncDb.js               # Async Promise-based MySQL pool for transactions
-│   │   ├── database.js              # Database module export, settings cache & auto-init trigger
-│   │   ├── env.js                   # Environment variables parsing, JWT security guards & timezone
-│   │   ├── mysqlAdapter.js          # SQLite-compatible synchronous database interface for Node.js
-│   │   ├── mysqlWorker.js           # Worker thread managing synchronous MySQL executions
-│   │   └── schema.js                # Master DDL with 96 table definitions, indexes & auto-migrations
-│   ├── controllers/                 # Express route controllers (35 domain controllers)
-│   ├── middleware/                  # Express middleware pipeline
-│   │   ├── authMiddleware.js        # JWT verification, RBAC rules, and tenant context resolution
-│   │   ├── rateLimiter.js           # Sliding-window rate limiters for auth, webhooks & APIs
-│   │   ├── securityHeaders.js       # Production CSP, HSTS, frame protection, and XSS headers
-│   │   └── uploadMiddleware.js      # Multer file upload handler with MIME validation & size limits
-│   ├── routes/                      # Modular Express route declarations (20+ domain routers)
-│   ├── services/                    # Business logic and domain service engines
-│   │   ├── ai/                      # Task-scoped AI Agent, Gemini grounding, Voice copilot
-│   │   ├── billing/                 # Meta Oct 2026 rate cards & conversation billing calculator
-│   │   ├── inapp/                   # Dynamic In-App Experience Studio (/x/:slug) runtime & SSE
-│   │   ├── masters/                 # ERP-grade Universal Master Data service & caching layer
-│   │   ├── queue/                   # Transactional job queue engine (FOR UPDATE SKIP LOCKED)
-│   │   ├── universal/               # Universal Catalog, 4-mode availability, pricing & fulfillment
-│   │   ├── workflow/                # Flow Studio engine, O(1) LRU cache, trigger router & node executors
-│   │   │   └── nodeExecutors/       # 18 specialized conversation node executor classes
-│   │   ├── broadcastService.js      # Bulk broadcast campaign queueing and dispatching
-│   │   ├── metaWhatsAppService.js   # Direct HTTP client for Meta Cloud API endpoints
-│   │   ├── schedulerService.js      # Polling scheduler for due campaigns and lifecycle automations
-│   │   └── webhookService.js        # Meta Webhook processing, HMAC check, and customer reply matching
-│   └── utils/                       # Cryptographic utilities, QR code generators, and time helpers
-├── tests/                           # Master QA and regression test suites (50+ automated test files)
+├── src/                             # Native ES6+ Modular Monolith Backend ("type": "module")
+│   ├── bootstrap.js                 # Registers cross-module schema seed hooks & internalEventBus bridge
+│   ├── routes/
+│   │   └── apiRoutes.js             # Unified API gateway mounting module routers via public index.js barrels
+│   ├── shared/                      # Layer 1 Shared Platform Core (`src/shared/index.js`)
+│   │   ├── config/env.js            # Environment variables, JWT security guards & timezone
+│   │   ├── db/                      # Proxy db adapter, mysqlAdapter/mysqlWorker, asyncDb & schema
+│   │   ├── errors/                  # AppError, asyncHandler & centralized errorMiddleware
+│   │   ├── events/                  # internalEventBus (EventEmitter) + DOMAIN_EVENTS registry
+│   │   ├── middleware/              # authMiddleware, rbacMiddleware, rateLimiter, securityHeaders, uploadMiddleware
+│   │   ├── services/                # businessTypeRegistry, entitlementService, jobQueueService, jobWorkerEngine, schedulerService, masterDataService
+│   │   ├── controllers/             # systemController, uploadController
+│   │   ├── routes/                  # masterRoutes, jobQueueRoutes
+│   │   └── utils/                   # esmPath, phoneUtil, cryptoUtil, logger, qrCodeUtil, timeUtil, buildInfo
+│   └── modules/                     # Self-contained Domain Modules (public entrypoint `index.js` only)
+│       ├── auth-tenants/            # Auth, admins, agencies, billing, payouts, compliance, Meta rates
+│       ├── whatsapp/                # Webhook ingest/processing, broadcasts, chat links, lines & template library
+│       ├── workflows/               # DAG engine, expressionEngine, nodeRegistry, AI flow builder & triggers
+│       ├── hospitality/             # Properties, room inventory, availability, pricing & quotations
+│       ├── ecommerce/               # Stores, catalog, procurement, cart/checkout, fulfillment, invoices & BI
+│       ├── studio/                  # In-App Experience Studio (/x/:slug), universal catalog & fulfillment
+│       └── crm-inbox/               # Dynamic CRM pipelines, enquiries & AI Inbox Copilot / Voice STT
+├── tests/                           # Master QA and regression suites (110+ native ESM test files)
+│   ├── helpers/                     # ecomMockDb & testFixtures (using __setMockDatabase / __setMockAsyncPool)
 │   └── master_production_qa.test.js # Master 8-stage production regression suite
 ├── .env.example                     # Reference environment variables documentation
-├── ecosystem.config.js              # PM2 cluster configuration for API and background worker
-├── package.json                     # Root dependencies, scripts (test, start, dev, db:init)
+├── ecosystem.config.cjs             # PM2 cluster configuration for sarvya-api and sarvya-worker
+├── eslint.config.mjs                # ESLint v9 ESM & module-boundary lint configuration
+├── package.json                     # Native ESM manifest ("type": "module"), lint, check:boundaries & test scripts
 ├── server.js                        # Primary Express server entry point & SPA static file host
 └── worker.js                        # Dedicated background worker process entry point
 ```

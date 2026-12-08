@@ -1,3 +1,9 @@
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { flowGlobalSettingsService } from "../src/modules/workflows/index.js";
+import { getSetting } from "../src/shared/index.js";
 /**
  * Unified Industry Blueprint Importer & Business Profile Test Suite
  * Tests full-suite industry onboarding: ERP master seeding, entity/property creation,
@@ -5,10 +11,6 @@
  * and tenant isolation under TZ=Asia/Kolkata.
  */
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { db } = require('../src/config/database');
-const universalCatalogService = require('../src/services/universal/universalCatalogService');
 
 test('Unified Blueprint Importer: Full Industry Suite Provisioning & Profile Customization', async (t) => {
   const testTenantId = 99801;
@@ -124,10 +126,10 @@ test('Unified Blueprint Importer: Full Industry Suite Provisioning & Profile Cus
     assert.deepEqual(updated.menuKeywords, ['menu', 'suites', 'home', 'restart']);
 
     // Verify tenant-scoped settings & isolation (must NOT overwrite Tenant 1's global BOT_BUSINESS_NAME)
-    const flowGlobalSettingsService = require('../src/services/flowGlobalSettingsService');
+    // flowGlobalSettingsService imported at module top
     const tenantGlobal = flowGlobalSettingsService.getSettings(testTenantId, null);
     assert.equal(tenantGlobal.fallback_message, 'Welcome to Azure Palm! Please send *menu* to explore our suites.');
-    const { getSetting } = require('../src/config/database');
+    // getSetting imported at module top
     assert.notEqual(getSetting('BOT_BUSINESS_NAME'), 'Azure Palm Grand Heritage');
   });
 

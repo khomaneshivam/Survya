@@ -1,7 +1,7 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const { app } = require('../server');
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { app } from "../server.js";
 
 describe('Task 5: Technical SEO & PWA Verification Suite', () => {
   let server;

@@ -4,30 +4,34 @@
  * against real InnoDB row locks (`START TRANSACTION` / `SELECT ... FOR UPDATE`).
  */
 
-const { describe, test, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const path = require("path");
-const { Worker } = require("worker_threads");
-const { db } = require("../src/config/database");
-const inventoryService = require("../src/services/inventoryService");
-const hospitalityAvailabilityService = require("../src/services/hospitalityAvailabilityService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalFulfillmentService = require("../src/services/universal/universalFulfillmentService");
-const paymentPayoutService = require("../src/services/paymentPayoutService");
+import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
+import { db, closeAsyncPool } from "../src/shared/index.js";
+import { inventoryService, hospitalityAvailabilityService } from "../src/modules/hospitality/index.js";
+import { universalAvailabilityService, universalFulfillmentService } from "../src/modules/studio/index.js";
+import { paymentPayoutService } from "../src/modules/auth-tenants/index.js";
+
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const HOSPITALITY_INDEX_URL = pathToFileURL(path.resolve(currentDirname, "../src/modules/hospitality/index.js")).href;
+const STUDIO_INDEX_URL = pathToFileURL(path.resolve(currentDirname, "../src/modules/studio/index.js")).href;
+const AUTH_INDEX_URL = pathToFileURL(path.resolve(currentDirname, "../src/modules/auth-tenants/index.js")).href;
 
 function runBarrierWorkers(workerCount, mode, payload) {
   const sab = new SharedArrayBuffer(8);
   const ctrl = new Int32Array(sab); // ctrl[0]=ready count, ctrl[1]=go signal
 
   const workerScript = `
-    const { parentPort, workerData } = require("worker_threads");
-    const ctrl = new Int32Array(workerData.sab);
-    const hospitalityAvailabilityService = require(${JSON.stringify(path.resolve(__dirname, "../src/services/hospitalityAvailabilityService.js"))});
-    const universalAvailabilityService = require(${JSON.stringify(path.resolve(__dirname, "../src/services/universal/universalAvailabilityService.js"))});
-    const universalFulfillmentService = require(${JSON.stringify(path.resolve(__dirname, "../src/services/universal/universalFulfillmentService.js"))});
-    const paymentPayoutService = require(${JSON.stringify(path.resolve(__dirname, "../src/services/paymentPayoutService.js"))});
-
     (async () => {
+      const { parentPort, workerData } = await import("node:worker_threads");
+      const ctrl = new Int32Array(workerData.sab);
+      const { hospitalityAvailabilityService } = await import(${JSON.stringify(HOSPITALITY_INDEX_URL)});
+      const { universalAvailabilityService, universalFulfillmentService } = await import(${JSON.stringify(STUDIO_INDEX_URL)});
+      const { paymentPayoutService } = await import(${JSON.stringify(AUTH_INDEX_URL)});
+
       try {
         Atomics.add(ctrl, 0, 1);
         Atomics.notify(ctrl, 0, 1);
@@ -189,7 +193,7 @@ describe("Layer 5: Atomic Inventory Locking, Double-Booking Prevention & Financi
       db.prepare("DELETE FROM properties WHERE tenant_id = ?").run(testTenantId);
       db.prepare("DELETE FROM tenants WHERE id = ?").run(testTenantId);
     } catch (_) {}
-    const { closeAsyncPool } = require("../src/config/asyncDb");
+    // closeAsyncPool imported at module top
     await closeAsyncPool();
   });
 

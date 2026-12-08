@@ -1,7 +1,8 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const { db } = require("../src/config/database");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { db } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
 
 test("Step Designer - Custom dynamically generated workflow executes end-to-end with zero hardcoding", async () => {
   // Define custom 6-step workflow created via StepJourneyDesigner (no hardcoded buttons or fields)
@@ -294,7 +295,7 @@ test("Step Designer - Dynamic condition branching routes based on variable thres
 });
 
 test("Step Designer - Reusable Template creation and listing persists zero-hardcoded journey", async () => {
-  const flowService = require("../src/services/conversationFlowService");
+  // flowService imported at module top
 
   const templatePayload = {
     title: "Eco Resort Glamping Journey",

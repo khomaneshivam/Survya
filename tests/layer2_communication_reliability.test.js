@@ -1,14 +1,17 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const { app } = require("../server");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const config = require("../src/config/env");
-const cryptoUtil = require("../src/utils/cryptoUtil");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const webhookService = require("../src/services/webhookService");
-const { JobWorkerEngine } = require("../src/services/queue/jobWorkerEngine");
-const { closeTestResources } = require("./helpers/testFixtures");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { app } from "../server.js";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { JobWorkerEngine } from "../src/shared/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
+import { resolveWhatsAppContext } from "../src/modules/workflows/index.js";
+import jwt from "jsonwebtoken";
+import { webhookController } from "../src/modules/whatsapp/index.js";
 
 describe("Layer 2: Communication Adapter, Channel Isolation, Durable Webhook & Handoff", () => {
   let server;
@@ -229,7 +232,7 @@ describe("Layer 2: Communication Adapter, Channel Isolation, Durable Webhook & H
   });
 
   test("4. OUTBOUND_MESSAGE_DISPATCH durable worker handler executes queued sends", async () => {
-    const { resolveWhatsAppContext } = require("../src/services/workflow/conversationContextResolver");
+    // resolveWhatsAppContext imported at module top
     const regPhoneId = `pn_reg_${Date.now()}`;
     db.prepare(`
       INSERT INTO waba_phone_numbers (id, tenant_id, display_name, phone_number, phone_number_id, waba_id, is_default, status)
@@ -243,8 +246,8 @@ describe("Layer 2: Communication Adapter, Channel Isolation, Durable Webhook & H
   });
 
   test("5. Updating META_APP_SECRET via Admin Settings immediately updates live HMAC webhook verification & ignores corrupted ciphertext", async () => {
-    const jwt = require("jsonwebtoken");
-    const webhookController = require("../src/controllers/webhookController");
+    // jwt imported at module top
+    // webhookController imported at module top
     const adminRow = db.prepare("SELECT * FROM users WHERE role = 'ADMIN' AND tenant_id = 1 LIMIT 1").get();
     assert.ok(adminRow);
     const adminToken = jwt.sign({ userId: adminRow.id, role: "ADMIN", tenantId: 1 }, config.JWT_SECRET, { expiresIn: "1h" });

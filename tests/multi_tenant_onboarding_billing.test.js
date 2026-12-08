@@ -1,12 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert");
-const crypto = require("crypto");
-const { db } = require("../src/config/database");
-const cryptoUtil = require("../src/utils/cryptoUtil");
-const metaEmbeddedSignupService = require("../src/services/metaEmbeddedSignupService");
-const billingService = require("../src/services/billingService");
-const crmPipelineService = require("../src/services/crmPipelineService");
-const inappExperienceService = require("../src/services/inapp/inappExperienceService");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import crypto from "node:crypto";
+import { db } from "../src/shared/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { metaEmbeddedSignupService } from "../src/modules/whatsapp/index.js";
+import { billingService } from "../src/modules/auth-tenants/index.js";
+import { crmPipelineService } from "../src/modules/crm-inbox/index.js";
+import { inappExperienceService } from "../src/modules/studio/index.js";
 
 describe("Task 4: Multi-Tenant SaaS, Meta Embedded Signup v4, Billing & Agency Mode", () => {
   let tenantAId;

@@ -1,9 +1,9 @@
-const { test, describe, before } = require("node:test");
-const assert = require("node:assert");
-const bcrypt = require("bcryptjs");
-const { db } = require("../src/config/database");
-const authController = require("../src/controllers/authController");
-const adminController = require("../src/controllers/adminController");
+﻿import { test, describe, before } from "node:test";
+import assert from "node:assert";
+import bcrypt from "bcryptjs";
+import { db } from "../src/shared/index.js";
+import { authController } from "../src/modules/auth-tenants/index.js";
+import { adminController } from "../src/modules/auth-tenants/index.js";
 
 describe("8. Password Reset, Account Recovery & History Attribution", () => {
   const testEmail = `test_recovery_${Date.now()}@example.com`;

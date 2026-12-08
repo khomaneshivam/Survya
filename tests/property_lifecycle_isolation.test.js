@@ -1,14 +1,15 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { app } from "../server.js";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase, getSetting, setSetting } from "../src/shared/index.js";
+import { hospitalityConfigService } from "../src/modules/hospitality/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
-const { app } = require("../server");
-const config = require("../src/config/env");
-const { db, initializeDatabase, getSetting, setSetting } = require("../src/config/database");
-const hospitalityConfigService = require("../src/services/hospitalityConfigService");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const webhookService = require("../src/services/webhookService");
 
 describe("Phase 2 Regression: Property Lifecycle & Tenant Isolation (Greenvally vs KonkanTrip)", () => {
   let server;
@@ -104,7 +105,7 @@ describe("Phase 2 Regression: Property Lifecycle & Tenant Isolation (Greenvally 
         db.prepare("DELETE FROM tenants WHERE id = ?").run(tid);
       }
     } catch (_) {}
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

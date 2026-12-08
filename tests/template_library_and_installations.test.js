@@ -1,3 +1,13 @@
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { templateCatalogService } from "../src/modules/whatsapp/index.js";
+import { templateConfigValidator } from "../src/modules/whatsapp/index.js";
+import { templateBindingService } from "../src/modules/whatsapp/index.js";
+import { templateInstallService } from "../src/modules/whatsapp/index.js";
+import { templateUpgradeService } from "../src/modules/whatsapp/index.js";
+import { templateRepository } from "../src/modules/whatsapp/index.js";
+import { processTurn, interpolateVariables } from "../src/modules/workflows/index.js";
 /**
  * Universal Flow Template Library & Client Configuration Engine Test Suite
  *
@@ -14,17 +24,7 @@
  * Mandatory Safety Guardrail: Zero live WhatsApp messages dispatched.
  */
 
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
 
-const templateCatalogService = require("../src/modules/templateLibrary/templateCatalogService");
-const templateConfigValidator = require("../src/modules/templateLibrary/templateConfigValidator");
-const templateBindingService = require("../src/modules/templateLibrary/templateBindingService");
-const templateInstallService = require("../src/modules/templateLibrary/templateInstallService");
-const templateUpgradeService = require("../src/modules/templateLibrary/templateUpgradeService");
-const templateRepository = require("../src/modules/templateLibrary/templateRepository");
-const { processTurn, interpolateVariables } = require("../src/services/conversationFlowEngine");
 
 describe("Universal Flow Template Library & Client Configuration Engine", () => {
   const tenantA = 9101;

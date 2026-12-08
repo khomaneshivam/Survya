@@ -1,18 +1,19 @@
+﻿import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db, getSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { templateCatalogService } from "../src/modules/whatsapp/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 /**
  * Layer 4: Template Studio, Marketplace Governance, Level-A Schema Validation,
  * Level-B Customization & Controlled Upgrade Diff Preservation Tests.
  */
 
-const { describe, test, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db, getSetting } = require("../src/config/database");
-const config = require("../src/config/env");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const templateCatalogService = require("../src/modules/templateLibrary/templateCatalogService");
 
 describe("Layer 4: Template Studio Governance, Level-A/B Customization & Safe Upgrades", { concurrency: 1 }, () => {
   let server;
@@ -93,7 +94,7 @@ describe("Layer 4: Template Studio Governance, Level-A/B Customization & Safe Up
     try {
       db.prepare("DELETE FROM tenants WHERE id IN (9401, 9402)").run();
     } catch (_) {}
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

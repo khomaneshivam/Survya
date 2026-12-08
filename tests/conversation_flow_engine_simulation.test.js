@@ -4,29 +4,16 @@
  * network, AI, webhook, CRM, or WhatsApp code is available to the test.
  */
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-
-const enginePath = require.resolve("../src/services/conversationFlowEngine");
-const dependencies = {
-  database: require.resolve("../src/config/database"),
-  availability: require.resolve("../src/services/hospitalityAvailabilityService"),
-  pricing: require.resolve("../src/services/hospitalityPricingService"),
-  enquiry: require.resolve("../src/services/enquiryService"),
-  executors: require.resolve("../src/services/workflow/nodeExecutors"),
-  expressions: require.resolve("../src/services/workflow/expressionEvaluator"),
-  time: require.resolve("../src/utils/timeUtil"),
-  analytics: require.resolve("../src/services/workflow/flowAnalyticsService")
-};
+import test, { mock } from "node:test";
+import assert from "node:assert/strict";
+import { __setMockDatabase, __resetDatabase } from "../src/shared/index.js";
+import {
+  conversationFlowEngine,
+  nodeExecutors,
+  flowAnalyticsService
+} from "../src/modules/workflows/index.js";
 
 function loadEngineWithOfflineStubs() {
-  const saved = new Map();
-  const paths = [enginePath, ...Object.values(dependencies)];
-  for (const path of paths) {
-    saved.set(path, require.cache[path]);
-    delete require.cache[path];
-  }
-
   let databaseTouched = false;
   let executorRequested = false;
   const failIfUsed = () => {
@@ -34,42 +21,23 @@ function loadEngineWithOfflineStubs() {
     throw new Error("Simulation must not access the production database");
   };
 
-  const stubs = {
-    database: { db: { prepare: failIfUsed } },
-    availability: {},
-    pricing: {},
-    enquiry: {},
-    executors: {
-      getNodeExecutor() {
-        executorRequested = true;
-        throw new Error("Simulation must not resolve a production node executor");
-      }
-    },
-    expressions: {
-      evaluateRules: () => true,
-      evaluateSingleRule: () => false,
-      getPath: (object, path) => String(path || "").split(".").reduce((value, key) => value?.[key], object),
-      computeVariable: (_operation, _current, value) => value,
-      interpolateTemplate: (value, context = {}) => String(value || "").replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (_match, key) => String(context[key.trim()] ?? ""))
-    },
-    time: { parseMysqlUtcTimestamp: () => null },
-    analytics: { recordNodeEvent: () => { throw new Error("Simulation must not write analytics"); } }
-  };
-
-  for (const [key, path] of Object.entries(dependencies)) {
-    require.cache[path] = { id: path, filename: path, loaded: true, exports: stubs[key] };
-  }
+  __setMockDatabase({ db: { prepare: failIfUsed } });
+  const m1 = mock.method(nodeExecutors, "getNodeExecutor", () => {
+    executorRequested = true;
+    throw new Error("Simulation must not resolve a production node executor");
+  });
+  const m2 = mock.method(flowAnalyticsService, "recordNodeEvent", () => {
+    throw new Error("Simulation must not write analytics");
+  });
 
   return {
-    engine: require(enginePath),
+    engine: conversationFlowEngine,
     didTouchDatabase: () => databaseTouched,
     didRequestExecutor: () => executorRequested,
     restore() {
-      for (const path of paths) {
-        delete require.cache[path];
-        const original = saved.get(path);
-        if (original) require.cache[path] = original;
-      }
+      m1.mock.restore();
+      m2.mock.restore();
+      __resetDatabase();
     }
   };
 }

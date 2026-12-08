@@ -1,28 +1,30 @@
+﻿import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase, getSetting, setSetting } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { billingService } from "../src/modules/auth-tenants/index.js";
+import { templateCatalogService } from "../src/modules/whatsapp/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalFulfillmentService } from "../src/modules/studio/index.js";
+import { taskScopedAiAgentService } from "../src/modules/crm-inbox/index.js";
+import { broadcastEngine } from "../src/modules/whatsapp/index.js";
+import { schedulerService } from "../src/shared/index.js";
+import { complianceService } from "../src/modules/auth-tenants/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
 /**
  * Layer 10: End-to-End Verification of Customer Journeys A through J
  * Strictly offline sandbox (127.0.0.1 loopback / simulation mode) — zero live WhatsApp messages.
  */
-const { describe, test, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
 
-const config = require("../src/config/env");
-const { db, initializeDatabase, getSetting, setSetting } = require("../src/config/database");
-const { app } = require("../server");
-const billingService = require("../src/services/billingService");
-const templateCatalogService = require("../src/modules/templateLibrary/templateCatalogService");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalFulfillmentService = require("../src/services/universal/universalFulfillmentService");
-const taskScopedAiAgentService = require("../src/services/ai/taskScopedAiAgentService");
-const broadcastEngine = require("../src/services/broadcastEngine");
-const schedulerService = require("../src/services/schedulerService");
-const complianceService = require("../src/services/complianceService");
-const webhookService = require("../src/services/webhookService");
 
 describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", { concurrency: 1 }, () => {
   const ts = Date.now();
@@ -170,7 +172,7 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
       try { mockMetaServer.closeAllConnections?.(); await new Promise(r => mockMetaServer.close(r)); } catch (_) {}
     }
     cleanup();
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 
@@ -545,7 +547,7 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
   });
 
   test("Journeys B, D, H & I Lifecycle & Resilience: Slot Reschedule/Cancel, Failed Payment Rollback, Version Pinning & Restart Recovery", async () => {
-    const runtimeCache = require("../src/services/workflow/runtimeCache");
+    // runtimeCache imported at module top
     // 1. Appointment TIME_SLOT booking -> hold -> release/cancel restores capacity for reschedule
     const slotItemRes = universalCatalogService.createItem(tenantClinicId, {
       entity_id: createdEntityId,

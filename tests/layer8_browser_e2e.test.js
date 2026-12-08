@@ -4,16 +4,20 @@
  * backed by isolated MySQL (`whatsapp_bulk_test`) via Chrome DevTools Protocol (CDP).
  * Zero external network calls, zero live WhatsApp messages.
  */
-const { describe, test, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const os = require("node:os");
-const http = require("node:http");
-const { spawn } = require("node:child_process");
+import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import http from "node:http";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const { app } = require("../server");
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { app } from "../server.js";
+
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
 
 function findChromeBinary() {
   const candidates = [
@@ -249,7 +253,7 @@ describe("Layer 8: Real Headless Browser E2E Verification", { concurrency: 1 }, 
   });
 
   test("Browser E2E: Live Registration -> Team Invite in UI -> Flow Builder Render -> Employee Role Isolation", async (t) => {
-    if (!fs.existsSync(path.join(__dirname, "..", "frontend", "dist", "index.html"))) {
+    if (!fs.existsSync(path.join(currentDirname, "..", "frontend", "dist", "index.html"))) {
       t.skip("frontend/dist/index.html missing — run frontend build first");
       return;
     }

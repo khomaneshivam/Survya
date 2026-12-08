@@ -1,16 +1,16 @@
-const { test, after } = require("node:test");
-const assert = require("assert");
-const { db } = require("../src/config/database");
-const { closeAsyncPool } = require("../src/config/asyncDb");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalPricingService = require("../src/services/universal/universalPricingService");
-const workflowTriggerService = require("../src/services/workflow/workflowTriggerService");
-const runtimeCache = require("../src/services/workflow/runtimeCache");
-const aiFlowGeneratorService = require("../src/services/workflow/aiFlowGeneratorService");
-const conversationFlowEngine = require("../src/services/conversationFlowEngine");
-const flowService = require("../src/services/conversationFlowService");
-const jobWorkerEngineModule = require("../src/services/queue/jobWorkerEngine");
+﻿import { test, after } from "node:test";
+import assert from "node:assert";
+import { db } from "../src/shared/index.js";
+import { closeAsyncPool } from "../src/shared/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalPricingService } from "../src/modules/studio/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
+import { aiFlowGeneratorService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { jobWorkerEngine as jobWorkerEngineModule } from "../src/shared/index.js";
 
 async function runMasterTest() {
   console.log("================================================================================");

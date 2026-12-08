@@ -1,10 +1,10 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { db, initializeDatabase, setSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const workflowTriggerService = require("../src/services/workflow/workflowTriggerService");
-const { closeTestResources } = require("./helpers/testFixtures");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { db, initializeDatabase, setSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 describe("WhatsApp Flow Trigger Execution & WAMID Deduplication (Decoupled from Once-Per-Contact)", () => {
   const suffix = Date.now();

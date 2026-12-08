@@ -1,11 +1,11 @@
-const { describe, test, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const { getPath, interpolateTemplate } = require("../src/services/workflow/expressionEvaluator");
-const workflowTriggerService = require("../src/services/workflow/workflowTriggerService");
-const runtimeCache = require("../src/services/workflow/runtimeCache");
+﻿import { describe, test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { getPath, interpolateTemplate } from "../src/modules/workflows/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
 
 describe("Layer 3: Unified Configurable Workflow Engine, Version Pinning & Multi-Domain Execution", { concurrency: 1 }, () => {
   const createdFlowIds = [];

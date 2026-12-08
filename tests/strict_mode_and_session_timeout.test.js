@@ -1,9 +1,9 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const schedulerService = require("../src/services/schedulerService");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { schedulerService } from "../src/shared/index.js";
 
 describe("SARVYA Strict Inbound-Only Mode & Connection Open Timeout Test Suite", () => {
   const testPhone = "919700998877";

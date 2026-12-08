@@ -1,16 +1,17 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalFulfillmentService } from "../src/modules/studio/index.js";
+import { paymentPayoutService } from "../src/modules/auth-tenants/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
-const config = require("../src/config/env");
-const { db, initializeDatabase } = require("../src/config/database");
-const { app } = require("../server");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalFulfillmentService = require("../src/services/universal/universalFulfillmentService");
-const paymentPayoutService = require("../src/services/paymentPayoutService");
 
 function signRazorpay(body, secret) {
   return crypto.createHmac("sha256", secret).update(JSON.stringify(body)).digest("hex");
@@ -88,7 +89,7 @@ describe("Phase 5 Regression: 100-Race HTTP Concurrency, Expired Hold Defense, R
   });
 
   after(async () => {
-    const { closeTestResources } = require("./helpers/testFixtures");
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

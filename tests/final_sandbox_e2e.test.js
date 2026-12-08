@@ -1,16 +1,16 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert');
-const http = require('node:http');
-const https = require('node:https');
-const nodemailer = require('nodemailer');
-const { db } = require('../src/config/database');
-const enquiryService = require('../src/services/enquiryService');
-const quotationService = require('../src/services/quotationService');
-const hospitalityConfigService = require('../src/services/hospitalityConfigService');
-const inventoryService = require('../src/services/inventoryService');
-const hospitalityAvailabilityService = require('../src/services/hospitalityAvailabilityService');
-const universalAvailabilityService = require('../src/services/universal/universalAvailabilityService');
-const universalCatalogService = require('../src/services/universal/universalCatalogService');
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import http from "node:http";
+import https from "node:https";
+import nodemailer from "nodemailer";
+import { db } from "../src/shared/index.js";
+import { enquiryService } from "../src/modules/crm-inbox/index.js";
+import { quotationService } from "../src/modules/hospitality/index.js";
+import { hospitalityConfigService } from "../src/modules/hospitality/index.js";
+import { inventoryService } from "../src/modules/hospitality/index.js";
+import { hospitalityAvailabilityService } from "../src/modules/hospitality/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
 
 describe('Task 3: Canonical Sandbox Fixtures & Hermetic E2E Suite', () => {
   const TEST_TENANT_ID = 9910 + Math.floor(Math.random() * 80);
@@ -148,7 +148,7 @@ describe('Task 3: Canonical Sandbox Fixtures & Hermetic E2E Suite', () => {
       stock_qty: 7,
       track_inventory: 1
     }, 'system_sandbox');
-    cedarCatalogItemId = cedarItem.id;
+    cedarCatalogItemId = cedarItem.catalog_item_id || cedarItem.id;
   });
 
   after(() => {
