@@ -365,8 +365,6 @@ describe("Layer 8: Real Headless Browser E2E Verification", { concurrency: 1 }, 
       const btn = document.querySelector('button[aria-label="Sign out"]');
       if (btn) btn.click();
     `);
-    await browser.waitForText("Sign in instead");
-    await browser.clickButtonByText("Sign in instead");
     await browser.waitForText("Work Email");
 
     await browser.setInputValue("#loginEmail", empEmail);

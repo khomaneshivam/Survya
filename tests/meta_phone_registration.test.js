@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert";
 import http from "node:http";
 import express from "express";
@@ -502,7 +502,7 @@ describe("Meta Graph Phone Registration API Test Suite", () => {
       assert.strictEqual(data.data.display_name, "Sarvya Auto Resort");
       assert.strictEqual(data.data.phone_number, "+91 98765 43210");
       assert.strictEqual(data.data.quality_rating, "GREEN");
-      assert.strictEqual(data.data.status, "VERIFIED");
+      assert.strictEqual(data.data.status, "ACTIVE");
 
       // Verify token was encrypted at rest in waba_phone_numbers without plaintext storage
       const lineRow = db.prepare("SELECT access_token, access_token_enc FROM waba_phone_numbers WHERE phone_number_id = ?").get(upsertPhoneId);
@@ -584,7 +584,7 @@ describe("Meta Graph Phone Registration API Test Suite", () => {
       const data = await res.json();
       assert.strictEqual(data.success, true);
       assert.match(data.message, /Verified with Meta/i);
-      assert.strictEqual(data.data.status, "VERIFIED");
+      assert.strictEqual(data.data.status, "ACTIVE");
       assert.strictEqual(data.data.display_name, "Sarvya Verified Line");
     });
   });

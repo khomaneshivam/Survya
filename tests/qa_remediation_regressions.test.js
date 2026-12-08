@@ -31,8 +31,8 @@ describe("QA P0-P2 Remediation Regressions", () => {
     tenantId = Number(tRes.lastInsertRowid);
 
     db.prepare(`
-      INSERT INTO business_entities (tenant_id, name, slug, domain, active_status)
-      VALUES (?, 'QA Regression Resort', ?, 'HOSPITALITY', 1)
+      INSERT INTO business_entities (tenant_id, name, slug, domain, phone_e164, city, active_status)
+      VALUES (?, 'QA Regression Resort', ?, 'HOSPITALITY', '919820000000', 'Goa', 1)
     `).run(tenantId, slug);
 
     const prop = hospitalityConfigService.createProperty({

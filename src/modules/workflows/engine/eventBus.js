@@ -43,9 +43,9 @@ if (!globalThis.__survyaWorkflowEventBridgeRegistered) {
   internalEventBus.on("*", (envelope) => {
     if (!envelope?.eventName) return;
     if (envelope.async) {
-      return emitWorkflowEventAsync(envelope.tenantId, envelope.eventName, envelope.payload);
+      return __exported.emitEvent(envelope.tenantId, envelope.eventName, envelope.payload);
     }
-    emitWorkflowEvent(envelope.tenantId, envelope.eventName, envelope.payload);
+    __exported.emitWorkflowEvent(envelope.tenantId, envelope.eventName, envelope.payload);
   });
 }
 export default __exported;

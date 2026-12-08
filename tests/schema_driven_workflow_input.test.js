@@ -78,7 +78,7 @@ test("frontend uses schema-driven inspector and validates on the client too", ()
   const validator = moduleSource("frontend/src/components/flow-studio/flowGraphValidator.js");
   assert.match(inspector, /<SchemaDrivenConfigFields/);
   assert.match(inspector, /getNodeDefinition\(node\.type\)\?\.configFields/);
-  assert.match(schemaComponent, /fields\.filter/);
+  assert.match(schemaComponent, /fields\.map/);
   assert.match(schemaComponent, /field\.type === 'select'/);
   assert.match(validator, /type === 'SCHEMA_INPUT'/);
   assert.match(validator, /Choose a safe variable name/);

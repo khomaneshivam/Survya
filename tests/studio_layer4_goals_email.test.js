@@ -84,8 +84,8 @@ describe("Survya Studio Layer 4 — Business Goals, Server Pricing & Durable Ema
     `).run(T1);
 
     const itemIns = db.prepare(`
-      INSERT INTO catalog_items (tenant_id, entity_id, item_type, title, slug, base_price, tax_rate, is_active, created_at, updated_at)
-      VALUES (?, ?, 'PRODUCT', 'Artisan Gift Box', 'artisan-gift-box-8831', 1500, 10, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      INSERT INTO catalog_items (tenant_id, entity_id, item_type, title, slug, base_price, tax_rate, track_inventory, stock_qty, is_active, created_at, updated_at)
+      VALUES (?, ?, 'PRODUCT', 'Artisan Gift Box', 'artisan-gift-box-8831', 1500, 10, 1, 50, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     `).run(T1, entIns.lastInsertRowid);
     catalogItemId = itemIns.lastInsertRowid;
 

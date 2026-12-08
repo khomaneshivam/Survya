@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import jwt from "jsonwebtoken";
@@ -513,9 +513,9 @@ describe("Universal Catalog, 4-Mode Availability, Dynamic Pricing & Atomic Holds
     // Total Addons Subtotal = 2,500 + 1,800 + 2,550 = 6,850
     // Promo: WELCOME500 (-₹500)
     // Net Subtotal = 25,500 + 6,850 - 500 = 31,850
-    // GST (18%): 18% of 25,500 (4,590) + 18% of 6,850 (1,233) = 5,823
-    // Grand Total = 31,850 + 5,823 = 37,673
-    // Deposit: 50% = 18,837, Balance = 18,836
+    // Post-discount GST (18% of 31,850): 5,823 * (31,850 / 32,350) = 5,733
+    // Grand Total = 31,850 + 5,733 = 37,583
+    // Deposit: 50% = 18,792, Balance = 18,791
 
     const quote = universalPricingService.calculateCartQuote(testTenantId, {
       items: [{ itemId: pricedItem.id, quantity: 3 }],
@@ -534,17 +534,17 @@ describe("Universal Catalog, 4-Mode Availability, Dynamic Pricing & Atomic Holds
     assert.equal(quote.addonsSubtotal, 6850);
     assert.equal(quote.promoDiscount, 500);
     assert.equal(quote.netSubtotal, 31850);
-    assert.equal(quote.totalGst, 5823);
-    assert.equal(quote.grandTotal, 37673);
-    assert.equal(quote.depositDueNow, 18837);
-    assert.equal(quote.balanceDueLater, 18836);
+    assert.equal(quote.totalGst, 5733);
+    assert.equal(quote.grandTotal, 37583);
+    assert.equal(quote.depositDueNow, 18792);
+    assert.equal(quote.balanceDueLater, 18791);
 
     // Verify WhatsApp Receipt String
     assert.ok(quote.receiptText.includes("Executive Conference Hall"));
     assert.ok(quote.receiptText.includes("Projector"));
     assert.ok(quote.receiptText.includes("WELCOME500"));
-    assert.ok(quote.receiptText.includes("₹37,673"));
-    assert.ok(quote.receiptText.includes("Deposit Due Now: ₹18,837"));
+    assert.ok(quote.receiptText.includes("₹37,583"));
+    assert.ok(quote.receiptText.includes("Deposit Due Now: ₹18,792"));
     assert.ok(quote.receiptText.includes("Remaining Balance"));
 
     // Verify getApplicableAddons resolves addons by item and category

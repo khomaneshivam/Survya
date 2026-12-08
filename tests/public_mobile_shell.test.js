@@ -345,6 +345,9 @@ function createMobileShellTestHarness() {
           if (norm.includes("FROM business_entities WHERE id = ?")) {
             return tables.business_entities.find((b) => Number(b.id) === Number(params[0])) || null;
           }
+          if (norm.includes("SELECT COUNT(*) as cnt FROM room_types")) {
+            return { cnt: tables.room_types.filter((r) => Number(r.property_id) === Number(params[1] || params[0]) && Number(r.active ?? 1) === 1).length };
+          }
           if (norm.includes("SELECT COUNT(*) as c FROM room_types WHERE property_id = ?")) {
             return { c: tables.room_types.filter((r) => Number(r.property_id) === Number(params[0])).length };
           }
@@ -410,6 +413,12 @@ function createMobileShellTestHarness() {
           }
           if (norm.includes("FROM contacts WHERE")) return null;
           if (norm.includes("FROM tenants WHERE")) return tables.tenants[0];
+          if (norm.includes("FROM catalog_addons a")) {
+            const foundAddon = tables.catalog_addons.find(
+              (a) => Number(a.tenant_id) === Number(params[0]) && Number(a.id) === Number(params[1]) && Number(a.delete_status || 0) === 0
+            );
+            return foundAddon ? { ...foundAddon, group_title: "Stay Extras", master_tax_rate: null } : null;
+          }
           if (norm.includes("FROM catalog_items")) return null;
           return null;
         },
@@ -787,7 +796,7 @@ test("Hospitality Pooled Category Booking (/book) handles prefixed ID (room_103)
     navigation_stack_json: JSON.stringify(["welcome", "intake_form"]),
     state_data_json: JSON.stringify({}),
     transcript_json: JSON.stringify([]),
-    demo_mode: 1,
+    demo_mode: 0,
     channel_owner: "SURVYA",
     goal_status: "PENDING",
     optimistic_lock_version: 1,

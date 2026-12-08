@@ -1,4 +1,4 @@
-﻿import { test, after } from "node:test";
+import { test, after } from "node:test";
 import assert from "node:assert";
 import { db } from "../src/shared/index.js";
 import { closeAsyncPool } from "../src/shared/index.js";
@@ -10,7 +10,7 @@ import { runtimeCache } from "../src/modules/workflows/index.js";
 import { aiFlowGeneratorService } from "../src/modules/workflows/index.js";
 import { conversationFlowEngine } from "../src/modules/workflows/index.js";
 import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
-import { jobWorkerEngine as jobWorkerEngineModule } from "../src/shared/index.js";
+import { JobWorkerEngine } from "../src/shared/index.js";
 
 async function runMasterTest() {
   console.log("================================================================================");
@@ -252,7 +252,6 @@ async function runMasterTest() {
   // TEST 4: Job Worker RELEASE_EXPIRED_HOLDS Handler
   // ---------------------------------------------------------------------------
   console.log("\n--- 4. Testing Job Worker Engine RELEASE_EXPIRED_HOLDS Handler ---");
-  const JobWorkerEngine = jobWorkerEngineModule.JobWorkerEngine || jobWorkerEngineModule;
   const workerInstance = new JobWorkerEngine({ workerId: "test-sarvya-worker" });
   assert(workerInstance.handlers.has("RELEASE_EXPIRED_HOLDS"), "Worker must have RELEASE_EXPIRED_HOLDS registered");
   const workerHandler = workerInstance.handlers.get("RELEASE_EXPIRED_HOLDS");
