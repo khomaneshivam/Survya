@@ -10,8 +10,8 @@
  *   node scripts/reconcile_crm_transactions.js [--tenant=1] [--apply] [--dry-run]
  */
 
-const { db } = require('../src/config/database');
-const enquiryService = require('../src/services/enquiryService');
+import { db } from "../src/shared/index.js";
+import { enquiryService } from "../src/modules/crm-inbox/index.js";
 
 function parseArgs() {
   const args = process.argv.slice(2);

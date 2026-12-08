@@ -3,25 +3,12 @@
  * No database, network, AI, Meta, or WhatsApp service is loaded by this test.
  */
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-
-const servicePath = require.resolve("../src/services/conversationFlowService");
-const dependencyPaths = {
-  database: require.resolve("../src/config/database"),
-  runtimeCache: require.resolve("../src/services/workflow/runtimeCache"),
-  approvals: require.resolve("../src/services/flowApprovalService"),
-  nodeExecutors: require.resolve("../src/services/workflow/nodeExecutors")
-};
+import test from "node:test";
+import assert from "node:assert/strict";
+import { __setMockDatabase, __resetDatabase } from "../src/shared/index.js";
+import { conversationFlowService } from "../src/modules/workflows/index.js";
 
 function loadServiceWithStubs({ target, governedPublishedDefault = null }) {
-  const saved = new Map();
-  const paths = [servicePath, ...Object.values(dependencyPaths)];
-  for (const modulePath of paths) {
-    saved.set(modulePath, require.cache[modulePath]);
-    delete require.cache[modulePath];
-  }
-
   const db = {
     prepare(sql) {
       const query = sql.replace(/\s+/g, " ").trim().toLowerCase();
@@ -42,24 +29,12 @@ function loadServiceWithStubs({ target, governedPublishedDefault = null }) {
     }
   };
 
-  const stubs = {
-    database: { db },
-    runtimeCache: { invalidateFlow() {}, invalidateTriggers() {} },
-    approvals: {},
-    nodeExecutors: { getNodeExecutor() { return { execute() {} }; } }
-  };
-  for (const [name, modulePath] of Object.entries(dependencyPaths)) {
-    require.cache[modulePath] = { id: modulePath, filename: modulePath, loaded: true, exports: stubs[name] };
-  }
+  __setMockDatabase({ db });
 
   return {
-    service: require(servicePath),
+    service: conversationFlowService,
     restore() {
-      for (const modulePath of paths) {
-        delete require.cache[modulePath];
-        const original = saved.get(modulePath);
-        if (original) require.cache[modulePath] = original;
-      }
+      __resetDatabase();
     }
   };
 }

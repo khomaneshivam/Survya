@@ -1,9 +1,9 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { db, getSetting, setSetting } = require('../src/config/database');
-const webhookService = require('../src/services/webhookService');
-const metaWhatsAppService = require('../src/services/metaWhatsAppService');
-const whatsappFlowExecutor = require('../src/services/workflow/nodeExecutors/whatsappFlowExecutor');
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import whatsappFlowExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/whatsappFlowExecutor.js";
 
 describe('Inbox History, Mark-as-Read & Disabled WhatsApp Flows Verification', () => {
   const testPhone = '919999000111';

@@ -6,11 +6,10 @@
  * network, LLM, or WhatsApp operation is involved.
  */
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-
-const databasePath = require.resolve("../src/config/database");
-const approvalServicePath = require.resolve("../src/services/flowApprovalService");
+import test from "node:test";
+import assert from "node:assert/strict";
+import { __setMockDatabase, __resetDatabase } from "../src/shared/index.js";
+import { flowApprovalService } from "../src/modules/workflows/index.js";
 
 function createApprovalDb() {
   const state = {
@@ -137,25 +136,11 @@ function createApprovalDb() {
 }
 
 function loadApprovalService(db) {
-  const savedDatabase = require.cache[databasePath];
-  const savedService = require.cache[approvalServicePath];
-  delete require.cache[databasePath];
-  delete require.cache[approvalServicePath];
-  require.cache[databasePath] = {
-    id: databasePath,
-    filename: databasePath,
-    loaded: true,
-    exports: { db }
-  };
-
-  const service = require(approvalServicePath);
+  __setMockDatabase({ db });
   return {
-    service,
+    service: flowApprovalService,
     restore() {
-      delete require.cache[databasePath];
-      delete require.cache[approvalServicePath];
-      if (savedDatabase) require.cache[databasePath] = savedDatabase;
-      if (savedService) require.cache[approvalServicePath] = savedService;
+      __resetDatabase();
     }
   };
 }

@@ -1,10 +1,21 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const path = require("node:path");
-const Module = require("node:module");
-const crypto = require("node:crypto");
+import test from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { __setMockDatabase } from "../src/shared/index.js";
+import {
+  expressionEngine,
+  nodeRegistry,
+  dagEngine,
+  workflowTriggerService as triggerService,
+  cronParser,
+  conversationFlowService
+} from "../src/modules/workflows/index.js";
 
-const ROOT = path.resolve(__dirname, "..");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const ROOT = path.resolve(currentDirname, "..");
 
 /**
  * Offline In-Memory MySQL Harness for n8n DAG Workflow Engine tests.
@@ -270,30 +281,14 @@ function createDagTestHarness() {
     }
   };
 
-  // Intercept database.js cleanly in Node require cache, mutating exports in-place across tests
-  const dbModulePath = path.join(ROOT, "src", "config", "database.js");
-  if (require.cache[dbModulePath] && require.cache[dbModulePath].exports) {
-    require.cache[dbModulePath].exports.db = mockDb;
-    require.cache[dbModulePath].exports.getDb = () => mockDb;
-    require.cache[dbModulePath].exports.initializeDatabase = () => {};
-    require.cache[dbModulePath].exports.getSetting = () => "false";
-    require.cache[dbModulePath].exports.setSetting = () => {};
-    require.cache[dbModulePath].exports.getAllSettings = () => ({});
-  } else {
-    require.cache[dbModulePath] = {
-      id: dbModulePath,
-      filename: dbModulePath,
-      loaded: true,
-      exports: {
-        db: mockDb,
-        getDb: () => mockDb,
-        initializeDatabase: () => {},
-        getSetting: () => "false",
-        setSetting: () => {},
-        getAllSettings: () => ({})
-      }
-    };
-  }
+  __setMockDatabase({
+    db: mockDb,
+    getDb: () => mockDb,
+    initializeDatabase: () => {},
+    getSetting: () => "false",
+    setSetting: () => {},
+    getAllSettings: () => ({})
+  });
 
   return { tables, mockDb };
 }
@@ -303,7 +298,7 @@ test("Phase 1: expressionEngine evaluates Jexl templates cleanly and blocks prot
     buildExecutionEnvelope,
     evaluateExpression,
     resolveTemplateOrValue
-  } = require("../src/workflows/expressionEngine");
+  } = expressionEngine;
 
   const envelope = buildExecutionEnvelope({
     trigger: { body: { name: "  Shivam Khomane  ", nights: 2, vip: true } },
@@ -314,7 +309,7 @@ test("Phase 1: expressionEngine evaluates Jexl templates cleanly and blocks prot
   });
 
   const greeting = await resolveTemplateOrValue(
-    "Hello {{ $trigger.body.name | trim | upper }} ({{ $vars.promo }}) total={{ $node.Quote.totalAmount * 1.12 | round(0) }} {{ $tenant.currency }}",
+    "Hello {{ $trigger.body.name | trim | upper }} ({{ $vars.promo }}) total={{ ($node.Quote.totalAmount * 1.12) | round(0) }} {{ $tenant.currency }}",
     envelope
   );
   assert.equal(greeting, "Hello SHIVAM KHOMANE (DIRECT) total=6720 INR");
@@ -337,8 +332,8 @@ test("Phase 1: expressionEngine evaluates Jexl templates cleanly and blocks prot
 
 test("Phase 1 & Flow #28 Compatibility: nodeRegistry wraps legacy WhatsApp nodes & simulates Flow #28 untouched", async () => {
   createDagTestHarness();
-  const { listNodeDefinitions, getNodeDefinition } = require("../src/workflows/nodeRegistry");
-  const dagEngine = require("../src/workflows/dagEngine");
+  const { listNodeDefinitions, getNodeDefinition } = nodeRegistry;
+  // dagEngine imported at module top
 
   const defs = listNodeDefinitions();
   const registeredTypes = new Set(defs.map((d) => d.type));
@@ -386,7 +381,7 @@ test("Phase 1 & Flow #28 Compatibility: nodeRegistry wraps legacy WhatsApp nodes
 
 test("Phase 2 & 3: IF, SWITCH, SET_TRANSFORM, SUB_FLOW cycle guard & max-hop loop guard", async () => {
   const { tables } = createDagTestHarness();
-  const dagEngine = require("../src/workflows/dagEngine");
+  // dagEngine imported at module top
 
   // Publish Flow 301 as a reusable sub-flow
   tables.conversation_flows.push({ id: 301, tenant_id: 1, name: "Discount Child Flow", status: "PUBLISHED", published_version_id: 3011 });
@@ -478,7 +473,7 @@ test("Phase 2 & 3: IF, SWITCH, SET_TRANSFORM, SUB_FLOW cycle guard & max-hop loo
 
 test("Phase 2: Durable WAIT_DELAY, WAIT_FOR_WEBHOOK resume, idempotency & version pinning", async () => {
   const { tables } = createDagTestHarness();
-  const dagEngine = require("../src/workflows/dagEngine");
+  // dagEngine imported at module top
 
   // Seed v1 (tag: "FROM_V1") & v2 (tag: "FROM_V2")
   tables.conversation_flows.push({ id: 400, tenant_id: 1, name: "Version Pinned Wait Flow", status: "PUBLISHED", published_version_id: 4001 });
@@ -579,7 +574,7 @@ test("Phase 2: Durable WAIT_DELAY, WAIT_FOR_WEBHOOK resume, idempotency & versio
 
 test("Phase 3 & 4: HTTP_REQUEST SSRF guard, Retry/Error port routing, Single-Node Test & Replay", async () => {
   const { tables } = createDagTestHarness();
-  const dagEngine = require("../src/workflows/dagEngine");
+  // dagEngine imported at module top
 
   // 1. SSRF Protection must block private/loopback/metadata IPs BEFORE any request
   for (const blockedUrl of [
@@ -684,8 +679,8 @@ test("Phase 3 & 4: HTTP_REQUEST SSRF guard, Retry/Error port routing, Single-Nod
 
 test("Phase 3: Tenant Webhook HMAC-SHA256 verification, Internal Event emission & Cron schedule calculation", async () => {
   const { tables } = createDagTestHarness();
-  const triggerService = require("../src/services/workflow/workflowTriggerService");
-  const { computeNextRunAt } = require("../src/workflows/cronParser");
+  // triggerService imported at module top
+  const { computeNextRunAt } = cronParser;
 
   const secret = "super_hmac_secret_123";
   tables.conversation_flows.push({ id: 600, tenant_id: 1, name: "HMAC Webhook Flow", status: "PUBLISHED", published_version_id: 6001 });
@@ -756,7 +751,7 @@ test("Phase 3: Tenant Webhook HMAC-SHA256 verification, Internal Event emission 
   assert.equal(nextRun.toISOString(), "2026-12-04T03:30:00.000Z"); // 09:00 IST = 03:30 UTC
 
   // Unpublish Flow 601 -> reverts to DRAFT, clears is_default, deactivates workflow_triggers, stops future triggers
-  const conversationFlowService = require("../src/services/conversationFlowService");
+  // conversationFlowService imported at module top
   tables.conversation_flows[tables.conversation_flows.length - 1].is_default = 1;
   const unpubRes = conversationFlowService.unpublishFlow(601, { id: "admin_1", name: "Workspace Admin" }, 1);
   assert.equal(unpubRes.flow.status, "DRAFT");

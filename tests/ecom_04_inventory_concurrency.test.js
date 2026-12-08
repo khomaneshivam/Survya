@@ -1,13 +1,14 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { createEcomTestEnvironment } = require("./helpers/ecomMockDb");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
+import { ecomStoreService as storeService } from "../src/modules/ecommerce/index.js";
+import { ecomCatalogService as catalogService } from "../src/modules/ecommerce/index.js";
+import { ecomInventoryService as inventoryService } from "../src/modules/ecommerce/index.js";
+import { eventBus as bus } from "../src/modules/workflows/index.js";
 
 const env = createEcomTestEnvironment();
 env.install();
 
-const storeService = require("../src/services/ecom/ecomStoreService");
-const catalogService = require("../src/services/ecom/ecomCatalogService");
-const inventoryService = require("../src/services/ecom/ecomInventoryService");
 
 const store = storeService.getOrCreateStore(2, { entityId: 20 });
 const whMain = store.defaultWarehouse;
@@ -146,7 +147,7 @@ test("T39: Committing hold to SALE_ISSUE deducts on_hand & reserved permanently"
 
 test("T40: Dropping below reorder point emits inventory.low_stock workflow event", async () => {
   const emitted = [];
-  const bus = require("../src/workflows/eventBus");
+  // bus imported at module top
   const origEmit = bus.emitEvent;
   bus.emitEvent = async (tId, evt, payload) => { emitted.push({ tId, evt, payload }); return []; };
   try {

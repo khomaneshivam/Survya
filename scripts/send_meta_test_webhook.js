@@ -1,8 +1,8 @@
-const http = require("http");
-const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
-const config = require("../src/config/env");
-const { db, getSetting } = require("../src/config/database");
+import http from "node:http";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import { config, db, getSetting } from "../src/shared/index.js";
+import { resolveMetaAppSecret } from "../src/modules/whatsapp/index.js";
 
 async function main() {
   console.log("========================================================================");
@@ -10,7 +10,7 @@ async function main() {
   console.log("========================================================================");
 
   // Align secret resolution with canonical DB -> env precedence
-  const { resolveMetaAppSecret } = require("../src/services/metaWhatsAppService");
+  // resolveMetaAppSecret imported at module top
   let { appSecret } = resolveMetaAppSecret();
   if (appSecret && !/placeholder|dummy/i.test(appSecret)) {
     console.log(`🔐 Meta App Secret detected: [Configured - Length: ${appSecret.length} chars]`);

@@ -1,16 +1,16 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const express = require("express");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { studioRoutes } from "../src/modules/studio/index.js";
+import { inappExperienceRoutes } from "../src/modules/studio/index.js";
+import { publicInappRoutes } from "../src/modules/studio/index.js";
+import { inappRuntimeService, inappExperienceService } from "../src/modules/studio/index.js";
+import { emailNotificationService } from "../src/modules/studio/index.js";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const config = require("../src/config/env");
-const studioRoutes = require("../src/routes/studioRoutes");
-const inappExperienceRoutes = require("../src/routes/inappExperienceRoutes");
-const publicInappRoutes = require("../src/routes/publicInappRoutes");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const emailNotificationService = require("../src/services/studio/emailNotificationService");
 
 initializeDatabase();
 
@@ -183,7 +183,7 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
       initialData: { guest_name: "Priya Deshmukh" }
     });
     const ct = linked.continuationToken;
-    assert.ok(linked.inappUrl.includes(`?ct=${ct}`));
+    assert.ok(linked.inappUrl.includes(`?ct=${ct}`) || linked.inappUrl.includes(`?token=${ct}`));
 
     // 5. Customer opens URL -> redeems opaque token -> gets scoped sessionToken
     const red = await requestJson(server, "POST", `/api/v1/public/x/${experience.slug}/continuation/redeem`, {

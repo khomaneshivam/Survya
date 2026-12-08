@@ -1,9 +1,9 @@
-const { test, describe, before, beforeEach, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
+﻿import { test, describe, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
 
 describe("WhatsApp Live Transcript Regression Suite: Zero Double Messages, Zero Welcome Replays, Zero Cross-Flow Hijacking", { concurrency: 1 }, () => {
   const hospitalityPhone = "919922157931";

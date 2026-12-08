@@ -1,7 +1,8 @@
-const mysql = require('mysql2/promise');
-const config = require('../src/config/env');
-const { createMysqlDatabase } = require('../src/config/mysqlAdapter');
-const { initSchema } = require('../src/config/schema');
+import mysql from "mysql2/promise";
+import { config, createMysqlDatabase, initSchema } from "../src/shared/index.js";
+import { bootstrapModules } from "../src/bootstrap.js";
+
+bootstrapModules();
 
 async function testFreshDeployment() {
   const TEST_DB = 'whatsapp_bulk_test_fresh_deploy';

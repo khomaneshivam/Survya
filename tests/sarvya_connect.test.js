@@ -1,11 +1,13 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const config = require("../src/config/env");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db, setSetting, getSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { closeAsyncPool } from "../src/shared/index.js";
+import { JobWorkerEngine } from "../src/shared/index.js";
 
 describe("SARVYA Connect — WhatsApp Campaign, Custom Template Management & Rule Enforcement", () => {
   let server;
@@ -148,7 +150,7 @@ describe("SARVYA Connect — WhatsApp Campaign, Custom Template Management & Rul
     config.META_APP_SECRET = origConfigAppSecret;
 
     if (server) server.close();
-    const { closeAsyncPool } = require("../src/config/asyncDb");
+    // closeAsyncPool imported at module top
     return closeAsyncPool();
   });
 
@@ -288,7 +290,7 @@ describe("SARVYA Connect — WhatsApp Campaign, Custom Template Management & Rul
     assert.equal(whRes.status, 200);
 
     // Wait for async webhook worker to process approval
-    const { JobWorkerEngine } = require("../src/services/queue/jobWorkerEngine");
+    // JobWorkerEngine imported at module top
     const workerEngine = new JobWorkerEngine();
     for (let i = 0; i < 25; i++) {
       await workerEngine.claimAndProcessNextJob("webhook");

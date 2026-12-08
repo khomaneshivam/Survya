@@ -1,4 +1,4 @@
-const { db } = require('../src/config/database');
+import { db } from "../src/shared/index.js";
 
 async function seedHospitalityDefaults() {
   console.log('[Seed] Updating property imagery and photo gallery...');

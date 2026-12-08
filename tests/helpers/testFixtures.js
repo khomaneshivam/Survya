@@ -1,5 +1,4 @@
-const { db } = require("../../src/config/database");
-const { closeAsyncPool } = require("../../src/config/asyncDb");
+import { db, closeAsyncPool } from "../../src/shared/index.js";
 
 /**
  * Ensures a clean isolated DB always has an active Workspace/Platform Admin for tenant `tenantId`.
@@ -65,7 +64,13 @@ async function closeTestResources(server = null) {
   } catch (_) {}
 }
 
-module.exports = {
+export {
+  ensureTestAdmin,
+  ensureTestWabaLine,
+  closeTestResources
+};
+
+export default {
   ensureTestAdmin,
   ensureTestWabaLine,
   closeTestResources

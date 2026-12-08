@@ -1,11 +1,15 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("node:http");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const { broadcastEngine } = require("../src/services/broadcastEngine");
-const config = require("../src/config/env");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { db, setSetting, getSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { broadcastEngine } from "../src/modules/whatsapp/index.js";
+import { config } from "../src/shared/index.js";
+import { closeAsyncPool } from "../src/shared/index.js";
+import { app } from "../server.js";
+import crypto from "node:crypto";
+import { JobWorkerEngine } from "../src/shared/index.js";
 
 test("Inbound WhatsApp Message Receiving & Auto-Reply Impact Test Suite", async (t) => {
   const basePhone = `919900${Date.now().toString().slice(-6)}`;
@@ -81,7 +85,7 @@ test("Inbound WhatsApp Message Receiving & Auto-Reply Impact Test Suite", async 
       db.prepare("DELETE FROM hospitality_chat_sessions WHERE phone LIKE ?").run(`${basePhone}%`);
       db.prepare("DELETE FROM waba_phone_numbers WHERE id = 'waba_test_inbound_verify_1'").run();
     } catch (e) {}
-    const { closeAsyncPool } = require("../src/config/asyncDb");
+    // closeAsyncPool imported at module top
     await closeAsyncPool();
   });
 
@@ -462,7 +466,7 @@ test("Inbound WhatsApp Message Receiving & Auto-Reply Impact Test Suite", async 
   });
 
   await t.test("11. Live HTTP POST to Webhook Endpoint: /webhook and /api/webhook accept notifications with 200 OK", async () => {
-    const { app } = require("../server");
+    // app imported at module top
     const testServer = await new Promise((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -477,7 +481,7 @@ test("Inbound WhatsApp Message Receiving & Auto-Reply Impact Test Suite", async 
           "Content-Length": Buffer.byteLength(bodyStr)
         };
         if (secret && !/placeholder|your_meta_app_secret|your_app_secret|dummy|optional/i.test(secret)) {
-          const crypto = require("crypto");
+          // crypto imported at module top
           headers["x-hub-signature-256"] = "sha256=" + crypto.createHmac("sha256", secret).update(bodyStr).digest("hex");
         }
         const req = http.request({
@@ -522,7 +526,7 @@ test("Inbound WhatsApp Message Receiving & Auto-Reply Impact Test Suite", async 
         }]
       };
 
-      const { JobWorkerEngine } = require("../src/services/queue/jobWorkerEngine");
+      // JobWorkerEngine imported at module top
       const workerEngine = new JobWorkerEngine();
 
       // Test /webhook

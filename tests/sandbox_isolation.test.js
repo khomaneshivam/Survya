@@ -1,18 +1,20 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const crypto = require("crypto");
-const jwt = require("jsonwebtoken");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, getSetting, setSetting, initializeDatabase } from "../src/shared/index.js";
+import { closeAsyncPool } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { JobWorkerEngine } from "../src/shared/index.js";
+import { whatsappMessagingService } from "../src/modules/whatsapp/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalFulfillmentService } from "../src/modules/studio/index.js";
+import { emailNotificationService } from "../src/modules/studio/index.js";
+import { taskScopedAiAgentService } from "../src/modules/crm-inbox/index.js";
 
-const config = require("../src/config/env");
-const { db, getSetting, setSetting, initializeDatabase } = require("../src/config/database");
-const { closeAsyncPool } = require("../src/config/asyncDb");
-const { app } = require("../server");
-const { JobWorkerEngine } = require("../src/services/queue/jobWorkerEngine");
-const whatsappMessagingService = require("../src/services/whatsappMessagingService");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalFulfillmentService = require("../src/services/universal/universalFulfillmentService");
 
 describe("Phase 7 Regression: Workspace Sandbox Mode & Greenvally E2E Booking Lifecycle (Zero External Dispatch)", () => {
   let server;
@@ -300,8 +302,8 @@ describe("Phase 7 Regression: Workspace Sandbox Mode & Greenvally E2E Booking Li
   });
 
   test("3. Greenvally 4-category 25-unit inventory reservation, overbooking block, cancellation restoration & AI/Email sandbox quarantine", async () => {
-    const emailNotificationService = require("../src/services/studio/emailNotificationService");
-    const taskScopedAiAgentService = require("../src/services/ai/taskScopedAiAgentService");
+    // emailNotificationService imported at module top
+    // taskScopedAiAgentService imported at module top
 
     // 4 exact Greenvally room types totaling 25 units
     const gvCatalogSpecs = [

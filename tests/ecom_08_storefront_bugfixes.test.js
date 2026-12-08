@@ -1,6 +1,13 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { createEcomTestEnvironment } = require("./helpers/ecomMockDb");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
+import { ecomStoreService as storeService } from "../src/modules/ecommerce/index.js";
+import { ecomCatalogService as catalogService } from "../src/modules/ecommerce/index.js";
+import { unifiedCatalogService } from "../src/modules/studio/index.js";
+import { ecomCartCheckoutService as cartCheckoutService } from "../src/modules/ecommerce/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { industryBlueprintService } from "../src/modules/studio/index.js";
+import { validateComponentTurnInput, COMPONENT_TYPES } from "../src/modules/studio/index.js";
 
 const env = createEcomTestEnvironment();
 // Extend offline mock DB with runtime tables used during storefront resolution
@@ -13,13 +20,6 @@ env.tables.ai_knowledge_sources = [];
 env.tables.properties = [];
 env.install();
 
-const storeService = require("../src/services/ecom/ecomStoreService");
-const catalogService = require("../src/services/ecom/ecomCatalogService");
-const unifiedCatalogService = require("../src/services/universal/unifiedCatalogService");
-const cartCheckoutService = require("../src/services/ecom/ecomCartCheckoutService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const industryBlueprintService = require("../src/services/studio/industryBlueprintService");
-const { validateComponentTurnInput, COMPONENT_TYPES } = require("../src/services/studio/conversationalComponentRegistry");
 
 const TENANT_ID = 2;
 

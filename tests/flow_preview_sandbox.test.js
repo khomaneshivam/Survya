@@ -6,12 +6,15 @@
  * connect to MySQL, call an LLM, or contact Meta/WhatsApp.
  */
 
-const { after, test } = require("node:test");
-const assert = require("node:assert/strict");
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { __setMockDatabase, __resetDatabase } from "../src/shared/index.js";
+import { flowPreviewSandbox, flowPreviewService } from "../src/modules/workflows/index.js";
+
 const {
   sanitizePreviewGraph,
   simulateBrowserPreview
-} = require("../src/services/flowPreviewSandbox");
+} = flowPreviewSandbox;
 
 test("public preview snapshots redact credentials and omit executable integration configuration", () => {
   const graph = sanitizePreviewGraph({
@@ -87,11 +90,6 @@ test("browser sandbox renders external nodes as local placeholders without using
   }
 });
 
-const databaseModulePath = require.resolve("../src/config/database");
-const previewServicePath = require.resolve("../src/services/flowPreviewService");
-const originalDatabaseModule = require.cache[databaseModulePath];
-const originalPreviewService = require.cache[previewServicePath];
-
 function loadReadOnlyPreviewService() {
   const graph = {
     name: "Frozen preview",
@@ -102,41 +100,33 @@ function loadReadOnlyPreviewService() {
     transitions: [{ source: "start", target: "end", sourceHandle: "default" }]
   };
   let writes = 0;
-  delete require.cache[databaseModulePath];
-  delete require.cache[previewServicePath];
-  require.cache[databaseModulePath] = {
-    id: databaseModulePath,
-    filename: databaseModulePath,
-    loaded: true,
-    exports: {
-      db: {
-        prepare(sql) {
-          return {
-            get() {
-              if (/from flow_preview_links p/i.test(sql)) {
-                return {
-                  id: "preview_1234567890abcdef12345678",
-                  flow_id: 99,
-                  flow_version_id: 17,
-                  title: "Frozen preview",
-                  graph_json: JSON.stringify(graph),
-                  expires_at: "2030-01-01 00:00:00"
-                };
-              }
-              return undefined;
-            },
-            all() { return []; },
-            run() {
-              writes += 1;
-              throw new Error("Public preview lookup must not write to the database");
+  __setMockDatabase({
+    db: {
+      prepare(sql) {
+        return {
+          get() {
+            if (/from flow_preview_links p/i.test(sql)) {
+              return {
+                id: "preview_1234567890abcdef12345678",
+                flow_id: 99,
+                flow_version_id: 17,
+                title: "Frozen preview",
+                graph_json: JSON.stringify(graph),
+                expires_at: "2030-01-01 00:00:00"
+              };
             }
-          };
-        }
+            return undefined;
+          },
+          all() { return []; },
+          run() {
+            writes += 1;
+            throw new Error("Public preview lookup must not write to the database");
+          }
+        };
       }
     }
-  };
-  const service = require("../src/services/flowPreviewService");
-  return { service, getWrites: () => writes };
+  });
+  return { service: flowPreviewService, getWrites: () => writes };
 }
 
 test("public preview reads and simulates a frozen snapshot without database writes", () => {
@@ -153,8 +143,5 @@ test("public preview reads and simulates a frozen snapshot without database writ
 });
 
 after(() => {
-  delete require.cache[databaseModulePath];
-  delete require.cache[previewServicePath];
-  if (originalDatabaseModule) require.cache[databaseModulePath] = originalDatabaseModule;
-  if (originalPreviewService) require.cache[previewServicePath] = originalPreviewService;
+  __resetDatabase();
 });

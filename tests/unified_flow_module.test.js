@@ -1,3 +1,10 @@
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { flowGlobalSettingsService } from "../src/modules/workflows/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
 /**
  * Unified Conversation Flow Module Test Suite
  * Tests multi-step flow execution (Start -> Menu -> Ask Input -> Condition -> Sub-Flow -> Return to Parent -> End),
@@ -5,13 +12,6 @@
  * and live session audit traces under TZ=Asia/Kolkata.
  */
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { db } = require('../src/config/database');
-const flowEngine = require('../src/services/conversationFlowEngine');
-const flowService = require('../src/services/conversationFlowService');
-const flowGlobalSettingsService = require('../src/services/flowGlobalSettingsService');
-const workflowTriggerService = require('../src/services/workflow/workflowTriggerService');
 
 test('Unified Flow Module: Pre-Publish Graph Validator Enforcements', (t) => {
   // 1. Self-loop rejection

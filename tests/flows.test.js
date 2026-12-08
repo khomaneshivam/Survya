@@ -1,13 +1,13 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert");
-const crypto = require("crypto");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const flowService = require("../src/services/flowService");
-const flowCryptoService = require("../src/services/flowCryptoService");
-const flowStarterTemplates = require("../src/services/flowStarterTemplates");
-const webhookService = require("../src/services/webhookService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const flowController = require("../src/controllers/flowController");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import crypto from "node:crypto";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import { flowService } from "../src/modules/workflows/index.js";
+import { flowCryptoService } from "../src/modules/workflows/index.js";
+import { flowStarterTemplates } from "../src/modules/workflows/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { flowController } from "../src/modules/workflows/index.js";
 
 describe("WhatsApp Flows Comprehensive Test Suite", () => {
   let testAdminUser = null;

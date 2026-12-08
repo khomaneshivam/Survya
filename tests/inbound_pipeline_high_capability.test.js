@@ -1,9 +1,12 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("node:http");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { db, setSetting, getSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { app } from "../server.js";
+import crypto from "node:crypto";
+import { config } from "../src/shared/index.js";
 
 test("High-Capability Inbound Message & Trigger Pipeline Test Suite", async (t) => {
   const testPhone = `919777${Date.now().toString().slice(-6)}`;
@@ -164,15 +167,15 @@ test("High-Capability Inbound Message & Trigger Pipeline Test Suite", async (t) 
   });
 
   await t.test("5. Webhook Trailing Slash Routing: /webhook/ and /api/webhook/ respond with 200 OK", async () => {
-    const { app } = require("../server");
+    // app imported at module top
     const testServer = await new Promise((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
     });
     const port = testServer.address().port;
 
     try {
-      const crypto = require("crypto");
-      const config = require("../src/config/env");
+      // crypto imported at module top
+      // config imported at module top
       const postReq = (path) => {
         return new Promise((resolve, reject) => {
           const payload = JSON.stringify({

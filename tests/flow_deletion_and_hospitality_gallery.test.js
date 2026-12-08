@@ -1,3 +1,8 @@
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { hospitalityConfigService } from "../src/modules/hospitality/index.js";
 /**
  * Flow Deletion, Easy Flow Management & Hospitality Gallery Test Suite
  * Tests flow deletion, trigger/version cascade cleanup, flow renaming,
@@ -7,11 +12,6 @@
  * Zero live Meta WhatsApp messages are dispatched.
  */
 
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const { db } = require('../src/config/database');
-const flowService = require('../src/services/conversationFlowService');
-const hospitalityConfigService = require('../src/services/hospitalityConfigService');
 
 describe('Flow Deletion, Management & Hospitality Media Suite', () => {
   const TEST_USER = { id: 'test_admin_mgmt', name: 'Management Admin' };

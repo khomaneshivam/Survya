@@ -10,12 +10,14 @@
  *   node scripts/account-recovery.js unassigned
  */
 
-const path = require("path");
-const bcrypt = require("bcryptjs");
-const { db, initializeDatabase } = require("../src/config/database");
+import path from "node:path";
+import bcrypt from "bcryptjs";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { bootstrapModules } from "../src/bootstrap.js";
 
 // Ensure tables and columns exist
 try {
+  bootstrapModules();
   initializeDatabase();
 } catch (e) {}
 

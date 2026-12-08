@@ -1,27 +1,28 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const crypto = require('node:crypto');
-const jwt = require('jsonwebtoken');
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import { app } from "../server.js";
+import { config } from "../src/shared/index.js";
+import { db, initializeDatabase, setSetting, getSetting } from "../src/shared/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { jobQueueService } from "../src/shared/index.js";
+import { jobWorkerEngine } from "../src/shared/index.js";
+import { billingService } from "../src/modules/auth-tenants/index.js";
+import { recycleBinService } from "../src/shared/index.js";
+import { complianceService } from "../src/modules/auth-tenants/index.js";
+import { aiFlowGeneratorService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine } from "../src/modules/workflows/index.js";
+import { taskScopedAiAgentService } from "../src/modules/crm-inbox/index.js";
+import { inappExperienceService } from "../src/modules/studio/index.js";
+import { inappNegotiationService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { metaRateService } from "../src/modules/auth-tenants/index.js";
+import { whatsappMessagingService as messagingService } from "../src/modules/whatsapp/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
-const { app } = require('../server');
-const config = require('../src/config/env');
-const { db, initializeDatabase, setSetting, getSetting } = require('../src/config/database');
-const cryptoUtil = require('../src/utils/cryptoUtil');
-const jobQueueService = require('../src/services/queue/jobQueueService');
-const jobWorkerEngine = require('../src/services/queue/jobWorkerEngine');
-const billingService = require('../src/services/billingService');
-const recycleBinService = require('../src/services/recycleBinService');
-const complianceService = require('../src/services/complianceService');
-const aiFlowGeneratorService = require('../src/services/workflow/aiFlowGeneratorService');
-const conversationFlowEngine = require('../src/services/conversationFlowEngine');
-const taskScopedAiAgentService = require('../src/services/ai/taskScopedAiAgentService');
-const inappExperienceService = require('../src/services/inapp/inappExperienceService');
-const inappNegotiationService = require('../src/services/inapp/inappNegotiationService');
-const inappRuntimeService = require('../src/services/inapp/inappRuntimeService');
-const metaRateService = require('../src/services/billing/metaRateService');
-const messagingService = require('../src/services/whatsappMessagingService');
-const webhookService = require('../src/services/webhookService');
 
 describe('Task 6: Master Production QA & End-to-End Regression Suite', () => {
   let server;
@@ -117,7 +118,7 @@ describe('Task 6: Master Production QA & End-to-End Regression Suite', () => {
     db.prepare('DELETE FROM whatsapp_messages WHERE meta_message_id = ?').run(testMsgId);
     db.prepare('DELETE FROM whatsapp_usage_ledger WHERE meta_message_id = ?').run(testMsgId);
 
-    const { closeTestResources } = require('./helpers/testFixtures');
+    // closeTestResources imported at module top
     await closeTestResources(server);
   });
 

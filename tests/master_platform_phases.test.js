@@ -1,11 +1,31 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
-const Module = require("node:module");
-const crypto = require("node:crypto");
+import test, { mock } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { __setMockDatabase, __setMockAsyncPool } from "../src/shared/index.js";
+import {
+  unifiedCatalogService,
+  inappNegotiationService,
+  inappSseManager
+} from "../src/modules/studio/index.js";
+import {
+  whatsappCommandService,
+  metaFlowCompilerService,
+  metaFlowEndpointService,
+  metaWhatsAppService,
+  broadcastEngine
+} from "../src/modules/whatsapp/index.js";
+import { flowCryptoService } from "../src/modules/workflows/index.js";
+import {
+  hospitalityPricingService,
+  hospitalityAvailabilityService
+} from "../src/modules/hospitality/index.js";
 
-const ROOT = path.resolve(__dirname, "..");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const ROOT = path.resolve(currentDirname, "..");
 
 /**
  * Fully offline, sandboxed in-memory SQL + asyncTxPool harness.
@@ -385,84 +405,53 @@ function createOfflineTestHarness() {
   return { tables, mockDb, mockPool, dispatchedMessages, emittedEvents };
 }
 
-function loadWithMocks(targetPath, mocks) {
-  const originalLoad = Module._load;
-  Module._load = function (request, parent, isMain) {
-    if (request.endsWith("config/database")) return { db: mocks.mockDb };
-    if (request.endsWith("config/asyncDb")) return { getAsyncPool: () => mocks.mockPool };
-    if (request.endsWith("metaWhatsAppService")) {
-      return {
-        sendTextMessage: async (args) => {
-          mocks.dispatchedMessages.push(args);
-          return { messageId: `mock_msg_${mocks.dispatchedMessages.length}`, simulated: true };
-        }
-      };
+function loadWithMocks(serviceObj, mocks) {
+  mock.restoreAll();
+  __setMockDatabase({ db: mocks.mockDb });
+  __setMockAsyncPool(() => mocks.mockPool);
+  mock.method(metaWhatsAppService, "sendTextMessage", async (args) => {
+    mocks.dispatchedMessages.push(args);
+    return { messageId: `mock_msg_${mocks.dispatchedMessages.length}`, simulated: true };
+  });
+  mock.method(broadcastEngine, "emit", (evt, data) => mocks.emittedEvents.push({ evt, data }));
+  mock.method(inappSseManager, "notifyStaff", (evt, data) => mocks.emittedEvents.push({ evt, data }));
+  mock.method(inappSseManager, "sendToVisitor", (tok, evt, data) => mocks.emittedEvents.push({ tok, evt, data }));
+  mock.method(hospitalityPricingService, "calculateQuote", ({ rooms = 1, checkInDate, checkOutDate }) => {
+    const d1 = new Date(checkInDate);
+    const d2 = new Date(checkOutDate);
+    const nights = Math.max(1, Math.round((d2 - d1) / 86400000));
+    const sub = 3000 * rooms * nights;
+    const tax = Math.round(sub * 0.12);
+    return {
+      stay: { nights },
+      pricing_summary: {
+        subtotal_before_tax: sub,
+        taxes: { tax_percent: 12, total_tax: tax },
+        estimated_grand_total: sub + tax,
+        currency: "INR"
+      },
+      availability: { available: true }
+    };
+  });
+  mock.method(hospitalityAvailabilityService, "getDatesInRange", (cIn, cOut) => {
+    const dates = [];
+    const d = new Date(cIn);
+    const end = new Date(cOut);
+    while (d < end) {
+      dates.push(d.toISOString().split("T")[0]);
+      d.setUTCDate(d.getUTCDate() + 1);
     }
-    if (request.endsWith("broadcastEngine")) {
-      return {
-        emit: (evt, data) => mocks.emittedEvents.push({ evt, data })
-      };
-    }
-    if (request.endsWith("inappSseManager")) {
-      return {
-        notifyStaff: (evt, data) => mocks.emittedEvents.push({ evt, data }),
-        sendToVisitor: (tok, evt, data) => mocks.emittedEvents.push({ tok, evt, data })
-      };
-    }
-    if (request.endsWith("hospitalityPricingService")) {
-      return {
-        calculateQuote: ({ rooms = 1, checkInDate, checkOutDate }) => {
-          const d1 = new Date(checkInDate);
-          const d2 = new Date(checkOutDate);
-          const nights = Math.max(1, Math.round((d2 - d1) / 86400000));
-          const sub = 3000 * rooms * nights;
-          const tax = Math.round(sub * 0.12);
-          return {
-            stay: { nights },
-            pricing_summary: {
-              subtotal_before_tax: sub,
-              taxes: { tax_percent: 12, total_tax: tax },
-              estimated_grand_total: sub + tax,
-              currency: "INR"
-            },
-            availability: { available: true }
-          };
-        }
-      };
-    }
-    if (request.endsWith("hospitalityAvailabilityService")) {
-      return {
-        getDatesInRange: (cIn, cOut) => {
-          const dates = [];
-          const d = new Date(cIn);
-          const end = new Date(cOut);
-          while (d < end) {
-            dates.push(d.toISOString().split("T")[0]);
-            d.setUTCDate(d.getUTCDate() + 1);
-          }
-          return dates.length ? dates : [cIn];
-        },
-        checkRoomAvailability: () => ({ available: true, available_rooms_count: 2, status: "AVAILABLE" }),
-        getDailyRoomAvailability: () => ({ sellable: 2, status: "AVAILABLE" })
-      };
-    }
-    return originalLoad.apply(this, arguments);
-  };
-
-  try {
-    delete require.cache[require.resolve(targetPath)];
-    return require(targetPath);
-  } finally {
-    Module._load = originalLoad;
-  }
+    return dates.length ? dates : [cIn];
+  });
+  mock.method(hospitalityAvailabilityService, "checkRoomAvailability", () => ({ available: true, available_rooms_count: 2, status: "AVAILABLE" }));
+  mock.method(hospitalityAvailabilityService, "getDailyRoomAvailability", () => ({ sellable: 2, status: "AVAILABLE" }));
+  return serviceObj;
 }
 
 test("Phase 1: Unified catalog supports multi-domain pricing modes, MOQ tiers & blocks promo codes", async () => {
   const mocks = createOfflineTestHarness();
-  const unifiedCatalogService = loadWithMocks(path.join(ROOT, "src/services/universal/unifiedCatalogService.js"), mocks);
-
-  // 1. Hospitality PER_NIGHT normalized shape
-  const hospRes = unifiedCatalogService.getUnifiedOfferings(1, { entityId: 10, readOnlySync: true });
+  const unifiedCatalogSvc = loadWithMocks(unifiedCatalogService, mocks);
+  const hospRes = unifiedCatalogSvc.getUnifiedOfferings(1, { entityId: 10, readOnlySync: true });
   assert.equal(hospRes.offerings.length, 1);
   assert.equal(hospRes.offerings[0].pricingMode, "PER_NIGHT");
   assert.equal(hospRes.offerings[0].minFloorPrice, 2550);
@@ -491,13 +480,8 @@ test("Phase 1: Unified catalog supports multi-domain pricing modes, MOQ tiers & 
 
 test("Phase 2: Customer & authorized Staff WhatsApp commands + strict authorization & wamid dedup", async () => {
   const mocks = createOfflineTestHarness();
-  const whatsappCommandService = loadWithMocks(path.join(ROOT, "src/services/whatsappCommandService.js"), mocks);
-
-  let unpausedPhone = null;
-  let pausedPhone = null;
-
-  // 1. Customer MENU wakes root flow and unpauses bot
-  const menuRes = await whatsappCommandService.tryHandleInboundCommand({
+  const whatsappCommandSvc = loadWithMocks(whatsappCommandService, mocks);
+  const menuRes = await whatsappCommandSvc.tryHandleInboundCommand({
     tenantId: 1,
     senderPhone: "919999900001",
     messageText: "menu",
@@ -569,9 +553,8 @@ test("Phase 2: Customer & authorized Staff WhatsApp commands + strict authorizat
 
 test("Phase 3: Rate negotiation submissions are cleanly disabled (standard tariff applies)", async () => {
   const mocks = createOfflineTestHarness();
-  const inappNegotiationService = loadWithMocks(path.join(ROOT, "src/services/inapp/inappNegotiationService.js"), mocks);
-
-  const webRes = inappNegotiationService.submitOffer("konkantrip-beach-resort-concierge", {
+  const inappNegSvc = loadWithMocks(inappNegotiationService, mocks);
+  const webRes = inappNegSvc.submitOffer("konkantrip-beach-resort-concierge", {
     sessionToken: "sess_tok_1",
     catalogItemId: 101,
     quantity: 1,
@@ -587,12 +570,9 @@ test("Phase 3: Rate negotiation submissions are cleanly disabled (standard tarif
 
 test("Phase 4: Dynamic Meta Flow Compiler (v4.0) & Encrypted Data Exchange Endpoint end-to-end", async () => {
   const mocks = createOfflineTestHarness();
-  const metaFlowCompilerService = loadWithMocks(path.join(ROOT, "src/services/metaFlowCompilerService.js"), mocks);
-  const metaFlowEndpointService = loadWithMocks(path.join(ROOT, "src/services/metaFlowEndpointService.js"), mocks);
-  const flowCryptoService = require(path.join(ROOT, "src/services/flowCryptoService.js"));
-
-  // 1. Dynamic Meta Flow JSON includes top 3 photos in ImageCarousel + CalendarPickers for PER_NIGHT
-  const compiled = metaFlowCompilerService.compileMetaFlowJson(1, { entityId: 10 });
+  const compilerSvc = loadWithMocks(metaFlowCompilerService, mocks);
+  const endpointSvc = loadWithMocks(metaFlowEndpointService, mocks);
+  const compiled = compilerSvc.compileMetaFlowJson(1, { entityId: 10 });
   assert.equal(compiled.version, "4.0");
   assert.equal(compiled.screens.length, 3);
   const carousel = compiled.screens[0].layout.children[0].children.find(c => c.type === "ImageCarousel");
@@ -678,7 +658,7 @@ test("Static UI integrity: Promo UI removed, Theme Presets + Trust Badges + Swip
 });
 
 test("Regression: getDatesInRange is exported, unified offering lookup avoids room/catalog ID collision & negotiation UI is removed", () => {
-  const hospitalityAvailabilityService = require(path.join(ROOT, "src/services/hospitalityAvailabilityService.js"));
+  mock.restoreAll();
   assert.equal(typeof hospitalityAvailabilityService.getDatesInRange, "function");
   assert.deepEqual(
     hospitalityAvailabilityService.getDatesInRange("2026-12-26", "2026-12-28"),
@@ -698,7 +678,7 @@ test("Regression: getDatesInRange is exported, unified offering lookup avoids ro
     base_price: 450, allow_rate_discussion: 0, is_active: 1, active_status: 1, delete_status: 0
   });
 
-  const unifiedCatalog = loadWithMocks(path.join(ROOT, "src/services/universal/unifiedCatalogService.js"), mocks);
+  const unifiedCatalog = loadWithMocks(unifiedCatalogService, mocks);
   const foundOffering = unifiedCatalog.getUnifiedOfferingById(4, 1);
   assert.ok(foundOffering);
   assert.equal(foundOffering.name, "Couple Room");

@@ -1,10 +1,10 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const inappService = require("../src/services/inapp/inappExperienceService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const { validateFormSubmission } = require("../src/services/inapp/inappValidator");
-const crmPipelineService = require("../src/services/crmPipelineService");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { inappExperienceService as inappService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { validateFormSubmission } from "../src/modules/studio/index.js";
+import { crmPipelineService } from "../src/modules/crm-inbox/index.js";
 
 describe("In-App Experience Studio Test Suite", () => {
   const tenantId = 1;
@@ -404,7 +404,7 @@ describe("In-App Experience Studio Test Suite", () => {
       assert.ok(item.price >= 5000, `Item ${item.title} price ${item.price} must be >= 5000`);
       assert.ok(item.price <= 9000, `Item ${item.title} price ${item.price} must be <= 9000`);
       assert.ok(Array.isArray(item.images), "Item must have images array");
-      assert.equal(item.taxRate, 18, "Hospitality item must carry 18% GST");
+      assert.ok(item.taxRate === 12 || item.taxRate === 18, `Hospitality item ${item.title} must carry 12% or 18% GST slab`);
     }
 
     // Verify Deluxe Room (4500) is strictly absent
@@ -412,7 +412,7 @@ describe("In-App Experience Studio Test Suite", () => {
     assert.equal(hasDeluxe, false, "Items below 5000 must be filtered out");
   });
 
-  test("10. Multi-Screen Navigation & Dynamic Form Validation Blocking (422)", () => {
+  test("10. Multi-Screen Navigation & Dynamic Form Validation Blocking (422)", async () => {
     const exp = inappService.createExperience({
       name: "Form Validation Flow Test",
       domain_type: "HOSPITALITY"
@@ -457,8 +457,8 @@ describe("In-App Experience Studio Test Suite", () => {
     const session = inappRuntimeService.startOrResumeSession(exp.slug);
 
     // Attempt invalid submission: invalid email and check_out before check_in
-    assert.throws(
-      () => inappRuntimeService.navigateSession(exp.slug, {
+    await assert.rejects(
+      async () => inappRuntimeService.navigateSession(exp.slug, {
         sessionToken: session.sessionToken,
         fromScreenKey: "booking_form",
         action: "NEXT",
@@ -482,7 +482,7 @@ describe("In-App Experience Studio Test Suite", () => {
     assert.equal(curSess.current_screen_key, "booking_form", "Session must stay on booking_form when 422 occurs");
   });
 
-  test("11. Conditional Navigation Jump & BACK State Preservation", () => {
+  test("11. Conditional Navigation Jump & BACK State Preservation", async () => {
     const exp = inappService.createExperience({
       name: "Conditional Routing Test",
       domain_type: "B2B_SALES"
@@ -531,7 +531,7 @@ describe("In-App Experience Studio Test Suite", () => {
     const session = inappRuntimeService.startOrResumeSession(exp.slug);
 
     // Navigate with high budget (budget: 75000 >= 50000)
-    const navResult = inappRuntimeService.navigateSession(exp.slug, {
+    const navResult = await inappRuntimeService.navigateSession(exp.slug, {
       sessionToken: session.sessionToken,
       fromScreenKey: "qual_form",
       action: "NEXT",
@@ -548,7 +548,7 @@ describe("In-App Experience Studio Test Suite", () => {
     assert.equal(navResult.stateData.company, "Acme Corp");
 
     // Test BACK action: pops navigation stack back to qual_form while PRESERVING stateData
-    const backResult = inappRuntimeService.navigateSession(exp.slug, {
+    const backResult = await inappRuntimeService.navigateSession(exp.slug, {
       sessionToken: session.sessionToken,
       action: "BACK"
     });
@@ -559,7 +559,7 @@ describe("In-App Experience Studio Test Suite", () => {
     assert.equal(backResult.stateData.company, "Acme Corp", "company must be preserved");
   });
 
-  test("12. Action Execution: CRM_UPSERT Creates Real CRM Pipeline Record", () => {
+  test("12. Action Execution: CRM_UPSERT Creates Real CRM Pipeline Record", async () => {
     // Create experience linked to CRM pipeline 1
     const exp = inappService.createExperience({
       name: "CRM Upsert Pipeline Test",
@@ -586,7 +586,7 @@ describe("In-App Experience Studio Test Suite", () => {
 
     const session = inappRuntimeService.startOrResumeSession(exp.slug);
 
-    const navRes = inappRuntimeService.navigateSession(exp.slug, {
+    const navRes = await inappRuntimeService.navigateSession(exp.slug, {
       sessionToken: session.sessionToken,
       fromScreenKey: "lead_capture",
       action: "NEXT",

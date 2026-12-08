@@ -1,14 +1,14 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const express = require("express");
-const http = require("node:http");
-const jwt = require("jsonwebtoken");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import express from "express";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { studioRoutes } from "../src/modules/studio/index.js";
+import { inappExperienceService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const config = require("../src/config/env");
-const studioRoutes = require("../src/routes/studioRoutes");
-const inappExperienceService = require("../src/services/inapp/inappExperienceService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
 
 initializeDatabase();
 
@@ -175,7 +175,7 @@ describe("Survya Studio Layers 5 & 6 — Governance, Immutable Versioning, Rollb
     const publicV2 = inappRuntimeService.getPublicExperience(exp.slug);
     assert.equal(publicV2.screens[0].title, "v2 Updated Welcome");
 
-    const navV1 = inappRuntimeService.navigateSession(exp.slug, {
+    const navV1 = await inappRuntimeService.navigateSession(exp.slug, {
       sessionToken: sV1.sessionToken,
       fromScreenKey: "welcome",
       action: "NEXT"

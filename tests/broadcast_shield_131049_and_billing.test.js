@@ -1,11 +1,11 @@
-const { test, describe, before, beforeEach, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db, initializeDatabase, getSetting, setSetting } = require("../src/config/database");
-const cryptoUtil = require("../src/utils/cryptoUtil");
-const metaRateService = require("../src/services/billing/metaRateService");
-const webhookService = require("../src/services/webhookService");
-const broadcastEngine = require("../src/services/broadcastEngine");
-const jobQueueService = require("../src/services/queue/jobQueueService");
+﻿import { test, describe, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { db, initializeDatabase, getSetting, setSetting } from "../src/shared/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { metaRateService } from "../src/modules/auth-tenants/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { broadcastEngine } from "../src/modules/whatsapp/index.js";
+import { jobQueueService } from "../src/shared/index.js";
 
 describe("Broadcast Delivery Shield & Oct 2026 India Billing Test Suite", () => {
   const testPhone = "919999988888";

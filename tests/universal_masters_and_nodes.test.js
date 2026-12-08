@@ -1,12 +1,12 @@
-const { test, after } = require("node:test");
-const assert = require("assert");
-const { db } = require("../src/config/database");
-const { closeAsyncPool } = require("../src/config/asyncDb");
-const masterCacheService = require("../src/services/masters/masterCacheService");
-const masterDataService = require("../src/services/masters/masterDataService");
-const masterPickerExecutor = require("../src/services/workflow/nodeExecutors/masterPickerExecutor");
-const recycleBinService = require("../src/services/recycleBinService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
+﻿import { test, after } from "node:test";
+import assert from "node:assert";
+import { db } from "../src/shared/index.js";
+import { closeAsyncPool } from "../src/shared/index.js";
+import { masterCacheService } from "../src/shared/index.js";
+import { masterDataService } from "../src/shared/index.js";
+import masterPickerExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/masterPickerExecutor.js";
+import { recycleBinService } from "../src/shared/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
 
 async function runMasterTest() {
   console.log("================================================================================");

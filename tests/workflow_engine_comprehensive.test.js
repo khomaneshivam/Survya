@@ -1,3 +1,9 @@
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { seedFlowsAndTemplates } from "../src/modules/workflows/index.js";
 /**
  * Comprehensive Test Suite for Survya Visual Workflow Engine
  * Verifies:
@@ -12,12 +18,6 @@
  * NEVER dispatch live WhatsApp messages to ANY phone number.
  */
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const flowService = require("../src/services/conversationFlowService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const { seedFlowsAndTemplates } = require("../src/services/conversationFlowSeeds");
 
 test("Survya Workflow Engine - Blueprint Seeding & Validation", async (t) => {
   // 1. Seed default templates

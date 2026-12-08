@@ -1,8 +1,8 @@
-const { test, describe, before } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const flowEngine = require("../src/services/conversationFlowEngine");
+﻿import { test, describe, before } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
 
 describe("Conversation Flow Zero Looping & Start-to-Finish Multi-Turn Execution", { concurrency: 1 }, () => {
   const testPhone = "919870001122";

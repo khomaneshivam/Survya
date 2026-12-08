@@ -1,13 +1,13 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert");
-const crypto = require("crypto");
-const { db } = require("../src/config/database");
-const inventoryService = require("../src/services/inventoryService");
-const enquiryService = require("../src/services/enquiryService");
-const quotationService = require("../src/services/quotationService");
-const webhookService = require("../src/services/webhookService");
-const flowStarterTemplates = require("../src/services/flowStarterTemplates");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import crypto from "node:crypto";
+import { db } from "../src/shared/index.js";
+import { inventoryService } from "../src/modules/hospitality/index.js";
+import { enquiryService } from "../src/modules/crm-inbox/index.js";
+import { quotationService } from "../src/modules/hospitality/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { flowStarterTemplates } from "../src/modules/workflows/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
 
 describe("WhatsApp Resort Booking & Guest Management Platform (PRD v1.0 MVP)", () => {
   let testTenantId = 1;

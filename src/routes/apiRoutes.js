@@ -1,23 +1,88 @@
-const express = require("express");
-const multer = require("multer");
-const fs = require("fs");
-const path = require("path");
+﻿import express from "express";
+import multer from "multer";
+import fs from "node:fs";
+import path from "node:path";
 const router = express.Router();
 
-const uploadController = require("../controllers/uploadController");
-const broadcastController = require("../controllers/broadcastController");
-const campaignController = require("../controllers/campaignController");
-const settingsController = require("../controllers/settingsController");
-const authController = require("../controllers/authController");
-const adminController = require("../controllers/adminController");
-const workspaceTeamController = require("../controllers/workspaceTeamController");
-const reportsController = require("../controllers/reportsController");
-const resortController = require("../controllers/resortController");
-const { authenticateToken, requireAdmin, requireWorkspaceAdmin, authenticateStreamToken, optionalAuth, isPlatformAdmin } = require("../middleware/authMiddleware");
-const { authLimiter, broadcastLimiter, uploadLimiter, apiLimiter } = require("../middleware/rateLimiter");
-const broadcastEngine = require("../services/broadcastEngine");
-const metaWhatsAppService = require("../services/metaWhatsAppService");
-const webhookService = require("../services/webhookService");
+import {
+  authenticateToken,
+  requireAdmin,
+  requireWorkspaceAdmin,
+  authenticateStreamToken,
+  optionalAuth,
+  isPlatformAdmin,
+  authLimiter,
+  broadcastLimiter,
+  uploadLimiter,
+  apiLimiter,
+  systemController,
+  uploadController,
+  parseExcelBuffer,
+  getSetting,
+  db,
+  PROJECT_ROOT
+} from "../shared/index.js";
+import {
+  adminRoutes,
+  agencyRoutes,
+  billingRoutes,
+  payoutRoutes,
+  authController,
+  adminController,
+  settingsController,
+  workspaceTeamController,
+  reportsController,
+  sarvyaConnectController
+} from "../modules/auth-tenants/index.js";
+import {
+  chatLinkRoutes,
+  embeddedSignupRoutes,
+  templateRoutes,
+  templateLibraryRoutes,
+  templateInstallationRoutes,
+  broadcastController,
+  campaignController,
+  templateController,
+  webhookController,
+  whatsappCommandController,
+  whatsappLineController,
+  broadcastEngine,
+  metaWhatsAppService,
+  webhookService,
+  uploadMedia,
+  cleanPhone,
+  downloadAndSaveInboundMedia
+} from "../modules/whatsapp/index.js";
+import {
+  conversationFlowRoutes,
+  flowPreviewRoutes,
+  automationController,
+  flowController,
+  workflowTriggerService
+} from "../modules/workflows/index.js";
+import { hospitalityRoutes, resortController } from "../modules/hospitality/index.js";
+import { ecomRoutes } from "../modules/ecommerce/index.js";
+import { aiAssistantRoutes, crmPipelineRoutes } from "../modules/crm-inbox/index.js";
+import { commerceRoutes, inappExperienceRoutes, publicInappRoutes, inappSseManager } from "../modules/studio/index.js";
+// multer imported above
+// fs imported above
+// path imported above
+// router initialized above
+
+// shared controllers & middleware imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
+// imported at module top
 
 // Protect all API routes with general rate limiter (300 requests / min per client)
 router.use(apiLimiter);
@@ -25,73 +90,73 @@ router.use(apiLimiter);
 // =========================================================================
 // 1. AUTHENTICATION & PROFILE
 // =========================================================================
-router.get("/auth/domains", authController.listPublicDomains);
-router.post("/auth/register", authLimiter, authController.register);
-router.post("/auth/login", authLimiter, authController.login);
-router.post("/auth/forgot-password", authLimiter, authController.forgotPassword);
-router.post("/auth/verify-reset-token", authLimiter, authController.verifyResetToken);
-router.post("/auth/reset-password", authLimiter, authController.resetPassword);
-router.post("/auth/change-password", authenticateToken, authLimiter, authController.changePassword);
-router.get("/auth/me", authenticateToken, authController.getMe);
-router.post("/auth/profile", authenticateToken, authController.updateProfile);
+router.get("/auth/domains", (req, res, next) => authController.listPublicDomains(req, res, next));
+router.post("/auth/register", authLimiter, (req, res, next) => authController.register(req, res, next));
+router.post("/auth/login", authLimiter, (req, res, next) => authController.login(req, res, next));
+router.post("/auth/forgot-password", authLimiter, (req, res, next) => authController.forgotPassword(req, res, next));
+router.post("/auth/verify-reset-token", authLimiter, (req, res, next) => authController.verifyResetToken(req, res, next));
+router.post("/auth/reset-password", authLimiter, (req, res, next) => authController.resetPassword(req, res, next));
+router.post("/auth/change-password", authenticateToken, authLimiter, (req, res, next) => authController.changePassword(req, res, next));
+router.get("/auth/me", authenticateToken, (req, res, next) => authController.getMe(req, res, next));
+router.post("/auth/profile", authenticateToken, (req, res, next) => authController.updateProfile(req, res, next));
 
 // =========================================================================
 // 2. MASTER ADMIN & USER/PHONE MANAGEMENT
 // =========================================================================
-router.use("/admin", require("./adminRoutes"));
-router.use("/ai", require("./aiAssistantRoutes"));
-router.use("/v1/ai", require("./aiAssistantRoutes"));
+router.use("/admin", adminRoutes);
+router.use("/ai", aiAssistantRoutes);
+router.use("/v1/ai", aiAssistantRoutes);
 
-router.get("/admin/users", authenticateToken, requireAdmin, adminController.listUsers);
-router.get("/admin/users/:userId", authenticateToken, requireAdmin, adminController.getUserDetails);
-router.post("/admin/users/:userId/status", authenticateToken, requireAdmin, adminController.updateUserStatus);
-router.post("/admin/users/:userId/role", authenticateToken, requireAdmin, adminController.updateUserRole);
-router.post("/admin/users/:userId/reset-password", authenticateToken, requireAdmin, adminController.resetUserPassword);
-router.post("/admin/users/:userId/assign-phone", authenticateToken, requireAdmin, adminController.assignPhoneNumber);
-router.post("/admin/users/:userId/claim-history", authenticateToken, requireAdmin, adminController.claimLegacyHistory);
-router.get("/admin/unassigned-summary", authenticateToken, requireAdmin, adminController.getUnassignedSummary);
-router.post("/admin/impersonate/:userId", authenticateToken, requireAdmin, adminController.impersonateUser);
-router.get("/admin/overview", authenticateToken, requireAdmin, adminController.getSystemOverview);
-router.get("/admin/audit-logs", authenticateToken, requireAdmin, adminController.getAuditLogs);
-router.post("/admin/backup", authenticateToken, requireAdmin, adminController.exportBackup);
+router.get("/admin/users", authenticateToken, requireAdmin, (req, res, next) => adminController.listUsers(req, res, next));
+router.get("/admin/users/:userId", authenticateToken, requireAdmin, (req, res, next) => adminController.getUserDetails(req, res, next));
+router.post("/admin/users/:userId/status", authenticateToken, requireAdmin, (req, res, next) => adminController.updateUserStatus(req, res, next));
+router.post("/admin/users/:userId/role", authenticateToken, requireAdmin, (req, res, next) => adminController.updateUserRole(req, res, next));
+router.post("/admin/users/:userId/reset-password", authenticateToken, requireAdmin, (req, res, next) => adminController.resetUserPassword(req, res, next));
+router.post("/admin/users/:userId/assign-phone", authenticateToken, requireAdmin, (req, res, next) => adminController.assignPhoneNumber(req, res, next));
+router.post("/admin/users/:userId/claim-history", authenticateToken, requireAdmin, (req, res, next) => adminController.claimLegacyHistory(req, res, next));
+router.get("/admin/unassigned-summary", authenticateToken, requireAdmin, (req, res, next) => adminController.getUnassignedSummary(req, res, next));
+router.post("/admin/impersonate/:userId", authenticateToken, requireAdmin, (req, res, next) => adminController.impersonateUser(req, res, next));
+router.get("/admin/overview", authenticateToken, requireAdmin, (req, res, next) => adminController.getSystemOverview(req, res, next));
+router.get("/admin/audit-logs", authenticateToken, requireAdmin, (req, res, next) => adminController.getAuditLogs(req, res, next));
+router.post("/admin/backup", authenticateToken, requireAdmin, (req, res, next) => adminController.exportBackup(req, res, next));
 
 // Workspace Team Management (Tenant-Scoped Owner/Admin Only)
-router.get("/v1/workspace/users", authenticateToken, requireWorkspaceAdmin, workspaceTeamController.listWorkspaceUsers);
-router.post("/v1/workspace/users", authenticateToken, requireWorkspaceAdmin, workspaceTeamController.createWorkspaceUser);
-router.patch("/v1/workspace/users/:userId", authenticateToken, requireWorkspaceAdmin, workspaceTeamController.updateWorkspaceUser);
-router.delete("/v1/workspace/users/:userId", authenticateToken, requireWorkspaceAdmin, workspaceTeamController.deleteWorkspaceUser);
-router.get("/v1/workspace/sandbox", authenticateToken, requireWorkspaceAdmin, workspaceTeamController.getWorkspaceSandboxMode);
-router.put("/v1/workspace/sandbox", authenticateToken, requireWorkspaceAdmin, workspaceTeamController.updateWorkspaceSandboxMode);
+router.get("/v1/workspace/users", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.listWorkspaceUsers(req, res, next));
+router.post("/v1/workspace/users", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.createWorkspaceUser(req, res, next));
+router.patch("/v1/workspace/users/:userId", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.updateWorkspaceUser(req, res, next));
+router.delete("/v1/workspace/users/:userId", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.deleteWorkspaceUser(req, res, next));
+router.get("/v1/workspace/sandbox", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.getWorkspaceSandboxMode(req, res, next));
+router.put("/v1/workspace/sandbox", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.updateWorkspaceSandboxMode(req, res, next));
 
 // WhatsApp Phone Number Registry (Protected & Admin Only for mutations)
-router.get("/admin/phone-numbers", authenticateToken, adminController.listPhoneNumbers);
-router.post("/admin/phone-numbers", authenticateToken, requireAdmin, adminController.registerPhoneNumber);
-router.post("/admin/phone-numbers/register-meta", authenticateToken, requireAdmin, settingsController.registerMetaPhone);
-router.post("/admin/phone-numbers/:id/register-meta", authenticateToken, requireAdmin, settingsController.registerMetaPhone);
-router.post("/admin/phone-numbers/:id/deregister-meta", authenticateToken, requireAdmin, settingsController.deregisterMetaPhone);
-router.delete("/admin/phone-numbers/:id", authenticateToken, requireAdmin, adminController.deletePhoneNumber);
-router.post("/admin/phone-numbers/:id/default", authenticateToken, requireAdmin, adminController.setDefaultPhoneNumber);
-router.post("/admin/phone-numbers/:id/token", authenticateToken, requireAdmin, adminController.updatePhoneNumberToken);
-router.post("/admin/phone-numbers/:id/test", authenticateToken, requireAdmin, adminController.testPhoneNumber);
+router.get("/admin/phone-numbers", authenticateToken, (req, res, next) => adminController.listPhoneNumbers(req, res, next));
+router.post("/admin/phone-numbers", authenticateToken, requireAdmin, (req, res, next) => adminController.registerPhoneNumber(req, res, next));
+router.post("/admin/phone-numbers/register-meta", authenticateToken, requireAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/admin/phone-numbers/:id/register-meta", authenticateToken, requireAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/admin/phone-numbers/:id/deregister-meta", authenticateToken, requireAdmin, (req, res, next) => settingsController.deregisterMetaPhone(req, res, next));
+router.delete("/admin/phone-numbers/:id", authenticateToken, requireAdmin, (req, res, next) => adminController.deletePhoneNumber(req, res, next));
+router.post("/admin/phone-numbers/:id/default", authenticateToken, requireAdmin, (req, res, next) => adminController.setDefaultPhoneNumber(req, res, next));
+router.post("/admin/phone-numbers/:id/token", authenticateToken, requireAdmin, (req, res, next) => adminController.updatePhoneNumberToken(req, res, next));
+router.post("/admin/phone-numbers/:id/test", authenticateToken, requireAdmin, (req, res, next) => adminController.testPhoneNumber(req, res, next));
 
 // Workspace-scoped aliases for phone numbers (Workspace Owner/Admin or Platform Admin)
-router.get("/phone-numbers", authenticateToken, adminController.listPhoneNumbers);
-router.post("/phone-numbers", authenticateToken, requireWorkspaceAdmin, adminController.registerPhoneNumber);
-router.post("/phone-numbers/register-meta", authenticateToken, requireWorkspaceAdmin, settingsController.registerMetaPhone);
-router.post("/phone-numbers/:id/register-meta", authenticateToken, requireWorkspaceAdmin, settingsController.registerMetaPhone);
-router.post("/phone-numbers/:id/deregister-meta", authenticateToken, requireWorkspaceAdmin, settingsController.deregisterMetaPhone);
-router.delete("/phone-numbers/:id", authenticateToken, requireWorkspaceAdmin, adminController.deletePhoneNumber);
-router.post("/phone-numbers/:id/default", authenticateToken, requireWorkspaceAdmin, adminController.setDefaultPhoneNumber);
-router.post("/phone-numbers/:id/token", authenticateToken, requireWorkspaceAdmin, adminController.updatePhoneNumberToken);
-router.post("/phone-numbers/:id/test", authenticateToken, requireWorkspaceAdmin, adminController.testPhoneNumber);
+router.get("/phone-numbers", authenticateToken, (req, res, next) => adminController.listPhoneNumbers(req, res, next));
+router.post("/phone-numbers", authenticateToken, requireWorkspaceAdmin, (req, res, next) => adminController.registerPhoneNumber(req, res, next));
+router.post("/phone-numbers/register-meta", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/phone-numbers/:id/register-meta", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/phone-numbers/:id/deregister-meta", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.deregisterMetaPhone(req, res, next));
+router.delete("/phone-numbers/:id", authenticateToken, requireWorkspaceAdmin, (req, res, next) => adminController.deletePhoneNumber(req, res, next));
+router.post("/phone-numbers/:id/default", authenticateToken, requireWorkspaceAdmin, (req, res, next) => adminController.setDefaultPhoneNumber(req, res, next));
+router.post("/phone-numbers/:id/token", authenticateToken, requireWorkspaceAdmin, (req, res, next) => adminController.updatePhoneNumberToken(req, res, next));
+router.post("/phone-numbers/:id/test", authenticateToken, requireWorkspaceAdmin, (req, res, next) => adminController.testPhoneNumber(req, res, next));
 
 // =========================================================================
 // 3. REPORTS & ANALYTICS (Protected & Scoped)
 // =========================================================================
-router.get("/reports/campaigns", authenticateToken, reportsController.getCampaignReports);
-router.get("/reports/campaigns/export", authenticateToken, reportsController.exportCampaignReport);
-router.get("/reports/automation", authenticateToken, reportsController.getAutomationReports);
-router.get("/reports/overview", authenticateToken, reportsController.getOverviewAnalytics);
+router.get("/reports/campaigns", authenticateToken, (req, res, next) => reportsController.getCampaignReports(req, res, next));
+router.get("/reports/campaigns/export", authenticateToken, (req, res, next) => reportsController.exportCampaignReport(req, res, next));
+router.get("/reports/automation", authenticateToken, (req, res, next) => reportsController.getAutomationReports(req, res, next));
+router.get("/reports/overview", authenticateToken, (req, res, next) => reportsController.getOverviewAnalytics(req, res, next));
 
 // Configure Multer for in-memory file uploads (supports .xlsx, .xls, .csv up to 25MB)
 const storage = multer.memoryStorage();
@@ -117,12 +182,12 @@ const upload = multer({
 });
 
 // Upload & Parsing (Protected)
-router.post("/upload", authenticateToken, uploadLimiter, upload.single("file"), uploadController.handleFileUpload);
+router.post("/upload", authenticateToken, uploadLimiter, upload.single("file"), (req, res, next) => uploadController.handleFileUpload(req, res, next));
 
 // Dedicated Header Media Uploader with Safe Filename Handling (Images, Documents, Videos up to 30MB)
 const mediaStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const dir = path.join(__dirname, "..", "..", "public", "uploads");
+    const dir = path.join(PROJECT_ROOT, "public", "uploads");
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -167,7 +232,7 @@ const mediaUpload = multer({
   }
 });
 
-const { uploadMedia } = require("../services/metaWhatsAppService");
+// uploadMedia imported at module top
 
 router.post("/upload/media", authenticateToken, uploadLimiter, mediaUpload.single("file"), async (req, res) => {
   try {
@@ -218,16 +283,16 @@ router.post("/upload/media", authenticateToken, uploadLimiter, mediaUpload.singl
 // =========================================================================
 // 4. CAMPAIGNS & BROADCAST (Protected & Scoped)
 // =========================================================================
-router.post("/campaigns", authenticateToken, broadcastLimiter, broadcastController.createCampaign);
-router.get("/campaigns", authenticateToken, campaignController.listCampaigns);
-router.get("/campaigns/:campaignId", authenticateToken, campaignController.getCampaignDetails);
-router.delete("/campaigns/:campaignId", authenticateToken, campaignController.deleteCampaign);
-router.get("/campaigns/:campaignId/export", authenticateToken, campaignController.exportCampaignReport);
+router.post("/campaigns", authenticateToken, broadcastLimiter, (req, res, next) => broadcastController.createCampaign(req, res, next));
+router.get("/campaigns", authenticateToken, (req, res, next) => campaignController.listCampaigns(req, res, next));
+router.get("/campaigns/:campaignId", authenticateToken, (req, res, next) => campaignController.getCampaignDetails(req, res, next));
+router.delete("/campaigns/:campaignId", authenticateToken, (req, res, next) => campaignController.deleteCampaign(req, res, next));
+router.get("/campaigns/:campaignId/export", authenticateToken, (req, res, next) => campaignController.exportCampaignReport(req, res, next));
 
 // Direct single-endpoint Broadcast launch helper
-const { parseExcelBuffer } = require("../services/excelService");
-const { getSetting, db } = require("../config/database");
-const { cleanPhone } = require("../services/metaWhatsAppService");
+// parseExcelBuffer imported at module top
+// getSetting, db imported at module top
+// cleanPhone imported at module top
 
 router.post("/broadcast/send", authenticateToken, broadcastLimiter, upload.single("file"), async (req, res) => {
   try {
@@ -312,75 +377,75 @@ router.post("/broadcast/send", authenticateToken, broadcastLimiter, upload.singl
 });
 
 // Broadcast & Schedule Controls (Protected & Ownership-Checked)
-router.post("/campaigns/:campaignId/start", authenticateToken, broadcastController.startCampaign);
-router.post("/campaigns/:campaignId/pause", authenticateToken, broadcastController.pauseCampaign);
-router.post("/campaigns/:campaignId/resume", authenticateToken, broadcastController.resumeCampaign);
-router.post("/campaigns/:campaignId/cancel", authenticateToken, broadcastController.cancelCampaign);
-router.post("/campaigns/:campaignId/throttle", authenticateToken, broadcastController.updateThrottleDelay);
-router.patch("/campaigns/:campaignId/throttle", authenticateToken, broadcastController.updateThrottleDelay);
-router.post("/campaigns/:campaignId/reschedule", authenticateToken, broadcastController.rescheduleCampaign);
-router.post("/campaigns/:campaignId/run-now", authenticateToken, broadcastController.runScheduledNow);
+router.post("/campaigns/:campaignId/start", authenticateToken, (req, res, next) => broadcastController.startCampaign(req, res, next));
+router.post("/campaigns/:campaignId/pause", authenticateToken, (req, res, next) => broadcastController.pauseCampaign(req, res, next));
+router.post("/campaigns/:campaignId/resume", authenticateToken, (req, res, next) => broadcastController.resumeCampaign(req, res, next));
+router.post("/campaigns/:campaignId/cancel", authenticateToken, (req, res, next) => broadcastController.cancelCampaign(req, res, next));
+router.post("/campaigns/:campaignId/throttle", authenticateToken, (req, res, next) => broadcastController.updateThrottleDelay(req, res, next));
+router.patch("/campaigns/:campaignId/throttle", authenticateToken, (req, res, next) => broadcastController.updateThrottleDelay(req, res, next));
+router.post("/campaigns/:campaignId/reschedule", authenticateToken, (req, res, next) => broadcastController.rescheduleCampaign(req, res, next));
+router.post("/campaigns/:campaignId/run-now", authenticateToken, (req, res, next) => broadcastController.runScheduledNow(req, res, next));
 router.post("/broadcast/start", authenticateToken, (req, res) => {
   req.params.campaignId = req.body?.campaignId || req.query?.campaignId;
   return broadcastController.startCampaign(req, res);
 });
-router.post("/broadcast/test-send", authenticateToken, broadcastController.sendTestMessage);
+router.post("/broadcast/test-send", authenticateToken, (req, res, next) => broadcastController.sendTestMessage(req, res, next));
 
 // Short-Lived Stream Token Issuer for SSE
-router.post("/broadcast/stream-token", authenticateToken, broadcastController.getStreamToken);
+router.post("/broadcast/stream-token", authenticateToken, (req, res, next) => broadcastController.getStreamToken(req, res, next));
 
 // =========================================================================
 // 5. SETTINGS & CONNECTION (Protected & Admin Only for mutations)
 // =========================================================================
-router.get("/settings", authenticateToken, settingsController.getSettings);
-router.post("/settings", authenticateToken, requireAdmin, settingsController.updateSettings);
-router.post("/settings/test-connection", authenticateToken, requireWorkspaceAdmin, settingsController.handleTestConnection);
-router.get("/settings/verify-meta", authenticateToken, settingsController.handleTestConnection);
-router.post("/settings/verify-meta", authenticateToken, requireWorkspaceAdmin, settingsController.handleTestConnection);
-router.post("/settings/register-phone", authenticateToken, requireAdmin, settingsController.registerMetaPhone);
-router.post("/settings/register-meta-phone", authenticateToken, requireAdmin, settingsController.registerMetaPhone);
-router.post("/settings/deregister-phone", authenticateToken, requireAdmin, settingsController.deregisterMetaPhone);
+router.get("/settings", authenticateToken, (req, res, next) => settingsController.getSettings(req, res, next));
+router.post("/settings", authenticateToken, requireAdmin, (req, res, next) => settingsController.updateSettings(req, res, next));
+router.post("/settings/test-connection", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.handleTestConnection(req, res, next));
+router.get("/settings/verify-meta", authenticateToken, (req, res, next) => settingsController.handleTestConnection(req, res, next));
+router.post("/settings/verify-meta", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.handleTestConnection(req, res, next));
+router.post("/settings/register-phone", authenticateToken, requireAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/settings/register-meta-phone", authenticateToken, requireAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/settings/deregister-phone", authenticateToken, requireAdmin, (req, res, next) => settingsController.deregisterMetaPhone(req, res, next));
 
 // Direct Meta Graph Phone Registration/Deregistration endpoints (accepts { id, pin, token })
 // BUG-P9-01 FIX: Require authenticated Workspace Admin on all Meta phone registration/deregistration endpoints.
-router.post("/meta/register-phone", authenticateToken, requireWorkspaceAdmin, settingsController.registerMetaPhone);
-router.post("/meta/phone-registration", authenticateToken, requireWorkspaceAdmin, settingsController.registerMetaPhone);
-router.post("/meta/deregister-phone", authenticateToken, requireWorkspaceAdmin, settingsController.deregisterMetaPhone);
+router.post("/meta/register-phone", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/meta/phone-registration", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.registerMetaPhone(req, res, next));
+router.post("/meta/deregister-phone", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.deregisterMetaPhone(req, res, next));
 
 // System Time & Timezone & Health Telemetry (Deployments + Local)
-const systemController = require("../controllers/systemController");
-router.get("/system/time", systemController.getSystemTime);
-router.post("/system/time", authenticateToken, requireAdmin, systemController.updateTimezone);
-router.get("/system/health", systemController.getSystemHealth);
+// systemController imported at module top
+router.get("/system/time", (req, res, next) => systemController.getSystemTime(req, res, next));
+router.post("/system/time", authenticateToken, requireAdmin, (req, res, next) => systemController.updateTimezone(req, res, next));
+router.get("/system/health", (req, res, next) => systemController.getSystemHealth(req, res, next));
 
 // =========================================================================
 // 6. SYSTEM TEMPLATES MANAGEMENT (Protected)
 // =========================================================================
-const templateController = require("../controllers/templateController");
-router.get("/templates", authenticateToken, templateController.listTemplates);
-router.get("/templates/categories", authenticateToken, templateController.getCategoriesSummary);
-router.post("/templates/sync", authenticateToken, templateController.syncTemplatesFromMeta);
-router.get("/broadcast/templates", authenticateToken, templateController.listTemplates);
-router.get("/broadcast/templates/categories", authenticateToken, templateController.getCategoriesSummary);
-router.post("/broadcast/templates/sync", authenticateToken, templateController.syncTemplatesFromMeta);
-router.post("/templates", authenticateToken, templateController.addTemplate);
-router.get("/templates/:templateId", authenticateToken, templateController.getTemplate);
-router.delete("/templates/:templateId", authenticateToken, requireAdmin, templateController.deleteTemplate);
+// templateController imported at module top
+router.get("/templates", authenticateToken, (req, res, next) => templateController.listTemplates(req, res, next));
+router.get("/templates/categories", authenticateToken, (req, res, next) => templateController.getCategoriesSummary(req, res, next));
+router.post("/templates/sync", authenticateToken, (req, res, next) => templateController.syncTemplatesFromMeta(req, res, next));
+router.get("/broadcast/templates", authenticateToken, (req, res, next) => templateController.listTemplates(req, res, next));
+router.get("/broadcast/templates/categories", authenticateToken, (req, res, next) => templateController.getCategoriesSummary(req, res, next));
+router.post("/broadcast/templates/sync", authenticateToken, (req, res, next) => templateController.syncTemplatesFromMeta(req, res, next));
+router.post("/templates", authenticateToken, (req, res, next) => templateController.addTemplate(req, res, next));
+router.get("/templates/:templateId", authenticateToken, (req, res, next) => templateController.getTemplate(req, res, next));
+router.delete("/templates/:templateId", authenticateToken, requireAdmin, (req, res, next) => templateController.deleteTemplate(req, res, next));
 
 // =========================================================================
 // 6.4. CONVERSATION FLOW & AUTOMATION STUDIO MODULE
 // =========================================================================
 // Browser-only, expiring preview links must be registered before the generic
 // `/flows/:id` handlers in the conversation flow router.
-router.use(require("./flowPreviewRoutes"));
-router.use(require("./conversationFlowRoutes"));
+router.use(flowPreviewRoutes);
+router.use(conversationFlowRoutes);
 
 // Dynamic CRM Pipelines & Records Module
-router.use("/crm", require("./crmPipelineRoutes"));
-router.use("/v1/crm", require("./crmPipelineRoutes"));
+router.use("/crm", crmPipelineRoutes);
+router.use("/v1/crm", crmPipelineRoutes);
 
 // Public Webhook Trigger Inbound Endpoint
-const workflowTriggerService = require("../services/workflow/workflowTriggerService");
+// workflowTriggerService imported at module top
 router.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey"], async (req, res) => {
   try {
     const result = await workflowTriggerService.executeWebhookTrigger(
@@ -398,64 +463,64 @@ router.post(["/workflows/hooks/:triggerKey", "/v1/workflows/hooks/:triggerKey"],
 // =========================================================================
 // 6.5. WHATSAPP FLOWS MANAGEMENT (Protected & Scoped)
 // =========================================================================
-const flowController = require("../controllers/flowController");
+// flowController imported at module top
 
 // Public Meta Dynamic Flow Data-Exchange Endpoint (Data API v4.0 + backward-compatible alias)
-router.post(["/flows/exchange", "/v1/meta/flow-endpoint"], flowController.handleDataExchange);
-router.post("/flows/compile-dynamic", authenticateToken, requireWorkspaceAdmin, flowController.compileDynamicFlow);
+router.post(["/flows/exchange", "/v1/meta/flow-endpoint"], (req, res, next) => flowController.handleDataExchange(req, res, next));
+router.post("/flows/compile-dynamic", authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.compileDynamicFlow(req, res, next));
 
 // Flows Management & Operations
-router.get("/flows", authenticateToken, flowController.listFlows);
-router.get("/flows/starter-templates", authenticateToken, flowController.getStarterTemplates);
-router.get("/flows/responses", authenticateToken, flowController.listResponses);
-router.get("/flows/crypto/config", authenticateToken, flowController.getCryptoConfig);
-router.post("/flows/crypto/generate-keypair", authenticateToken, requireAdmin, flowController.generateKeyPair);
-router.post("/flows/crypto/save-private-key", authenticateToken, requireAdmin, flowController.savePrivateKey);
-router.post("/flows/sync", authenticateToken, requireWorkspaceAdmin, flowController.syncMeta);
-router.post("/flows", authenticateToken, flowController.createFlow);
-router.get("/flows/:flowId", authenticateToken, flowController.getFlow);
-router.put("/flows/:flowId", authenticateToken, flowController.updateFlow);
-router.post("/flows/:flowId/push", authenticateToken, requireWorkspaceAdmin, flowController.pushFlowToMeta);
-router.post("/flows/:flowId/publish", authenticateToken, requireWorkspaceAdmin, flowController.publishFlow);
-router.post("/flows/:flowId/deprecate", authenticateToken, requireWorkspaceAdmin, flowController.deprecateFlow);
-router.delete("/flows/:flowId", authenticateToken, flowController.deleteFlow);
-router.post("/flows/:flowId/send-test", authenticateToken, flowController.sendTestFlow);
+router.get("/flows", authenticateToken, (req, res, next) => flowController.listFlows(req, res, next));
+router.get("/flows/starter-templates", authenticateToken, (req, res, next) => flowController.getStarterTemplates(req, res, next));
+router.get("/flows/responses", authenticateToken, (req, res, next) => flowController.listResponses(req, res, next));
+router.get("/flows/crypto/config", authenticateToken, (req, res, next) => flowController.getCryptoConfig(req, res, next));
+router.post("/flows/crypto/generate-keypair", authenticateToken, requireAdmin, (req, res, next) => flowController.generateKeyPair(req, res, next));
+router.post("/flows/crypto/save-private-key", authenticateToken, requireAdmin, (req, res, next) => flowController.savePrivateKey(req, res, next));
+router.post("/flows/sync", authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.syncMeta(req, res, next));
+router.post("/flows", authenticateToken, (req, res, next) => flowController.createFlow(req, res, next));
+router.get("/flows/:flowId", authenticateToken, (req, res, next) => flowController.getFlow(req, res, next));
+router.put("/flows/:flowId", authenticateToken, (req, res, next) => flowController.updateFlow(req, res, next));
+router.post("/flows/:flowId/push", authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.pushFlowToMeta(req, res, next));
+router.post("/flows/:flowId/publish", authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.publishFlow(req, res, next));
+router.post("/flows/:flowId/deprecate", authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.deprecateFlow(req, res, next));
+router.delete("/flows/:flowId", authenticateToken, (req, res, next) => flowController.deleteFlow(req, res, next));
+router.post("/flows/:flowId/send-test", authenticateToken, (req, res, next) => flowController.sendTestFlow(req, res, next));
 
 // =========================================================================
 // 7. META WEBHOOKS & CUSTOMER REPLIES MANAGEMENT
 // =========================================================================
-const webhookController = require("../controllers/webhookController");
+// webhookController imported at module top
 
 // Public Meta Webhook endpoints (Handshake GET + HMAC-verified POST)
-router.get(["/webhook", "/v1/webhook", "/webhooks", "/v1/webhooks/meta/whatsapp"], webhookController.handleVerification);
-router.post(["/webhook", "/v1/webhook", "/webhooks", "/v1/webhooks/meta/whatsapp"], webhookController.handleIncomingEvent);
+router.get(["/webhook", "/v1/webhook", "/webhooks", "/v1/webhooks/meta/whatsapp"], (req, res, next) => webhookController.handleVerification(req, res, next));
+router.post(["/webhook", "/v1/webhook", "/webhooks", "/v1/webhooks/meta/whatsapp"], (req, res, next) => webhookController.handleIncomingEvent(req, res, next));
 
 // Protected Webhook configuration & controls (Admin Only)
-router.get("/webhook/config", authenticateToken, requireAdmin, webhookController.getConfig);
-router.post("/webhook/generate-token", authenticateToken, requireAdmin, webhookController.generateNewToken);
-router.post("/webhook/token", authenticateToken, requireAdmin, webhookController.saveToken);
-router.post("/webhook/test-simulate", authenticateToken, requireAdmin, webhookController.simulateTestReply);
-router.get("/webhook/test-handshake", authenticateToken, requireAdmin, webhookController.testHandshake);
-router.post("/webhook/test-handshake", authenticateToken, requireAdmin, webhookController.testHandshake);
-router.post("/webhook/tunnel/restart", authenticateToken, requireAdmin, webhookController.restartTunnel);
+router.get("/webhook/config", authenticateToken, requireAdmin, (req, res, next) => webhookController.getConfig(req, res, next));
+router.post("/webhook/generate-token", authenticateToken, requireAdmin, (req, res, next) => webhookController.generateNewToken(req, res, next));
+router.post("/webhook/token", authenticateToken, requireAdmin, (req, res, next) => webhookController.saveToken(req, res, next));
+router.post("/webhook/test-simulate", authenticateToken, requireAdmin, (req, res, next) => webhookController.simulateTestReply(req, res, next));
+router.get("/webhook/test-handshake", authenticateToken, requireAdmin, (req, res, next) => webhookController.testHandshake(req, res, next));
+router.post("/webhook/test-handshake", authenticateToken, requireAdmin, (req, res, next) => webhookController.testHandshake(req, res, next));
+router.post("/webhook/tunnel/restart", authenticateToken, requireAdmin, (req, res, next) => webhookController.restartTunnel(req, res, next));
 
 // Customer Replies & Inbox (Protected & Scoped)
-router.get("/replies", authenticateToken, webhookController.listReplies);
-router.get("/inbox/replies", authenticateToken, webhookController.listReplies);
-router.get(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireWorkspaceAdmin, webhookController.getAutoReplySettings);
-router.post(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireWorkspaceAdmin, webhookController.updateAutoReplySettings);
-router.get("/replies/dynamic-options", authenticateToken, requireAdmin, webhookController.getDynamicOptions);
-router.post("/replies/dynamic-options", authenticateToken, requireAdmin, webhookController.saveDynamicOptions);
-router.post("/replies/:id/reply", authenticateToken, webhookController.sendManualReply);
-router.post("/replies/:id/mark-read", authenticateToken, webhookController.markAsRead);
-router.post("/replies/mark-all-read", authenticateToken, webhookController.markAllAsRead);
-router.get("/inbox/conversation/:phone", authenticateToken, webhookController.getConversationMessages);
-router.post("/inbox/conversation/:phone/mark-read", authenticateToken, webhookController.markConversationAsRead);
-router.post("/replies/conversation/:phone/mark-read", authenticateToken, webhookController.markConversationAsRead);
-router.delete("/replies/:id", authenticateToken, webhookController.deleteReply);
-router.delete("/inbox/conversation/:phone", authenticateToken, webhookController.deleteConversation);
-router.delete("/inbox/conversation", authenticateToken, webhookController.deleteConversation);
-router.delete("/replies/conversation/:phone", authenticateToken, webhookController.deleteConversation);
+router.get("/replies", authenticateToken, (req, res, next) => webhookController.listReplies(req, res, next));
+router.get("/inbox/replies", authenticateToken, (req, res, next) => webhookController.listReplies(req, res, next));
+router.get(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => webhookController.getAutoReplySettings(req, res, next));
+router.post(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => webhookController.updateAutoReplySettings(req, res, next));
+router.get("/replies/dynamic-options", authenticateToken, requireAdmin, (req, res, next) => webhookController.getDynamicOptions(req, res, next));
+router.post("/replies/dynamic-options", authenticateToken, requireAdmin, (req, res, next) => webhookController.saveDynamicOptions(req, res, next));
+router.post("/replies/:id/reply", authenticateToken, (req, res, next) => webhookController.sendManualReply(req, res, next));
+router.post("/replies/:id/mark-read", authenticateToken, (req, res, next) => webhookController.markAsRead(req, res, next));
+router.post("/replies/mark-all-read", authenticateToken, (req, res, next) => webhookController.markAllAsRead(req, res, next));
+router.get("/inbox/conversation/:phone", authenticateToken, (req, res, next) => webhookController.getConversationMessages(req, res, next));
+router.post("/inbox/conversation/:phone/mark-read", authenticateToken, (req, res, next) => webhookController.markConversationAsRead(req, res, next));
+router.post("/replies/conversation/:phone/mark-read", authenticateToken, (req, res, next) => webhookController.markConversationAsRead(req, res, next));
+router.delete("/replies/:id", authenticateToken, (req, res, next) => webhookController.deleteReply(req, res, next));
+router.delete("/inbox/conversation/:phone", authenticateToken, (req, res, next) => webhookController.deleteConversation(req, res, next));
+router.delete("/inbox/conversation", authenticateToken, (req, res, next) => webhookController.deleteConversation(req, res, next));
+router.delete("/replies/conversation/:phone", authenticateToken, (req, res, next) => webhookController.deleteConversation(req, res, next));
 
 // Inbound Customer Media Streaming & Download Proxy with Path Traversal Protection
 router.get("/media/inbound/:mediaId", authenticateToken, async (req, res) => {
@@ -474,7 +539,7 @@ router.get("/media/inbound/:mediaId", authenticateToken, async (req, res) => {
       LIMIT 1
     `).get(req.user.tenant_id, `%/${cleanMediaId}%`, `%"id":"${cleanMediaId}"%`);
     if (!mediaOwner) return res.status(404).json({ success: false, message: "Media not found." });
-    const inboundDir = path.resolve(__dirname, "../../public/uploads/inbound");
+    const inboundDir = path.resolve(PROJECT_ROOT, "public/uploads/inbound");
     if (!fs.existsSync(inboundDir)) {
       fs.mkdirSync(inboundDir, { recursive: true });
     }
@@ -492,7 +557,7 @@ router.get("/media/inbound/:mediaId", authenticateToken, async (req, res) => {
     } catch (e) {}
 
     // 2. Download from Meta Cloud API on the fly
-    const { downloadAndSaveInboundMedia } = require("../services/metaWhatsAppService");
+    // downloadAndSaveInboundMedia imported at module top
     const downloadRes = await downloadAndSaveInboundMedia(cleanMediaId);
     if (downloadRes?.localPath) {
       const resolvedPath = path.resolve(downloadRes.localPath);
@@ -701,7 +766,7 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
       if (isWebChat && replyLinkId) {
         const sessRow = db.prepare("SELECT session_token FROM inapp_sessions WHERE id = ? AND tenant_id = ? LIMIT 1").get(replyLinkId, tenantId);
         if (sessRow?.session_token) {
-          const inappSseManager = require("../services/inapp/inappSseManager");
+          // inappSseManager imported at module top
           inappSseManager.sendToVisitor(sessRow.session_token, "chat_message", {
             wa_message_id: assignedId,
             from_phone: targetPhone,
@@ -766,18 +831,18 @@ router.post(["/inbox/bot-status/:phone", "/replies/bot-status/:phone", "/replies
 // =========================================================================
 // 8. GOOGLE SHEETS & BOOKING AUTOMATION (Protected & Scoped)
 // =========================================================================
-const automationController = require("../controllers/automationController");
-router.get("/automation/config", authenticateToken, automationController.getConfig);
-router.post("/automation/config", authenticateToken, automationController.updateConfig);
-router.get("/automation/preview", authenticateToken, automationController.previewSheet);
-router.post("/automation/preview", authenticateToken, automationController.previewSheet);
-router.post("/automation/run-now", authenticateToken, automationController.runNow);
-router.post("/automation/evaluate", authenticateToken, automationController.runNow);
-router.get("/automation/history", authenticateToken, automationController.getHistory);
-router.get("/automation/status", authenticateToken, automationController.getStatus);
-router.post("/automation/contacts", authenticateToken, automationController.saveContacts);
-router.get("/automation/contacts", authenticateToken, automationController.getContacts);
-router.delete("/automation/contacts", authenticateToken, automationController.clearContacts);
+// automationController imported at module top
+router.get("/automation/config", authenticateToken, (req, res, next) => automationController.getConfig(req, res, next));
+router.post("/automation/config", authenticateToken, (req, res, next) => automationController.updateConfig(req, res, next));
+router.get("/automation/preview", authenticateToken, (req, res, next) => automationController.previewSheet(req, res, next));
+router.post("/automation/preview", authenticateToken, (req, res, next) => automationController.previewSheet(req, res, next));
+router.post("/automation/run-now", authenticateToken, (req, res, next) => automationController.runNow(req, res, next));
+router.post("/automation/evaluate", authenticateToken, (req, res, next) => automationController.runNow(req, res, next));
+router.get("/automation/history", authenticateToken, (req, res, next) => automationController.getHistory(req, res, next));
+router.get("/automation/status", authenticateToken, (req, res, next) => automationController.getStatus(req, res, next));
+router.post("/automation/contacts", authenticateToken, (req, res, next) => automationController.saveContacts(req, res, next));
+router.get("/automation/contacts", authenticateToken, (req, res, next) => automationController.getContacts(req, res, next));
+router.delete("/automation/contacts", authenticateToken, (req, res, next) => automationController.clearContacts(req, res, next));
 
 // =========================================================================
 // 9. SERVER-SENT EVENTS (SSE) STREAM (Dedicated Stream Token Auth)
@@ -901,141 +966,141 @@ router.get("/broadcast/stream", authenticateStreamToken, (req, res) => {
 // =========================================================================
 
 // Tenant Dashboard Summary (PRD Section 8)
-router.get("/dashboard/summary", authenticateToken, resortController.getDashboardSummary);
-router.get("/v1/dashboard/summary", authenticateToken, resortController.getDashboardSummary);
-router.get("/resort-dashboard/summary", authenticateToken, resortController.getDashboardSummary);
+router.get("/dashboard/summary", authenticateToken, (req, res, next) => resortController.getDashboardSummary(req, res, next));
+router.get("/v1/dashboard/summary", authenticateToken, (req, res, next) => resortController.getDashboardSummary(req, res, next));
+router.get("/resort-dashboard/summary", authenticateToken, (req, res, next) => resortController.getDashboardSummary(req, res, next));
 
 // Guest Contacts & Search (PRD Section 8, PR-004)
-router.get("/contacts", authenticateToken, resortController.searchContacts);
-router.get("/v1/contacts", authenticateToken, resortController.searchContacts);
+router.get("/contacts", authenticateToken, (req, res, next) => resortController.searchContacts(req, res, next));
+router.get("/v1/contacts", authenticateToken, (req, res, next) => resortController.searchContacts(req, res, next));
 
 // Room Types Management (PRD Section 8, E5)
-router.get("/room-types", authenticateToken, resortController.listRoomTypes);
-router.get("/v1/room-types", authenticateToken, resortController.listRoomTypes);
-router.post("/room-types", authenticateToken, resortController.createRoomType);
-router.post("/v1/room-types", authenticateToken, resortController.createRoomType);
-router.patch("/room-types/:id", authenticateToken, resortController.updateRoomType);
-router.patch("/v1/room-types/:id", authenticateToken, resortController.updateRoomType);
+router.get("/room-types", authenticateToken, (req, res, next) => resortController.listRoomTypes(req, res, next));
+router.get("/v1/room-types", authenticateToken, (req, res, next) => resortController.listRoomTypes(req, res, next));
+router.post("/room-types", authenticateToken, (req, res, next) => resortController.createRoomType(req, res, next));
+router.post("/v1/room-types", authenticateToken, (req, res, next) => resortController.createRoomType(req, res, next));
+router.patch("/room-types/:id", authenticateToken, (req, res, next) => resortController.updateRoomType(req, res, next));
+router.patch("/v1/room-types/:id", authenticateToken, (req, res, next) => resortController.updateRoomType(req, res, next));
 
 // Manual Room Availability & Daily Inventory (PRD Section 8, PR-011, PR-012)
-router.get("/inventory/availability", authenticateToken, resortController.getInventoryAvailability);
-router.get("/v1/inventory/availability", authenticateToken, resortController.getInventoryAvailability);
-router.put("/inventory/daily", authenticateToken, resortController.updateDailyInventory);
-router.put("/v1/inventory/daily", authenticateToken, resortController.updateDailyInventory);
+router.get("/inventory/availability", authenticateToken, (req, res, next) => resortController.getInventoryAvailability(req, res, next));
+router.get("/v1/inventory/availability", authenticateToken, (req, res, next) => resortController.getInventoryAvailability(req, res, next));
+router.put("/inventory/daily", authenticateToken, (req, res, next) => resortController.updateDailyInventory(req, res, next));
+router.put("/v1/inventory/daily", authenticateToken, (req, res, next) => resortController.updateDailyInventory(req, res, next));
 
 // Booking Enquiries Pipeline (PRD Section 8, PR-007, PR-008, PR-014)
-router.get("/enquiries", authenticateToken, resortController.listEnquiries);
-router.get("/v1/enquiries", authenticateToken, resortController.listEnquiries);
-router.post("/enquiries", authenticateToken, resortController.createEnquiry);
-router.post("/v1/enquiries", authenticateToken, resortController.createEnquiry);
-router.get("/enquiries/:id", authenticateToken, resortController.getEnquiry);
-router.get("/v1/enquiries/:id", authenticateToken, resortController.getEnquiry);
-router.patch("/enquiries/:id", authenticateToken, resortController.updateEnquiry);
-router.patch("/v1/enquiries/:id", authenticateToken, resortController.updateEnquiry);
+router.get("/enquiries", authenticateToken, (req, res, next) => resortController.listEnquiries(req, res, next));
+router.get("/v1/enquiries", authenticateToken, (req, res, next) => resortController.listEnquiries(req, res, next));
+router.post("/enquiries", authenticateToken, (req, res, next) => resortController.createEnquiry(req, res, next));
+router.post("/v1/enquiries", authenticateToken, (req, res, next) => resortController.createEnquiry(req, res, next));
+router.get("/enquiries/:id", authenticateToken, (req, res, next) => resortController.getEnquiry(req, res, next));
+router.get("/v1/enquiries/:id", authenticateToken, (req, res, next) => resortController.getEnquiry(req, res, next));
+router.patch("/enquiries/:id", authenticateToken, (req, res, next) => resortController.updateEnquiry(req, res, next));
+router.patch("/v1/enquiries/:id", authenticateToken, (req, res, next) => resortController.updateEnquiry(req, res, next));
 
 // Quotation Builder & WhatsApp Dispatch (PRD Section 8, PR-013, PR-014)
-router.post("/enquiries/:id/quotes", authenticateToken, resortController.createQuote);
-router.post("/v1/enquiries/:id/quotes", authenticateToken, resortController.createQuote);
-router.get("/quotes/:id", authenticateToken, resortController.getQuote);
-router.get("/v1/quotes/:id", authenticateToken, resortController.getQuote);
-router.post("/quotes/:id/send", authenticateToken, resortController.sendQuote);
-router.post("/v1/quotes/:id/send", authenticateToken, resortController.sendQuote);
+router.post("/enquiries/:id/quotes", authenticateToken, (req, res, next) => resortController.createQuote(req, res, next));
+router.post("/v1/enquiries/:id/quotes", authenticateToken, (req, res, next) => resortController.createQuote(req, res, next));
+router.get("/quotes/:id", authenticateToken, (req, res, next) => resortController.getQuote(req, res, next));
+router.get("/v1/quotes/:id", authenticateToken, (req, res, next) => resortController.getQuote(req, res, next));
+router.post("/quotes/:id/send", authenticateToken, (req, res, next) => resortController.sendQuote(req, res, next));
+router.post("/v1/quotes/:id/send", authenticateToken, (req, res, next) => resortController.sendQuote(req, res, next));
 
 // Auth v1 alias (PRD Section 8)
-router.post("/v1/auth/login", authLimiter, authController.login);
+router.post("/v1/auth/login", authLimiter, (req, res, next) => authController.login(req, res, next));
 
 // =========================================================================
 // 11. SARVYA CONNECT — WHATSAPP CAMPAIGN & CUSTOM TEMPLATE MANAGEMENT (/api/v1/*)
 // =========================================================================
-const sarvyaConnectController = require("../controllers/sarvyaConnectController");
+// sarvyaConnectController imported at module top
 
 // Channel & Connected Sender Accounts
-router.post("/v1/channels/whatsapp/connect", authenticateToken, requireWorkspaceAdmin, sarvyaConnectController.connectWhatsAppAccount);
-router.get("/v1/channels/whatsapp/accounts", authenticateToken, sarvyaConnectController.listWhatsAppAccounts);
+router.post("/v1/channels/whatsapp/connect", authenticateToken, requireWorkspaceAdmin, (req, res, next) => sarvyaConnectController.connectWhatsAppAccount(req, res, next));
+router.get("/v1/channels/whatsapp/accounts", authenticateToken, (req, res, next) => sarvyaConnectController.listWhatsAppAccounts(req, res, next));
 
 // Workspace Owner / Admin & Super Admin WhatsApp Line Lifecycle (Change, Disconnect, Reconnect, Remove)
-const whatsappLineController = require("../controllers/whatsappLineController");
-router.get("/v1/whatsapp/lines", authenticateToken, requireWorkspaceAdmin, whatsappLineController.listWorkspaceLines);
-router.get("/v1/whatsapp/lines/:id/impact", authenticateToken, requireWorkspaceAdmin, whatsappLineController.getWorkspaceLineImpact);
-router.patch("/v1/whatsapp/lines/:id", authenticateToken, requireWorkspaceAdmin, whatsappLineController.changeWorkspaceLine);
-router.post("/v1/whatsapp/lines/:id/disconnect", authenticateToken, requireWorkspaceAdmin, whatsappLineController.disconnectWorkspaceLine);
-router.post("/v1/whatsapp/lines/:id/reconnect", authenticateToken, requireWorkspaceAdmin, whatsappLineController.reconnectWorkspaceLine);
-router.delete("/v1/whatsapp/lines/:id", authenticateToken, requireWorkspaceAdmin, whatsappLineController.removeWorkspaceLine);
+// whatsappLineController imported at module top
+router.get("/v1/whatsapp/lines", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappLineController.listWorkspaceLines(req, res, next));
+router.get("/v1/whatsapp/lines/:id/impact", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappLineController.getWorkspaceLineImpact(req, res, next));
+router.patch("/v1/whatsapp/lines/:id", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappLineController.changeWorkspaceLine(req, res, next));
+router.post("/v1/whatsapp/lines/:id/disconnect", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappLineController.disconnectWorkspaceLine(req, res, next));
+router.post("/v1/whatsapp/lines/:id/reconnect", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappLineController.reconnectWorkspaceLine(req, res, next));
+router.delete("/v1/whatsapp/lines/:id", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappLineController.removeWorkspaceLine(req, res, next));
 
-router.get("/v1/admin/tenants/:tenantId/whatsapp-lines", authenticateToken, requireAdmin, whatsappLineController.listTenantLinesAdmin);
-router.get("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/impact", authenticateToken, requireAdmin, whatsappLineController.getTenantLineImpactAdmin);
-router.patch("/v1/admin/tenants/:tenantId/whatsapp-lines/:id", authenticateToken, requireAdmin, whatsappLineController.changeTenantLineAdmin);
-router.post("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/disconnect", authenticateToken, requireAdmin, whatsappLineController.disconnectTenantLineAdmin);
-router.post("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/reconnect", authenticateToken, requireAdmin, whatsappLineController.reconnectTenantLineAdmin);
-router.delete("/v1/admin/tenants/:tenantId/whatsapp-lines/:id", authenticateToken, requireAdmin, whatsappLineController.removeTenantLineAdmin);
+router.get("/v1/admin/tenants/:tenantId/whatsapp-lines", authenticateToken, requireAdmin, (req, res, next) => whatsappLineController.listTenantLinesAdmin(req, res, next));
+router.get("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/impact", authenticateToken, requireAdmin, (req, res, next) => whatsappLineController.getTenantLineImpactAdmin(req, res, next));
+router.patch("/v1/admin/tenants/:tenantId/whatsapp-lines/:id", authenticateToken, requireAdmin, (req, res, next) => whatsappLineController.changeTenantLineAdmin(req, res, next));
+router.post("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/disconnect", authenticateToken, requireAdmin, (req, res, next) => whatsappLineController.disconnectTenantLineAdmin(req, res, next));
+router.post("/v1/admin/tenants/:tenantId/whatsapp-lines/:id/reconnect", authenticateToken, requireAdmin, (req, res, next) => whatsappLineController.reconnectTenantLineAdmin(req, res, next));
+router.delete("/v1/admin/tenants/:tenantId/whatsapp-lines/:id", authenticateToken, requireAdmin, (req, res, next) => whatsappLineController.removeTenantLineAdmin(req, res, next));
 
 // Custom Visual Template Builder Lifecycle
-router.get("/v1/whatsapp/templates", authenticateToken, sarvyaConnectController.listCustomTemplates);
-router.post("/v1/whatsapp/templates", authenticateToken, requireWorkspaceAdmin, sarvyaConnectController.createCustomTemplate);
-router.put("/v1/whatsapp/templates/:id", authenticateToken, requireWorkspaceAdmin, sarvyaConnectController.updateCustomTemplate);
-router.post("/v1/whatsapp/templates/:id/clone", authenticateToken, requireWorkspaceAdmin, sarvyaConnectController.cloneCustomTemplate);
-router.post("/v1/whatsapp/templates/:id/submit", authenticateToken, requireWorkspaceAdmin, sarvyaConnectController.submitTemplateToMeta);
+router.get("/v1/whatsapp/templates", authenticateToken, (req, res, next) => sarvyaConnectController.listCustomTemplates(req, res, next));
+router.post("/v1/whatsapp/templates", authenticateToken, requireWorkspaceAdmin, (req, res, next) => sarvyaConnectController.createCustomTemplate(req, res, next));
+router.put("/v1/whatsapp/templates/:id", authenticateToken, requireWorkspaceAdmin, (req, res, next) => sarvyaConnectController.updateCustomTemplate(req, res, next));
+router.post("/v1/whatsapp/templates/:id/clone", authenticateToken, requireWorkspaceAdmin, (req, res, next) => sarvyaConnectController.cloneCustomTemplate(req, res, next));
+router.post("/v1/whatsapp/templates/:id/submit", authenticateToken, requireWorkspaceAdmin, (req, res, next) => sarvyaConnectController.submitTemplateToMeta(req, res, next));
 
 // Messaging Governance, 1-to-1 Dispatch & Message Status Tracking
-router.get("/v1/whatsapp/contacts/eligibility", authenticateToken, sarvyaConnectController.checkContactEligibility);
-router.post("/v1/whatsapp/messages/send", authenticateToken, sarvyaConnectController.sendOneToOneMessage);
-router.get("/v1/whatsapp/messages/:id", authenticateToken, sarvyaConnectController.getMessageStatusById);
+router.get("/v1/whatsapp/contacts/eligibility", authenticateToken, (req, res, next) => sarvyaConnectController.checkContactEligibility(req, res, next));
+router.post("/v1/whatsapp/messages/send", authenticateToken, (req, res, next) => sarvyaConnectController.sendOneToOneMessage(req, res, next));
+router.get("/v1/whatsapp/messages/:id", authenticateToken, (req, res, next) => sarvyaConnectController.getMessageStatusById(req, res, next));
 
 // Validated Campaigns & Cost/Usage Accounting
-router.post("/v1/whatsapp/campaigns", authenticateToken, broadcastLimiter, sarvyaConnectController.createCampaignV1);
-router.post("/v1/whatsapp/campaigns/:id/launch", authenticateToken, broadcastLimiter, sarvyaConnectController.launchCampaignV1);
-router.get("/v1/whatsapp/usage", authenticateToken, sarvyaConnectController.getUsageAndBilling);
+router.post("/v1/whatsapp/campaigns", authenticateToken, broadcastLimiter, (req, res, next) => sarvyaConnectController.createCampaignV1(req, res, next));
+router.post("/v1/whatsapp/campaigns/:id/launch", authenticateToken, broadcastLimiter, (req, res, next) => sarvyaConnectController.launchCampaignV1(req, res, next));
+router.get("/v1/whatsapp/usage", authenticateToken, (req, res, next) => sarvyaConnectController.getUsageAndBilling(req, res, next));
 
 // Public Meta Webhook v1 Alias
-router.get("/v1/webhooks/meta/whatsapp", webhookController.handleVerification);
-router.post("/v1/webhooks/meta/whatsapp", webhookController.handleIncomingEvent);
+router.get("/v1/webhooks/meta/whatsapp", (req, res, next) => webhookController.handleVerification(req, res, next));
+router.post("/v1/webhooks/meta/whatsapp", (req, res, next) => webhookController.handleIncomingEvent(req, res, next));
 
 // Meta Template Registry & Custom Builder
-router.use(require("./templateRoutes"));
+router.use(templateRoutes);
 
 // Click-to-Chat Links & In-App Customer Messaging
-router.use(require("./chatLinkRoutes"));
+router.use(chatLinkRoutes);
 
 // Multi-Industry Polymorphic Commerce & Catalog
-router.use(require("./commerceRoutes"));
-router.use(["/commerce", "/v1/commerce"], require("./commerceRoutes"));
+router.use(commerceRoutes);
+router.use(["/commerce", "/v1/commerce"], commerceRoutes);
 
 // Dedicated E-Commerce Store, Inventory, Procurement, Fulfillment & BI ERP
-router.use(["/v1/ecom", "/ecom"], require("./ecomRoutes"));
+router.use(["/v1/ecom", "/ecom"], ecomRoutes);
 
 // Pay-In Checkout, Merchant Payouts & Settlements
-router.use(require("./payoutRoutes"));
+router.use(payoutRoutes);
 
 // Hospitality Inventory, Room & Rate Configuration Module
-router.use(require("./hospitalityRoutes"));
+router.use(hospitalityRoutes);
 
 // Dynamic In-App Experience Studio Module
-router.use("/v1/inapp", require("./inappExperienceRoutes"));
+router.use("/v1/inapp", inappExperienceRoutes);
 
 // Dynamic Customer & Staff WhatsApp Commands CRUD (/api/v1/commands)
-const whatsappCommandController = require("../controllers/whatsappCommandController");
-router.get("/v1/commands", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.listCommands);
-router.put("/v1/commands/bulk", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.bulkSaveCommands);
-router.post("/v1/commands", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.createOrUpdateCommand);
-router.put("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.createOrUpdateCommand);
-router.delete("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, whatsappCommandController.deleteCommand);
+// whatsappCommandController imported at module top
+router.get("/v1/commands", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappCommandController.listCommands(req, res, next));
+router.put("/v1/commands/bulk", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappCommandController.bulkSaveCommands(req, res, next));
+router.post("/v1/commands", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappCommandController.createOrUpdateCommand(req, res, next));
+router.put("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappCommandController.createOrUpdateCommand(req, res, next));
+router.delete("/v1/commands/:id", authenticateToken, requireWorkspaceAdmin, (req, res, next) => whatsappCommandController.deleteCommand(req, res, next));
 
 // Public Dynamic In-App Experience Runtime
-router.use(["/v1/public/x", "/public/x"], require("./publicInappRoutes"));
+router.use(["/v1/public/x", "/public/x"], publicInappRoutes);
 
 // Meta Embedded Signup v4 with Coexistence Mode
-router.use(["/v1/channels/whatsapp/embedded-signup", "/channels/whatsapp/embedded-signup"], require("./embeddedSignupRoutes"));
+router.use(["/v1/channels/whatsapp/embedded-signup", "/channels/whatsapp/embedded-signup"], embeddedSignupRoutes);
 
 // Self-Serve Subscriptions, Razorpay Billing & GST Tax Invoices
-router.use(["/v1/billing", "/billing"], require("./billingRoutes"));
+router.use(["/v1/billing", "/billing"], billingRoutes);
 
 // Agency White-Label & Multi-Workspace Switcher
-router.use(["/v1/agency", "/agency"], require("./agencyRoutes"));
+router.use(["/v1/agency", "/agency"], agencyRoutes);
 
 // Universal Fulfillment routes are mounted with rate limiting directly in server.js
 
 // Universal Flow Template Library & Client Configuration Engine
-router.use(["/v1/template-library", "/template-library"], require("../modules/templateLibrary/templateRoutes"));
-router.use(["/v1/template-installations", "/template-installations"], require("../modules/templateLibrary/templateInstallationRoutes"));
+router.use(["/v1/template-library", "/template-library"], templateLibraryRoutes);
+router.use(["/v1/template-installations", "/template-installations"], templateInstallationRoutes);
 
-module.exports = router;
+export default router;

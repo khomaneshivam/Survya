@@ -1,16 +1,16 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const jwt = require("jsonwebtoken");
-const config = require("../src/config/env");
-const { db } = require("../src/config/database");
-const { app } = require("../server");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalPricingService } from "../src/modules/studio/index.js";
+import { masterDataService } from "../src/shared/index.js";
+import { masterCacheService } from "../src/shared/index.js";
 
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalPricingService = require("../src/services/universal/universalPricingService");
-const masterDataService = require("../src/services/masters/masterDataService");
-const masterCacheService = require("../src/services/masters/masterCacheService");
 
 describe("Universal Catalog, 4-Mode Availability, Dynamic Pricing & Atomic Holds Suite", { concurrency: 1 }, () => {
   let serverInstance = null;

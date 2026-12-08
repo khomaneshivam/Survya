@@ -1,7 +1,7 @@
-const { test, describe, before, after } = require('node:test');
-const assert = require('node:assert');
-const { db } = require('../src/config/database');
-const jobWorkerEngine = require('../src/services/queue/jobWorkerEngine');
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import { db } from "../src/shared/index.js";
+import { jobWorkerEngine } from "../src/shared/index.js";
 
 describe('Task 1: Maintenance Worker Schema Retention & Queue Efficiency', () => {
   test('PRUNE_MAINTENANCE_RECORDS removes old jobs, logs & tokens without affecting protected or unprocessed tables', async () => {

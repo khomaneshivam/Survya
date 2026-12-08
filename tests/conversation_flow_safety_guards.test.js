@@ -6,46 +6,36 @@
  * WhatsApp message.
  */
 
-const test = require("node:test");
-const assert = require("node:assert/strict");
-
-const controllerPath = require.resolve("../src/controllers/conversationFlowController");
-const dependencyPaths = {
-  database: require.resolve("../src/config/database"),
-  flowService: require.resolve("../src/services/conversationFlowService"),
-  flowEngine: require.resolve("../src/services/conversationFlowEngine"),
-  aiFlowGenerator: require.resolve("../src/services/workflow/aiFlowGeneratorService"),
-  analytics: require.resolve("../src/services/workflow/flowAnalyticsService")
-};
+import test, { mock } from "node:test";
+import assert from "node:assert/strict";
+import { __setMockDatabase, __resetDatabase } from "../src/shared/index.js";
+import {
+  conversationFlowController,
+  conversationFlowEngine,
+  aiFlowGeneratorService
+} from "../src/modules/workflows/index.js";
 
 function loadControllerWithStubs(stubs) {
-  const saved = new Map();
-  const paths = [controllerPath, ...Object.values(dependencyPaths)];
-
-  for (const modulePath of paths) {
-    saved.set(modulePath, require.cache[modulePath]);
-    delete require.cache[modulePath];
+  const mocks = [];
+  if (stubs.database) {
+    __setMockDatabase(stubs.database);
   }
-
-  for (const [name, modulePath] of Object.entries(dependencyPaths)) {
-    require.cache[modulePath] = {
-      id: modulePath,
-      filename: modulePath,
-      loaded: true,
-      exports: stubs[name] || {}
-    };
+  if (stubs.aiFlowGenerator) {
+    for (const [fnName, impl] of Object.entries(stubs.aiFlowGenerator)) {
+      mocks.push(mock.method(aiFlowGeneratorService, fnName, impl));
+    }
   }
-
-  const controller = require(controllerPath);
+  if (stubs.flowEngine) {
+    for (const [fnName, impl] of Object.entries(stubs.flowEngine)) {
+      mocks.push(mock.method(conversationFlowEngine, fnName, impl));
+    }
+  }
 
   return {
-    controller,
+    controller: conversationFlowController,
     restore() {
-      for (const modulePath of paths) {
-        delete require.cache[modulePath];
-        const original = saved.get(modulePath);
-        if (original) require.cache[modulePath] = original;
-      }
+      for (const m of mocks) m.mock.restore();
+      __resetDatabase();
     }
   };
 }

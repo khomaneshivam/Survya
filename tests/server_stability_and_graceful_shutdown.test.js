@@ -1,9 +1,10 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const schedulerService = require("../src/services/schedulerService");
-const { app } = require("../server");
-const http = require("http");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { schedulerService } from "../src/shared/index.js";
+import { app } from "../server.js";
+import http from "node:http";
+import { config } from "../src/shared/index.js";
 
 describe("Server Stability: Cancel-On-Reply, CORS 403 & PM2 Graceful Shutdown", { concurrency: 1 }, () => {
   const testPhone = "919900998811";
@@ -97,7 +98,7 @@ describe("Server Stability: Cancel-On-Reply, CORS 403 & PM2 Graceful Shutdown", 
 
   test("3. CORS Whitelist: Rejected origin returns clean HTTP 403 { success: false, message: 'Origin not allowed' }", async () => {
     // Temporarily simulate production environment with explicit CORS whitelist
-    const config = require("../src/config/env");
+    // config imported at module top
     const prevEnv = config.NODE_ENV;
     const prevCors = config.CORS_ORIGIN;
     try {

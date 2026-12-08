@@ -1,20 +1,20 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { db, initializeDatabase } = require("../src/config/database");
-const unifiedCatalogService = require("../src/services/universal/unifiedCatalogService");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const catalogService = require("../src/services/catalogService");
-const catalogController = require("../src/controllers/catalogController");
-const inappExperienceController = require("../src/controllers/inappExperienceController");
-const hospitalityConfigService = require("../src/services/hospitalityConfigService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const studioAnalyticsService = require("../src/services/studio/studioAnalyticsService");
-const conversationFlowEngine = require("../src/services/conversationFlowEngine");
-const conversationFlowService = require("../src/services/conversationFlowService");
-const webhookService = require("../src/services/webhookService");
-const { closeTestResources } = require("./helpers/testFixtures");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { unifiedCatalogService } from "../src/modules/studio/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { catalogService } from "../src/modules/studio/index.js";
+import { catalogController } from "../src/modules/studio/index.js";
+import { inappExperienceController } from "../src/modules/studio/index.js";
+import { hospitalityConfigService } from "../src/modules/hospitality/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { studioAnalyticsService } from "../src/modules/studio/index.js";
+import { conversationFlowEngine } from "../src/modules/workflows/index.js";
+import { conversationFlowService } from "../src/modules/workflows/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 describe("Unified Catalog Single Source of Truth & WhatsApp CTA URL Studio Sync", () => {
   const suffix = Date.now();
@@ -117,12 +117,12 @@ describe("Unified Catalog Single Source of Truth & WhatsApp CTA URL Studio Sync"
 
     const insScreen = db.prepare(`
       INSERT INTO inapp_screens (
-        experience_id, screen_key, screen_type, title, subtitle, next_screen_key, display_order, config_json
+        experience_id, screen_key, screen_type, title, subtitle, navigation_rules_json, display_order, config_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
-    const sCat = insScreen.run(experienceId, "catalog", "CATALOG", "Choose Your Room", "Live tariff", "guest_details", 1, JSON.stringify({ componentType: "catalog_browser" }));
-    const sGuest = insScreen.run(experienceId, "guest_details", "DYNAMIC_FORM", "Guest Details", "Confirm your contact details", "confirmation", 2, JSON.stringify({ componentType: "requirement_collection" }));
+    const sCat = insScreen.run(experienceId, "catalog", "CATALOG", "Choose Your Room", "Live tariff", JSON.stringify({ defaultNext: "guest_details" }), 1, JSON.stringify({ componentType: "catalog_browser" }));
+    const sGuest = insScreen.run(experienceId, "guest_details", "DYNAMIC_FORM", "Guest Details", "Confirm your contact details", JSON.stringify({ defaultNext: "confirmation" }), 2, JSON.stringify({ componentType: "requirement_collection" }));
     insScreen.run(experienceId, "confirmation", "CONFIRMATION", "Booking Confirmed", "Voucher sent on WhatsApp", null, 3, JSON.stringify({ componentType: "success_receipt", isTerminal: true }));
 
     void sCat;

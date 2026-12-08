@@ -1,8 +1,9 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const webhookService = require("../src/services/webhookService");
-const { db } = require("../src/config/database");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { db } from "../src/shared/index.js";
+import { setSetting } from "../src/shared/index.js";
 
 test("Conversation Flow - Initial intent 'Ask Concierge 💬' transfers directly to handoff without looping welcome menu", async () => {
   const phone = "919811002201";
@@ -104,7 +105,7 @@ test("WebhookService - getAutoReplySettings does not crash with unbound this", (
 });
 
 test("Conversation Flow - Second message loop resolution: text 'garden', '1', and '20th Nov' advance cleanly", async () => {
-  const { setSetting } = require("../src/config/database");
+  // setSetting imported at module top
   setSetting("AUTO_REPLY_ENABLED", "true");
   setSetting("AUTO_REPLY_ENGINE_MODE", "FLOW_STUDIO");
 

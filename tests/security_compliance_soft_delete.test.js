@@ -1,12 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("crypto");
-const { db, initializeDatabase } = require("../src/config/database");
-const cryptoUtil = require("../src/utils/cryptoUtil");
-const recycleBinService = require("../src/services/recycleBinService");
-const complianceService = require("../src/services/complianceService");
-const paymentPayoutService = require("../src/services/paymentPayoutService");
-const systemController = require("../src/controllers/systemController");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { cryptoUtil } from "../src/shared/index.js";
+import { recycleBinService } from "../src/shared/index.js";
+import { complianceService } from "../src/modules/auth-tenants/index.js";
+import { paymentPayoutService } from "../src/modules/auth-tenants/index.js";
+import { systemController } from "../src/shared/index.js";
 
 describe("Security, Governance, DPDP Act 2023 & Soft/Hard Delete Test Suite", () => {
   const testPhone = "919811122233";

@@ -1,10 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db } = require("../src/config/database");
-const config = require("../src/config/env");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { getSetting, setSetting } from "../src/shared/index.js";
+import { flowController } from "../src/modules/workflows/index.js";
 
 describe("Multi-Tenant Data Ownership & Account Isolation Test Suite", () => {
   let server;
@@ -29,7 +31,7 @@ describe("Multi-Tenant Data Ownership & Account Isolation Test Suite", () => {
     const port = server.address().port;
     baseUrl = `http://127.0.0.1:${port}`;
 
-    const { getSetting, setSetting } = require("../src/config/database");
+    // getSetting, setSetting imported at module top
     prevFlowsEnabled = getSetting("WHATSAPP_FLOWS_ENABLED");
     setSetting("WHATSAPP_FLOWS_ENABLED", "true");
 
@@ -77,7 +79,7 @@ describe("Multi-Tenant Data Ownership & Account Isolation Test Suite", () => {
 
   after(() => {
     try {
-      const { setSetting } = require("../src/config/database");
+      //  imported at module top
       if (prevFlowsEnabled !== null && prevFlowsEnabled !== undefined) {
         setSetting("WHATSAPP_FLOWS_ENABLED", prevFlowsEnabled);
       } else {
@@ -403,8 +405,8 @@ describe("Multi-Tenant Data Ownership & Account Isolation Test Suite", () => {
   });
 
   test("11. Workspace Owner Inbox, WABA Lines, Tenant Auto-Reply & WhatsApp Flows Isolation", async () => {
-    const { getSetting, setSetting } = require("../src/config/database");
-    const flowController = require("../src/controllers/flowController");
+    //  imported at module top
+    // flowController imported at module top
 
     const tTs = Date.now() + 77;
     const tAInfo = db.prepare(`INSERT INTO tenants (name, slug, status, quota_waba_lines) VALUES (?, ?, 'ACTIVE', 3)`).run(`Suite11 A ${tTs}`, `s11-a-${tTs}`);

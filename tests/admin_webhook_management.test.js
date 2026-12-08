@@ -1,13 +1,14 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert");
-const http = require("http");
-const express = require("express");
-const jwt = require("jsonwebtoken");
-const config = require("../src/config/env");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const apiRoutes = require("../src/routes/apiRoutes");
-const adminRoutes = require("../src/routes/adminRoutes");
-const webhookService = require("../src/services/webhookService");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert";
+import http from "node:http";
+import express from "express";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import apiRoutes from "../src/routes/apiRoutes.js";
+import { adminRoutes } from "../src/modules/auth-tenants/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { webhookController } from "../src/modules/whatsapp/index.js";
 
 describe("Admin-Only Webhook URL & Token Management Test Suite", () => {
   let server = null;
@@ -57,8 +58,8 @@ describe("Admin-Only Webhook URL & Token Management Test Suite", () => {
     app.use("/api/admin", adminRoutes);
     app.use("/api", apiRoutes);
     // Public webhooks
-    app.get("/webhook", (req, res) => require("../src/controllers/webhookController").handleVerification(req, res));
-    app.post("/webhook", (req, res) => require("../src/controllers/webhookController").handleIncomingEvent(req, res));
+    app.get("/webhook", (req, res) => webhookController.handleVerification(req, res));
+    app.post("/webhook", (req, res) => webhookController.handleIncomingEvent(req, res));
 
     server = http.createServer(app);
     await new Promise((resolve) => {

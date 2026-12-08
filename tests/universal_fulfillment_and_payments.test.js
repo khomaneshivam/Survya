@@ -1,10 +1,10 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { db, initializeDatabase } = require("../src/config/database");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalFulfillmentService = require("../src/services/universal/universalFulfillmentService");
-const jobWorkerEngine = require("../src/services/queue/jobWorkerEngine");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalFulfillmentService } from "../src/modules/studio/index.js";
+import { jobWorkerEngine } from "../src/shared/index.js";
 
 // Ensure DB is ready
 initializeDatabase();

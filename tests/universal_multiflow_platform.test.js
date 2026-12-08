@@ -1,20 +1,24 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("http");
-const jwt = require("jsonwebtoken");
-const config = require("../src/config/env");
-const { db } = require("../src/config/database");
-const { app } = require("../server");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import jwt from "jsonwebtoken";
+import { config } from "../src/shared/index.js";
+import { db } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
+import { workflowTriggerService } from "../src/modules/workflows/index.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
+import { aiFlowGeneratorService as aiFlowGenerator } from "../src/modules/workflows/index.js";
+import { universalCatalogService } from "../src/modules/studio/index.js";
+import { universalAvailabilityService } from "../src/modules/studio/index.js";
+import { universalPricingService } from "../src/modules/studio/index.js";
+import { masterDataService } from "../src/shared/index.js";
+import { getSetting, setSetting } from "../src/shared/index.js";
+import catalogBrowserExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/catalogBrowserExecutor.js";
+import addonQuoteExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/addonQuoteExecutor.js";
+import aiHybridExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/aiHybridExecutor.js";
 
-const runtimeCache = require("../src/services/workflow/runtimeCache");
-const workflowTriggerService = require("../src/services/workflow/workflowTriggerService");
-const flowEngine = require("../src/services/conversationFlowEngine");
-const flowService = require("../src/services/conversationFlowService");
-const aiFlowGenerator = require("../src/services/workflow/aiFlowGeneratorService");
-const universalCatalogService = require("../src/services/universal/universalCatalogService");
-const universalAvailabilityService = require("../src/services/universal/universalAvailabilityService");
-const universalPricingService = require("../src/services/universal/universalPricingService");
-const masterDataService = require("../src/services/masters/masterDataService");
 
 describe("Universal Multi-Flow Hub, O(1) Compiled Trigger Router & AI Architect Suite", { concurrency: 1 }, () => {
   let serverInstance = null;
@@ -36,7 +40,7 @@ describe("Universal Multi-Flow Hub, O(1) Compiled Trigger Router & AI Architect 
   let testAddonGroup = null;
 
   before(async () => {
-    const { getSetting, setSetting } = require("../src/config/database");
+    // getSetting, setSetting imported at module top
     prevAiFlowEnabled = getSetting("AI_FLOW_BUILDER_ENABLED");
     setSetting("AI_FLOW_BUILDER_ENABLED", "true");
 
@@ -175,7 +179,7 @@ describe("Universal Multi-Flow Hub, O(1) Compiled Trigger Router & AI Architect 
   });
 
   after(async () => {
-    const { setSetting } = require("../src/config/database");
+    //  imported at module top
     if (prevAiFlowEnabled !== null && prevAiFlowEnabled !== undefined) {
       setSetting("AI_FLOW_BUILDER_ENABLED", prevAiFlowEnabled);
     } else {
@@ -317,7 +321,7 @@ describe("Universal Multi-Flow Hub, O(1) Compiled Trigger Router & AI Architect 
   // 4. Universal Node Executors (CATALOG_BROWSER, ADDON_UPSELL_AND_QUOTE, AI_HYBRID_ASSIST)
   // -------------------------------------------------------------------------
   test("CATALOG_BROWSER Node: respects cascading filters, formats master units, and handles selection", async () => {
-    const catalogBrowserExecutor = require("../src/services/workflow/nodeExecutors/catalogBrowserExecutor");
+    // catalogBrowserExecutor imported at module top
 
     // 4.1 Initial presentation with category & location filter
     const node = {
@@ -362,7 +366,7 @@ describe("Universal Multi-Flow Hub, O(1) Compiled Trigger Router & AI Architect 
   });
 
   test("ADDON_UPSELL_AND_QUOTE Node: presents add-ons, atomic hold, dynamic quote, and action routing", async () => {
-    const addonQuoteExecutor = require("../src/services/workflow/nodeExecutors/addonQuoteExecutor");
+    // addonQuoteExecutor imported at module top
 
     const node = {
       id: "node_addon_quote",
@@ -411,7 +415,7 @@ describe("Universal Multi-Flow Hub, O(1) Compiled Trigger Router & AI Architect 
   });
 
   test("AI_HYBRID_ASSIST Node: answers grounded queries and routes matched_item or handoff", async () => {
-    const aiHybridExecutor = require("../src/services/workflow/nodeExecutors/aiHybridExecutor");
+    // aiHybridExecutor imported at module top
 
     const node = {
       id: "node_ai_copilot",

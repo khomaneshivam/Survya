@@ -1,14 +1,14 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { createEcomTestEnvironment } = require("./helpers/ecomMockDb");
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
+import { ecomStoreService as storeService } from "../src/modules/ecommerce/index.js";
+import { ecomCatalogService as catalogService } from "../src/modules/ecommerce/index.js";
+import { ecomProcurementService as procurementService } from "../src/modules/ecommerce/index.js";
+import { ecomInventoryService as inventoryService } from "../src/modules/ecommerce/index.js";
 
 const env = createEcomTestEnvironment();
 env.install();
 
-const storeService = require("../src/services/ecom/ecomStoreService");
-const catalogService = require("../src/services/ecom/ecomCatalogService");
-const procurementService = require("../src/services/ecom/ecomProcurementService");
-const inventoryService = require("../src/services/ecom/ecomInventoryService");
 
 const store = storeService.getOrCreateStore(2, { entityId: 20 });
 const wh = store.defaultWarehouse;

@@ -1,13 +1,11 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db, setSetting, getSetting } = require("../src/config/database");
-const config = require("../src/config/env");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const broadcastEngine = require("../src/services/broadcastEngine");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db, setSetting, getSetting, initializeDatabase, config } from "../src/shared/index.js";
+import { metaWhatsAppService, broadcastEngine } from "../src/modules/whatsapp/index.js";
 
 describe("Security, Multi-Tenant Isolation & WhatsApp Broadcast Reliability Test Suite", () => {
   let server;
@@ -235,10 +233,9 @@ describe("Security, Multi-Tenant Isolation & WhatsApp Broadcast Reliability Test
       assert.strictEqual(beforeUser.role, "USER");
 
       // Trigger database re-initialization
-      delete require.cache[require.resolve("../src/config/database")];
-      const reloadedDbModule = require("../src/config/database");
+      initializeDatabase();
 
-      const afterUser = reloadedDbModule.db.prepare("SELECT role FROM users WHERE id = ?").get(userA.id);
+      const afterUser = db.prepare("SELECT role FROM users WHERE id = ?").get(userA.id);
       assert.strictEqual(afterUser.role, "USER");
     });
 

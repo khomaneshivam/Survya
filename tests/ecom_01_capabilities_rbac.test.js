@@ -1,19 +1,22 @@
-const test = require("node:test");
-const assert = require("node:assert/strict");
-const { createEcomTestEnvironment } = require("./helpers/ecomMockDb");
-
-const env = createEcomTestEnvironment();
-env.install();
-
-const {
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
+import {
+  entitlementService,
+  PERMISSIONS,
+  userHasPermission,
+  requirePermission,
   getBusinessTypeProfile,
   listBusinessTypeCapabilities,
   normalizeBusinessTypeCode,
   syncBusinessTypeCapabilitiesToDb
-} = require("../src/config/businessTypeRegistry");
-const entitlementService = require("../src/services/entitlementService");
-const { PERMISSIONS, userHasPermission, requirePermission } = require("../src/middleware/rbacMiddleware");
-const storeService = require("../src/services/ecom/ecomStoreService");
+} from "../src/shared/index.js";
+import { ecomStoreService as storeService } from "../src/modules/ecommerce/index.js";
+
+const env = createEcomTestEnvironment();
+env.install();
+
+// businessTypeRegistry symbols imported at module top
 
 test("T01: Business-type capability registry exposes RETAIL_ECOM alongside HOSPITALITY cleanly", () => {
   syncBusinessTypeCapabilitiesToDb();

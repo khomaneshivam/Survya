@@ -1,9 +1,9 @@
-const { test, describe, before, beforeEach, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db, initializeDatabase } = require("../src/config/database");
-const { getAsyncPool, closeAsyncPool } = require("../src/config/asyncDb");
-const jobQueueService = require("../src/services/queue/jobQueueService");
-const jobWorkerEngine = require("../src/services/queue/jobWorkerEngine");
+﻿import { test, describe, before, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { getAsyncPool, closeAsyncPool } from "../src/shared/index.js";
+import { jobQueueService } from "../src/shared/index.js";
+import { jobWorkerEngine } from "../src/shared/index.js";
 
 describe("Production MySQL 8.4 Transactional Job Queue & Worker Engine Test Suite", () => {
   const tenantId = 1;

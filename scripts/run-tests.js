@@ -5,11 +5,15 @@
  * node --test --test-concurrency=1 across Windows, macOS, Linux, and GitHub Actions.
  */
 
-const fs = require("fs");
-const path = require("path");
-const { spawnSync } = require("child_process");
+import fs from "node:fs";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const rootDir = path.resolve(__dirname, "..");
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+
+const rootDir = path.resolve(currentDirname, "..");
 const testsDir = path.join(rootDir, "tests");
 
 const cliTargets = process.argv.slice(2).filter(Boolean);

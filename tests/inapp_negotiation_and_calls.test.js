@@ -1,12 +1,12 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const { db } = require("../src/config/database");
-const inappService = require("../src/services/inapp/inappExperienceService");
-const inappRuntimeService = require("../src/services/inapp/inappRuntimeService");
-const inappNegotiationService = require("../src/services/inapp/inappNegotiationService");
-const inappCallService = require("../src/services/inapp/inappCallService");
-const inappSseManager = require("../src/services/inapp/inappSseManager");
-const crmPipelineService = require("../src/services/crmPipelineService");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { db } from "../src/shared/index.js";
+import { inappExperienceService as inappService } from "../src/modules/studio/index.js";
+import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { inappNegotiationService } from "../src/modules/studio/index.js";
+import { inappCallService } from "../src/modules/studio/index.js";
+import { inappSseManager } from "../src/modules/studio/index.js";
+import { crmPipelineService } from "../src/modules/crm-inbox/index.js";
 
 describe("In-App Rate Negotiation, Callbacks & Real-Time Live Sync Test Suite", () => {
   const tenantId = 1;
@@ -138,7 +138,8 @@ describe("In-App Rate Negotiation, Callbacks & Real-Time Live Sync Test Suite", 
     assert.equal(webRes.status, "NEGOTIATION_DISABLED");
 
     const waRes = inappNegotiationService.submitWhatsAppOffer(tenantId, "919876543210", {
-      offeredPrice: 4600
+      offeredPrice: 4600,
+      itemCode: testItem.slug
     });
     assert.equal(waRes.success, false);
     assert.equal(waRes.status, "NEGOTIATION_DISABLED");

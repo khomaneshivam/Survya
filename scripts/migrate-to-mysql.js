@@ -1,11 +1,16 @@
 /**
  * Complete Zero-Loss Data & Schema Migration from SQLite (whatsapp_bulk.db) to MySQL (whatsapp_bulk_db)
  */
-const { DatabaseSync } = require('node:sqlite');
-const mysql = require('mysql2/promise');
-const path = require('path');
-const fs = require('fs');
-require('dotenv').config({ path: path.join(__dirname, '../.env') });
+import { DatabaseSync } from "node:sqlite";
+import mysql from "mysql2/promise";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import dotenv from "dotenv";
+
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+dotenv.config({ path: path.join(currentDirname, "../.env") });
 
 const DB_HOST = process.env.DB_HOST || 'localhost';
 const DB_PORT = parseInt(process.env.DB_PORT || '3306', 10);
@@ -33,7 +38,7 @@ function formatMySqlValue(val, mysqlType) {
   return val;
 }
 
-const sqliteDbPath = path.join(__dirname, '../data/whatsapp_bulk.db');
+const sqliteDbPath = path.join(currentDirname, '../data/whatsapp_bulk.db');
 
 if (!fs.existsSync(sqliteDbPath)) {
   console.error('SQLite database not found at:', sqliteDbPath);

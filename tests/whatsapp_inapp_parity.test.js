@@ -1,13 +1,14 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const jwt = require("jsonwebtoken");
-const bcrypt = require("bcryptjs");
-const { app } = require("../server");
-const { db, setSetting } = require("../src/config/database");
-const config = require("../src/config/env");
-const webhookService = require("../src/services/webhookService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
-const chatLinkService = require("../src/services/chatLinkService");
+﻿import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
+import { app } from "../server.js";
+import { db, setSetting } from "../src/shared/index.js";
+import { config } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { chatLinkService } from "../src/modules/whatsapp/index.js";
+import { runtimeCache } from "../src/modules/workflows/index.js";
 
 describe("SARVYA Real WhatsApp & In-App Messaging Complete Parity Test Suite", () => {
   let server;
@@ -63,7 +64,7 @@ describe("SARVYA Real WhatsApp & In-App Messaging Complete Parity Test Suite", (
     try {
       db.prepare("UPDATE conversation_flows SET is_default = 0 WHERE tenant_id = 1 AND id != 1 AND is_default = 1").run();
       db.prepare("UPDATE conversation_flows SET status = 'PUBLISHED', is_default = 1 WHERE id = 1").run();
-      require("../src/services/workflow/runtimeCache").invalidateTriggers(1);
+      runtimeCache.invalidateTriggers(1);
     } catch (_) {}
 
     try {
@@ -256,7 +257,7 @@ describe("SARVYA Real WhatsApp & In-App Messaging Complete Parity Test Suite", (
   });
 
   test("7. Dining Parity: Guest asking for food menu receives restaurant catalog items", async () => {
-    const runtimeCache = require("../src/services/workflow/runtimeCache");
+    // runtimeCache imported at module top
     const publishedFlows = db.prepare("SELECT id FROM conversation_flows WHERE tenant_id = 1 AND status = 'PUBLISHED'").all();
     webhookService.resumeBotForPhone(guestPhone);
     db.prepare("DELETE FROM conversation_flow_sessions WHERE sender_phone = ?").run(guestPhone);

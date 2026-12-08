@@ -1,8 +1,8 @@
-const { test, describe, before } = require("node:test");
-const assert = require("node:assert/strict");
-const { db, getSetting, setSetting } = require("../src/config/database");
-const webhookService = require("../src/services/webhookService");
-const metaWhatsAppService = require("../src/services/metaWhatsAppService");
+﻿import { test, describe, before } from "node:test";
+import assert from "node:assert/strict";
+import { db, getSetting, setSetting } from "../src/shared/index.js";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
 
 describe("SARVYA WhatsApp Send Architecture & Cost Protection Test Suite", { concurrency: 1 }, () => {
   const testPhone = "919977889901";

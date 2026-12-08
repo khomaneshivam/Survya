@@ -1,4 +1,5 @@
-const path = require("path");
+import path from "node:path";
+import { __setMockDatabase, __setMockAsyncPool } from "../../src/shared/index.js";
 
 /**
  * Clean, deterministic offline In-Memory MySQL Simulator for E-Commerce ERP tests.
@@ -6,7 +7,7 @@ const path = require("path");
  * ON DUPLICATE KEY UPDATE, and FOR UPDATE lock compatibility without any live DB connection.
  */
 function createEcomTestEnvironment() {
-  const ROOT = path.resolve(__dirname, "../..");
+  // Resolved via __setMockDatabase / __setMockAsyncPool in install()
 
   const tables = {
     tenants: [
@@ -358,7 +359,7 @@ function createEcomTestEnvironment() {
     // Extract JOINs sequentially
     let workingRows = baseRows;
     while (true) {
-      const jm = tail.match(/^\s*(LEFT\s+|INNER\s+)?JOIN\s+([^\s]+)(?:\s+(?:AS\s+)?([a-zA-Z0-9_]+))?\s+ON\s+(.+?)(?=\s+(?:LEFT\s+JOIN|INNER\s+JOIN|JOIN|WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT|$))/is);
+      const jm = tail.match(/^\s*(LEFT\s+|INNER\s+)?JOIN\s+([^\s]+)(?:\s+(?:AS\s+)?([a-zA-Z0-9_]+))?\s+ON\s+(.+?)(?=\s+(?:LEFT\s+JOIN|INNER\s+JOIN|JOIN|WHERE|GROUP\s+BY|ORDER\s+BY|LIMIT)|$)/is);
       if (!jm) break;
       const isLeft = !jm[1] || /LEFT/i.test(jm[1]);
       const jTable = jm[2].replace(/`/g, "");
@@ -389,7 +390,7 @@ function createEcomTestEnvironment() {
     }
 
     // WHERE clause
-    const whereM = tail.match(/^\s*WHERE\s+(.+?)(?=\s+(?:GROUP\s+BY|ORDER\s+BY|LIMIT|$))/is);
+    const whereM = tail.match(/^\s*WHERE\s+(.+?)(?=\s+(?:GROUP\s+BY|ORDER\s+BY|LIMIT)|$)/is);
     if (whereM) {
       const wClause = whereM[1].trim();
       const need = countPlaceholders(wClause);
@@ -399,7 +400,7 @@ function createEcomTestEnvironment() {
     }
 
     // GROUP BY
-    const grpM = tail.match(/^\s*GROUP\s+BY\s+(.+?)(?=\s+(?:ORDER\s+BY|LIMIT|$))/is);
+    const grpM = tail.match(/^\s*GROUP\s+BY\s+(.+?)(?=\s+(?:ORDER\s+BY|LIMIT)|$)/is);
     let groups = null;
     if (grpM) {
       const grpCols = splitTopLevel(grpM[1], ",");
@@ -630,23 +631,16 @@ function createEcomTestEnvironment() {
   function install() {
     process.env.ECOM_SYNC_TX = "true";
     process.env.NODE_ENV = "test";
-    const dbPath = path.join(ROOT, "src/config/database.js");
-    const asyncPath = path.join(ROOT, "src/config/asyncDb.js");
-    require.cache[dbPath] = {
-      id: dbPath,
-      filename: dbPath,
-      loaded: true,
-      exports: { db: mockDb, getSetting: () => null, setSetting: () => {} }
-    };
-    require.cache[asyncPath] = {
-      id: asyncPath,
-      filename: asyncPath,
-      loaded: true,
-      exports: { getAsyncPool: () => null, closeAsyncPool: async () => {} }
-    };
+    __setMockDatabase({
+      db: mockDb,
+      getSetting: () => null,
+      setSetting: () => {}
+    });
+    __setMockAsyncPool(null);
   }
 
   return { tables, mockDb, install };
 }
 
-module.exports = { createEcomTestEnvironment };
+export { createEcomTestEnvironment };
+export default { createEcomTestEnvironment };

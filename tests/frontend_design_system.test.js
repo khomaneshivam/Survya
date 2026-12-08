@@ -1,9 +1,12 @@
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = path.join(__dirname, '..');
+const currentFilename = fileURLToPath(import.meta.url);
+const currentDirname = path.dirname(currentFilename);
+const ROOT = path.join(currentDirname, "..");
 const FRONTEND = path.join(ROOT, 'frontend', 'src');
 
 describe('SARVYA Master UI/UX Design System Verification', () => {

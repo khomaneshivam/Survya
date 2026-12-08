@@ -1,9 +1,9 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const webhookService = require('../src/services/webhookService');
-const metaWhatsAppService = require('../src/services/metaWhatsAppService');
-const catalogService = require('../src/services/catalogService');
-const messageExecutor = require('../src/services/workflow/nodeExecutors/messageExecutor');
+﻿import test from "node:test";
+import assert from "node:assert/strict";
+import { webhookService } from "../src/modules/whatsapp/index.js";
+import { metaWhatsAppService } from "../src/modules/whatsapp/index.js";
+import { catalogService } from "../src/modules/studio/index.js";
+import messageExecutor from "../src/modules/workflows/services/workflow/nodeExecutors/messageExecutor.js";
 
 test('Photo & Media Attachment Verification Suite', async (t) => {
   await t.test('1. Auto-Reply Bot Settings persists and returns welcomeMediaUrl', () => {

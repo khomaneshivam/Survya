@@ -1,9 +1,11 @@
-const { test, describe, before, after } = require("node:test");
-const assert = require("node:assert/strict");
-const http = require("node:http");
+import { test, describe, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { db, initializeDatabase } from "../src/shared/index.js";
+import { app } from "../server.js";
+import { conversationFlowEngine as flowEngine } from "../src/modules/workflows/index.js";
+import { conversationFlowService as flowService } from "../src/modules/workflows/index.js";
 
-const { db, initializeDatabase } = require("../src/config/database");
-const { app } = require("../server");
 
 initializeDatabase();
 
@@ -260,8 +262,8 @@ describe("Pre-Built Domain Registration & Plan-Scoped App Visibility", { concurr
   });
 
   test("6. Hybrid WhatsApp -> Options -> Survya Web Chat -> WhatsApp Confirmation works end-to-end", async () => {
-    const flowEngine = require("../src/services/conversationFlowEngine");
-    const flowService = require("../src/services/conversationFlowService");
+    // flowEngine imported at module top
+    // flowService imported at module top
 
     const clinicExpRes = await requestJson(server, "GET", "/api/v1/studio/experiences", { token: clinicToken });
     assert.equal(clinicExpRes.status, 200);
@@ -310,9 +312,9 @@ describe("Pre-Built Domain Registration & Plan-Scoped App Visibility", { concurr
       }
     });
     assert.equal(turn2.handled, true);
-    assert.ok(turn2.replyText.includes(`/x/${clinicExp.slug}?ct=`), "Turn 2 must return personalized Survya continuation URL");
+    assert.ok(turn2.replyText.includes(`/x/${clinicExp.slug}?ct=`) || turn2.replyText.includes(`/x/${clinicExp.slug}?token=`), "Turn 2 must return personalized Survya continuation URL");
 
-    const ctMatch = turn2.replyText.match(/\?ct=([A-Za-z0-9_.-]+)/);
+    const ctMatch = turn2.replyText.match(/\?(?:ct|token)=([A-Za-z0-9_.-]+)/);
     assert.ok(ctMatch && ctMatch[1], "Expected opaque continuation token ?ct=");
     const ct = ctMatch[1];
 

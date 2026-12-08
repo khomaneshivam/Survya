@@ -1,5 +1,5 @@
-const { setSetting, getSetting } = require('../src/config/database');
-const fs = require('fs');
+import { setSetting, getSetting } from "../src/shared/index.js";
+import fs from "node:fs";
 
 const liveToken = process.argv[2] || process.env.WHATSAPP_API_TOKEN;
 const livePhoneId = process.argv[3] || process.env.WHATSAPP_PHONE_NUMBER_ID;
