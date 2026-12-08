@@ -1,4 +1,4 @@
-﻿// Enforce Indian Standard Time (IST) globally across all Node.js operations
+// Enforce Indian Standard Time (IST) globally across all Node.js operations
 process.env.TZ = "Asia/Kolkata";
 
 import express from "express";
@@ -713,7 +713,10 @@ app.use((err, req, res, next) => {
 let server = null;
 
 const __entryFilename = fileURLToPath(import.meta.url);
-const isMainModule = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__entryFilename);
+const isDirectEntry = Boolean(process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__entryFilename));
+// PM2 invokes scripts via ProcessContainer.js/ProcessContainerFork.js so process.argv[1] != server.js
+const isPm2Runtime = Boolean(process.env.PM2_HOME || process.env.pm_id !== undefined || process.env.NODE_APP_INSTANCE !== undefined);
+const isMainModule = isDirectEntry || (isPm2Runtime && process.env.NODE_ENV !== "test");
 if (isMainModule) {
   const PORT = config.PORT || 5000;
   const HOST = process.env.HOST || "0.0.0.0";
@@ -753,8 +756,11 @@ if (isMainModule) {
 ðŸ“± Meta Phone ID: ${config.WHATSAPP_PHONE_NUMBER_ID || "Not Configured"}
 ðŸ” Webhook App Secret Source: ${secretSourceLabel}
 â° Scheduler: Active (Auto-Dispatches Scheduled Campaigns)
-========================================================================
+    ========================================================================
     `);
+    if (typeof process.send === "function") {
+      process.send("ready");
+    }
   });
 
   // PM2 & OS Process Lifecycle: Graceful Shutdown (SIGINT & SIGTERM)

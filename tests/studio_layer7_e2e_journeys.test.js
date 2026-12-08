@@ -10,6 +10,7 @@ import { inappExperienceRoutes } from "../src/modules/studio/index.js";
 import { publicInappRoutes } from "../src/modules/studio/index.js";
 import { inappRuntimeService, inappExperienceService } from "../src/modules/studio/index.js";
 import { emailNotificationService } from "../src/modules/studio/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 
 initializeDatabase();
@@ -110,7 +111,7 @@ describe("Survya Studio Layer 7 — End-to-End Business Journeys A–J Verificat
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    if (server) await new Promise((resolve) => server.close(resolve));
+    await closeTestResources(server);
     try { db.prepare("DELETE FROM customer_replies WHERE tenant_id = ?").run(T1); } catch (_) {}
     try { db.prepare("DELETE FROM universal_transactions WHERE tenant_id = ?").run(T1); } catch (_) {}
     try { db.prepare("DELETE FROM quotes WHERE tenant_id = ?").run(T1); } catch (_) {}

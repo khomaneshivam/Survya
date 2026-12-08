@@ -10,6 +10,7 @@ import { inappExperienceService } from "../src/modules/studio/index.js";
 import { inappRuntimeService } from "../src/modules/studio/index.js";
 import { emailNotificationService } from "../src/modules/studio/index.js";
 import { businessGoalService } from "../src/modules/studio/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 
 initializeDatabase();
@@ -133,7 +134,7 @@ describe("Survya Studio Layer 4 — Business Goals, Server Pricing & Durable Ema
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    if (server) await new Promise((resolve) => server.close(resolve));
+    await closeTestResources(server);
     db.prepare("DELETE FROM email_notification_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM tenant_email_settings WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM business_goal_outcomes WHERE tenant_id = ?").run(T1);

@@ -8,6 +8,7 @@ import { config } from "../src/shared/index.js";
 import { studioRoutes } from "../src/modules/studio/index.js";
 import { inappExperienceService } from "../src/modules/studio/index.js";
 import { inappRuntimeService } from "../src/modules/studio/index.js";
+import { closeTestResources } from "./helpers/testFixtures.js";
 
 
 initializeDatabase();
@@ -113,7 +114,7 @@ describe("Survya Studio Layers 5 & 6 — Governance, Immutable Versioning, Rollb
   });
 
   after(async () => {
-    if (server) await new Promise((resolve) => server.close(resolve));
+    await closeTestResources(server);
     db.prepare("DELETE FROM studio_audit_logs WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM experience_versions WHERE tenant_id = ?").run(T1);
     db.prepare("DELETE FROM business_goal_outcomes WHERE tenant_id = ?").run(T1);
