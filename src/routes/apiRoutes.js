@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import multer from "multer";
 import fs from "node:fs";
 import path from "node:path";
@@ -8,6 +8,10 @@ import {
   authenticateToken,
   requireAdmin,
   requireWorkspaceAdmin,
+  requireTenantAccess,
+  requireRole,
+  requirePermission,
+  PERMISSIONS,
   authenticateStreamToken,
   optionalAuth,
   isPlatformAdmin,
@@ -62,7 +66,7 @@ import {
 } from "../modules/workflows/index.js";
 import { hospitalityRoutes, resortController } from "../modules/hospitality/index.js";
 import { ecomRoutes } from "../modules/ecommerce/index.js";
-import { aiAssistantRoutes, crmPipelineRoutes } from "../modules/crm-inbox/index.js";
+import { aiAssistantRoutes, crmPipelineRoutes, crmPipelineController, formsRoutes } from "../modules/crm-inbox/index.js";
 import { commerceRoutes, inappExperienceRoutes, publicInappRoutes, inappSseManager } from "../modules/studio/index.js";
 // multer imported above
 // fs imported above
@@ -120,13 +124,16 @@ router.get("/admin/overview", authenticateToken, requireAdmin, (req, res, next) 
 router.get("/admin/audit-logs", authenticateToken, requireAdmin, (req, res, next) => adminController.getAuditLogs(req, res, next));
 router.post("/admin/backup", authenticateToken, requireAdmin, (req, res, next) => adminController.exportBackup(req, res, next));
 
-// Workspace Team Management (Tenant-Scoped Owner/Admin Only)
-router.get("/v1/workspace/users", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.listWorkspaceUsers(req, res, next));
-router.post("/v1/workspace/users", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.createWorkspaceUser(req, res, next));
-router.patch("/v1/workspace/users/:userId", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.updateWorkspaceUser(req, res, next));
-router.delete("/v1/workspace/users/:userId", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.deleteWorkspaceUser(req, res, next));
-router.get("/v1/workspace/sandbox", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.getWorkspaceSandboxMode(req, res, next));
-router.put("/v1/workspace/sandbox", authenticateToken, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.updateWorkspaceSandboxMode(req, res, next));
+// Workspace Team Management (Tenant-Scoped Admin or manage_team permission)
+router.get("/v1/workspace/directory", authenticateToken, requireTenantAccess, (req, res, next) => workspaceTeamController.listTeamDirectory(req, res, next));
+router.get("/v1/workspace/audit-logs", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), (req, res, next) => workspaceTeamController.getWorkspaceAuditLogs(req, res, next));
+router.get("/v1/audit-logs", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), (req, res, next) => workspaceTeamController.getWorkspaceAuditLogs(req, res, next));
+router.get("/v1/workspace/users", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.listWorkspaceUsers(req, res, next));
+router.post("/v1/workspace/users", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.createWorkspaceUser(req, res, next));
+router.patch("/v1/workspace/users/:userId", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.updateWorkspaceUser(req, res, next));
+router.delete("/v1/workspace/users/:userId", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.deleteWorkspaceUser(req, res, next));
+router.get("/v1/workspace/sandbox", authenticateToken, requireTenantAccess, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.getWorkspaceSandboxMode(req, res, next));
+router.put("/v1/workspace/sandbox", authenticateToken, requireTenantAccess, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.updateWorkspaceSandboxMode(req, res, next));
 
 // WhatsApp Phone Number Registry (Protected & Admin Only for mutations)
 router.get("/admin/phone-numbers", authenticateToken, (req, res, next) => adminController.listPhoneNumbers(req, res, next));
@@ -751,6 +758,17 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
     );
 
     try {
+      const last10 = String(targetPhone).replace(/\D/g, "").slice(-10);
+      if (last10.length >= 8) {
+        db.prepare(`
+          UPDATE booking_enquiries
+          SET first_response_at = COALESCE(first_response_at, CURRENT_TIMESTAMP)
+          WHERE tenant_id = ? AND RIGHT(phone_e164, 10) = ? AND first_response_at IS NULL
+        `).run(tenantId, last10);
+      }
+    } catch (_) {}
+
+    try {
       broadcastEngine.emit("webhook:reply_updated", {
         tenant_id: tenantId,
         wa_message_id: assignedId,
@@ -965,14 +983,29 @@ router.get("/broadcast/stream", authenticateStreamToken, (req, res) => {
 // 10. WHATSAPP RESORT BOOKING & GUEST MANAGEMENT PLATFORM (PRD PHASE 1)
 // =========================================================================
 
-// Tenant Dashboard Summary (PRD Section 8)
-router.get("/dashboard/summary", authenticateToken, (req, res, next) => resortController.getDashboardSummary(req, res, next));
-router.get("/v1/dashboard/summary", authenticateToken, (req, res, next) => resortController.getDashboardSummary(req, res, next));
-router.get("/resort-dashboard/summary", authenticateToken, (req, res, next) => resortController.getDashboardSummary(req, res, next));
+// Tenant Dashboard Summary (PRD Section 8 + MVP 6.1)
+router.get("/dashboard/summary", authenticateToken, requireTenantAccess, (req, res, next) => resortController.getDashboardSummary(req, res, next));
+router.get("/v1/dashboard/summary", authenticateToken, requireTenantAccess, (req, res, next) => resortController.getDashboardSummary(req, res, next));
+router.get("/resort-dashboard/summary", authenticateToken, requireTenantAccess, (req, res, next) => resortController.getDashboardSummary(req, res, next));
 
-// Guest Contacts & Search (PRD Section 8, PR-004)
-router.get("/contacts", authenticateToken, (req, res, next) => resortController.searchContacts(req, res, next));
-router.get("/v1/contacts", authenticateToken, (req, res, next) => resortController.searchContacts(req, res, next));
+// Guest Contacts, Tags, Consents & Activity Timeline (PRD Section 8, PR-004 + MVP 6.1)
+router.get("/contacts", authenticateToken, requireTenantAccess, (req, res, next) => resortController.searchContacts(req, res, next));
+router.get("/v1/contacts", authenticateToken, requireTenantAccess, (req, res, next) => resortController.searchContacts(req, res, next));
+router.post("/v1/contacts", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.upsertCrmContact(req, res, next));
+router.get("/v1/contacts/by-phone/:phone", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getCrmContactByPhone(req, res, next));
+router.get("/v1/contacts/by-phone/:phone/timeline", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getContactTimeline(req, res, next));
+router.get("/v1/contacts/:id", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getCrmContact(req, res, next));
+router.patch("/v1/contacts/:id", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.updateCrmContact(req, res, next));
+router.get("/v1/contacts/:id/consents", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.listContactConsents(req, res, next));
+router.post("/v1/contacts/:id/consents", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.createContactConsent(req, res, next));
+router.get("/v1/contacts/:id/timeline", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getContactTimeline(req, res, next));
+
+// CRM Tasks & Team Notifications
+router.get("/v1/tasks", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.listTasks(req, res, next));
+router.post("/v1/tasks", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.createTask(req, res, next));
+router.patch("/v1/tasks/:id", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.updateTask(req, res, next));
+router.get("/v1/notifications", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.listNotifications(req, res, next));
+router.post("/v1/notifications/:id/read", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.markNotificationRead(req, res, next));
 
 // Room Types Management (PRD Section 8, E5)
 router.get("/room-types", authenticateToken, (req, res, next) => resortController.listRoomTypes(req, res, next));
@@ -988,23 +1021,33 @@ router.get("/v1/inventory/availability", authenticateToken, (req, res, next) => 
 router.put("/inventory/daily", authenticateToken, (req, res, next) => resortController.updateDailyInventory(req, res, next));
 router.put("/v1/inventory/daily", authenticateToken, (req, res, next) => resortController.updateDailyInventory(req, res, next));
 
-// Booking Enquiries Pipeline (PRD Section 8, PR-007, PR-008, PR-014)
-router.get("/enquiries", authenticateToken, (req, res, next) => resortController.listEnquiries(req, res, next));
-router.get("/v1/enquiries", authenticateToken, (req, res, next) => resortController.listEnquiries(req, res, next));
-router.post("/enquiries", authenticateToken, (req, res, next) => resortController.createEnquiry(req, res, next));
-router.post("/v1/enquiries", authenticateToken, (req, res, next) => resortController.createEnquiry(req, res, next));
-router.get("/enquiries/:id", authenticateToken, (req, res, next) => resortController.getEnquiry(req, res, next));
-router.get("/v1/enquiries/:id", authenticateToken, (req, res, next) => resortController.getEnquiry(req, res, next));
-router.patch("/enquiries/:id", authenticateToken, (req, res, next) => resortController.updateEnquiry(req, res, next));
-router.patch("/v1/enquiries/:id", authenticateToken, (req, res, next) => resortController.updateEnquiry(req, res, next));
+// Booking Enquiries Pipeline (PRD Section 8, PR-007, PR-008, PR-014 + MVP 6.1)
+router.get("/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiries(req, res, next));
+router.get("/v1/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiries(req, res, next));
+router.post("/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createEnquiry(req, res, next));
+router.post("/v1/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createEnquiry(req, res, next));
+router.get("/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getEnquiry(req, res, next));
+router.get("/v1/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getEnquiry(req, res, next));
+router.patch("/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateEnquiry(req, res, next));
+router.patch("/v1/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateEnquiry(req, res, next));
+router.get("/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryNotes(req, res, next));
+router.get("/v1/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryNotes(req, res, next));
+router.post("/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.addEnquiryNote(req, res, next));
+router.post("/v1/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.addEnquiryNote(req, res, next));
 
-// Quotation Builder & WhatsApp Dispatch (PRD Section 8, PR-013, PR-014)
-router.post("/enquiries/:id/quotes", authenticateToken, (req, res, next) => resortController.createQuote(req, res, next));
-router.post("/v1/enquiries/:id/quotes", authenticateToken, (req, res, next) => resortController.createQuote(req, res, next));
-router.get("/quotes/:id", authenticateToken, (req, res, next) => resortController.getQuote(req, res, next));
-router.get("/v1/quotes/:id", authenticateToken, (req, res, next) => resortController.getQuote(req, res, next));
-router.post("/quotes/:id/send", authenticateToken, (req, res, next) => resortController.sendQuote(req, res, next));
-router.post("/v1/quotes/:id/send", authenticateToken, (req, res, next) => resortController.sendQuote(req, res, next));
+// Quotation Builder & WhatsApp Dispatch (PRD Section 8, PR-013, PR-014 + MVP 6.1)
+router.get("/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryQuotes(req, res, next));
+router.get("/v1/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryQuotes(req, res, next));
+router.post("/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createQuote(req, res, next));
+router.post("/v1/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createQuote(req, res, next));
+router.get(["/quotes/:id", "/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getQuote(req, res, next));
+router.get(["/v1/quotes/:id", "/v1/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getQuote(req, res, next));
+router.patch(["/quotes/:id", "/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateQuote(req, res, next));
+router.patch(["/v1/quotes/:id", "/v1/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateQuote(req, res, next));
+router.post(["/quotes/:id/revise", "/quotations/:id/revise"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.reviseQuote(req, res, next));
+router.post(["/v1/quotes/:id/revise", "/v1/quotations/:id/revise"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.reviseQuote(req, res, next));
+router.post(["/quotes/:id/send", "/quotations/:id/send"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.sendQuote(req, res, next));
+router.post(["/v1/quotes/:id/send", "/v1/quotations/:id/send"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.sendQuote(req, res, next));
 
 // Auth v1 alias (PRD Section 8)
 router.post("/v1/auth/login", authLimiter, (req, res, next) => authController.login(req, res, next));
@@ -1047,13 +1090,16 @@ router.post("/v1/whatsapp/messages/send", authenticateToken, (req, res, next) =>
 router.get("/v1/whatsapp/messages/:id", authenticateToken, (req, res, next) => sarvyaConnectController.getMessageStatusById(req, res, next));
 
 // Validated Campaigns & Cost/Usage Accounting
-router.post("/v1/whatsapp/campaigns", authenticateToken, broadcastLimiter, (req, res, next) => sarvyaConnectController.createCampaignV1(req, res, next));
-router.post("/v1/whatsapp/campaigns/:id/launch", authenticateToken, broadcastLimiter, (req, res, next) => sarvyaConnectController.launchCampaignV1(req, res, next));
-router.get("/v1/whatsapp/usage", authenticateToken, (req, res, next) => sarvyaConnectController.getUsageAndBilling(req, res, next));
+router.post("/v1/whatsapp/campaigns", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.SEND_BROADCASTS), broadcastLimiter, (req, res, next) => sarvyaConnectController.createCampaignV1(req, res, next));
+router.post("/v1/whatsapp/campaigns/:id/launch", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.SEND_BROADCASTS), broadcastLimiter, (req, res, next) => sarvyaConnectController.launchCampaignV1(req, res, next));
+router.get("/v1/whatsapp/usage", authenticateToken, requireTenantAccess, (req, res, next) => sarvyaConnectController.getUsageAndBilling(req, res, next));
 
 // Public Meta Webhook v1 Alias
 router.get("/v1/webhooks/meta/whatsapp", (req, res, next) => webhookController.handleVerification(req, res, next));
 router.post("/v1/webhooks/meta/whatsapp", (req, res, next) => webhookController.handleIncomingEvent(req, res, next));
+
+// Visual Form Builder & Submissions
+router.use(["/v1/forms", "/forms"], formsRoutes);
 
 // Meta Template Registry & Custom Builder
 router.use(templateRoutes);

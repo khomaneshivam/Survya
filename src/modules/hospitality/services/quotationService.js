@@ -1,4 +1,4 @@
-import { db } from "../../../shared/index.js";
+import { db, writeAuditLog } from "../../../shared/index.js";
 import { metaWhatsAppService } from "../../whatsapp/index.js";
 
 /**
@@ -45,7 +45,9 @@ function createQuote(tenantId = 1, enquiryId, quoteData = {}, userId = "system")
     items = [],
     currency = "INR",
     tax_rate = 0.12, // Default 12% GST for budget/mid hotels (<7500)
+    discount_amount = 0,
     valid_until = null,
+    parent_quote_id = null,
     notes = "Includes complimentary welcome beverage, breakfast buffet & beach access."
   } = quoteData;
 
@@ -83,26 +85,39 @@ function createQuote(tenantId = 1, enquiryId, quoteData = {}, userId = "system")
     });
   }
 
-  const taxTotal = quoteData.tax_total !== undefined 
+  const discountAmt = Math.max(0, Number(discount_amount) || 0);
+  const discountedSubtotal = Math.max(0, Number((subtotal - discountAmt).toFixed(2)));
+  const taxTotal = quoteData.tax_total !== undefined
     ? Number(Number(quoteData.tax_total).toFixed(2))
-    : Number((subtotal * Number(tax_rate)).toFixed(2));
-  const total = Number((subtotal + taxTotal).toFixed(2));
+    : Number((discountedSubtotal * Number(tax_rate)).toFixed(2));
+  const total = Number((discountedSubtotal + taxTotal).toFixed(2));
   const quoteNumber = generateQuoteNumber(tenantId);
+
+  const verRow = db.prepare(`
+    SELECT COALESCE(MAX(version_number), 0) AS max_ver FROM quotes WHERE tenant_id = ? AND enquiry_id = ?
+  `).get(tenantId, enquiryId);
+  const nextVersion = Number(verRow?.max_ver || 0) + 1;
 
   db.exec("BEGIN TRANSACTION;");
   let quoteId = null;
   try {
+    db.prepare(`UPDATE quotes SET is_latest = 0 WHERE tenant_id = ? AND enquiry_id = ?`).run(tenantId, enquiryId);
+
     const res = db.prepare(`
       INSERT INTO quotes (
-        tenant_id, enquiry_id, quote_number, currency, subtotal, tax_total, total,
+        tenant_id, enquiry_id, quote_number, version_number, parent_quote_id, is_latest,
+        currency, subtotal, discount_amount, tax_total, total,
         valid_until, status, created_by, notes, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     `).run(
       tenantId,
       enquiryId,
       quoteNumber,
+      nextVersion,
+      parent_quote_id ? Number(parent_quote_id) : null,
       currency.toUpperCase(),
       subtotal,
+      discountAmt,
       taxTotal,
       total,
       validDate,
@@ -205,7 +220,7 @@ ${linesSummary}
 /**
  * Send Quotation via WhatsApp (PRD Section 8: POST /api/v1/quotes/{id}/send)
  */
-async function sendQuoteViaWhatsApp(tenantId = 1, quoteId, userId = "system") {
+async function sendQuoteViaWhatsApp(tenantId = 1, quoteId, userId = "system", options = {}) {
   const quote = getQuoteById(tenantId, quoteId);
   if (!quote) {
     throw new Error("Quotation not found.");
@@ -213,9 +228,14 @@ async function sendQuoteViaWhatsApp(tenantId = 1, quoteId, userId = "system") {
 
   const messageText = formatWhatsAppQuotationMessage(quote);
   const recipientPhone = quote.guest_phone;
+  const isSim = Boolean(options?.isSimulation || process.env.NODE_ENV === "test");
 
   // Send message through metaWhatsAppService
-  const sendResult = await metaWhatsAppService.sendTextMessage({ to: recipientPhone, body: messageText });
+  const sendResult = await metaWhatsAppService.sendTextMessage({
+    to: recipientPhone,
+    body: messageText,
+    customCredentials: { tenantId, isSimulation: isSim }
+  });
 
   // Update Quote status to SENT
   db.prepare(`
@@ -224,27 +244,45 @@ async function sendQuoteViaWhatsApp(tenantId = 1, quoteId, userId = "system") {
     WHERE tenant_id = ? AND id = ?
   `).run(tenantId, quoteId);
 
-  // Update Enquiry status to QUOTED if still NEW or QUALIFIED
+  // Update Enquiry status to QUOTED & stamp first_response_at
   db.prepare(`
     UPDATE booking_enquiries
-    SET status = 'QUOTED', updated_at = CURRENT_TIMESTAMP
-    WHERE tenant_id = ? AND id = ? AND status IN ('NEW', 'QUALIFIED')
+    SET status = CASE WHEN status IN ('NEW', 'CONTACTED', 'QUALIFIED') THEN 'QUOTED' ELSE status END,
+        first_response_at = COALESCE(first_response_at, CURRENT_TIMESTAMP),
+        updated_at = CURRENT_TIMESTAMP
+    WHERE tenant_id = ? AND id = ?
   `).run(tenantId, quote.enquiry_id);
 
   // Record outbound message in customer_replies for 2-Way Inbox traceability
   try {
     db.prepare(`
       INSERT INTO customer_replies (
-        from_phone, customer_name, message_type, message_body, reply_text, reply_sent_at, reply_status, user_id
-      ) VALUES (?, ?, 'text', '[System Quotation Sent]', ?, CURRENT_TIMESTAMP, 'SENT', ?)
-    `).run(recipientPhone, quote.guest_name, messageText, userId);
+        tenant_id, wa_message_id, from_phone, customer_name, message_type, message_body, reply_text, reply_sent_at, reply_status, user_id, source
+      ) VALUES (?, ?, ?, ?, 'outbound', ?, ?, CURRENT_TIMESTAMP, 'SENT', ?, 'WHATSAPP')
+    `).run(
+      tenantId,
+      sendResult?.messageId || `quote_${quote.id}_${Date.now()}`,
+      recipientPhone,
+      quote.guest_name,
+      messageText,
+      messageText,
+      userId
+    );
   } catch (e) {}
 
-  logAudit(tenantId, userId, "QUOTE_SENT_WHATSAPP", quoteId, {
-    recipient: recipientPhone,
-    quote_number: quote.quote_number,
-    total: quote.total,
-    meta_response: sendResult
+  writeAuditLog(db, {
+    tenantId,
+    actorUserId: userId,
+    action: "QUOTE_SENT_WHATSAPP",
+    entityType: "QUOTE",
+    entityId: String(quoteId),
+    metadata: {
+      recipient: recipientPhone,
+      quote_number: quote.quote_number,
+      version_number: quote.version_number || 1,
+      total: quote.total,
+      meta_response: sendResult
+    }
   });
 
   return {
@@ -254,9 +292,71 @@ async function sendQuoteViaWhatsApp(tenantId = 1, quoteId, userId = "system") {
   };
 }
 
+function listQuotesForEnquiry(tenantId = 1, enquiryId) {
+  const rows = db.prepare(`
+    SELECT q.*, u.name AS created_by_name
+    FROM quotes q
+    LEFT JOIN users u ON q.created_by = u.id
+    WHERE q.tenant_id = ? AND q.enquiry_id = ?
+    ORDER BY q.version_number DESC, q.id DESC
+  `).all(tenantId, enquiryId);
+  for (const q of rows) {
+    q.items = db.prepare(`SELECT * FROM quote_items WHERE quote_id = ? ORDER BY id ASC`).all(q.id);
+  }
+  return rows;
+}
+
+function updateQuote(tenantId = 1, quoteId, updates = {}, userId = "system") {
+  const existing = getQuoteById(tenantId, quoteId);
+  if (!existing) throw new Error("Quotation not found.");
+  const ALLOWED_Q_STATUS = ["DRAFT", "SENT", "ACCEPTED", "REJECTED", "EXPIRED"];
+  const nextStatus = updates.status
+    ? (ALLOWED_Q_STATUS.includes(String(updates.status).toUpperCase()) ? String(updates.status).toUpperCase() : existing.status)
+    : existing.status;
+
+  db.prepare(`
+    UPDATE quotes
+    SET status = ?,
+        valid_until = COALESCE(?, valid_until),
+        notes = COALESCE(?, notes),
+        sent_at = CASE WHEN ? = 'SENT' AND sent_at IS NULL THEN CURRENT_TIMESTAMP ELSE sent_at END,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE tenant_id = ? AND id = ?
+  `).run(nextStatus, updates.valid_until || null, updates.notes !== undefined ? updates.notes : null, nextStatus, tenantId, quoteId);
+
+  writeAuditLog(db, {
+    tenantId,
+    actorUserId: userId,
+    action: "QUOTE_UPDATED",
+    entityType: "QUOTE",
+    entityId: String(quoteId),
+    metadata: { status: nextStatus }
+  });
+  return getQuoteById(tenantId, quoteId);
+}
+
+function reviseQuote(tenantId = 1, quoteId, quoteData = {}, userId = "system") {
+  const existing = getQuoteById(tenantId, quoteId);
+  if (!existing) throw new Error("Quotation not found.");
+  const merged = {
+    items: Array.isArray(quoteData.items) && quoteData.items.length > 0 ? quoteData.items : existing.items,
+    currency: quoteData.currency || existing.currency,
+    tax_rate: quoteData.tax_rate !== undefined ? quoteData.tax_rate : 0.12,
+    tax_total: quoteData.tax_total,
+    discount_amount: quoteData.discount_amount !== undefined ? quoteData.discount_amount : (existing.discount_amount || 0),
+    valid_until: quoteData.valid_until || existing.valid_until,
+    notes: quoteData.notes !== undefined ? quoteData.notes : existing.notes,
+    parent_quote_id: existing.id
+  };
+  return createQuote(tenantId, existing.enquiry_id, merged, userId);
+}
+
 export {
   createQuote,
   getQuoteById,
+  listQuotesForEnquiry,
+  updateQuote,
+  reviseQuote,
   formatWhatsAppQuotationMessage,
   sendQuoteViaWhatsApp
 };
@@ -264,6 +364,9 @@ export {
 export default {
   createQuote,
   getQuoteById,
+  listQuotesForEnquiry,
+  updateQuote,
+  reviseQuote,
   formatWhatsAppQuotationMessage,
   sendQuoteViaWhatsApp
 };

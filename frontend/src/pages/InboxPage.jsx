@@ -5,6 +5,7 @@ import {
   Send, 
   RefreshCw, 
   CheckCheck, 
+  AlertCircle,
   Search, 
   ShieldCheck, 
   Sparkles,
@@ -455,6 +456,8 @@ function formatInboxMessage(r, allRecords = []) {
       time: r.received_at,
       is_outbound: true,
       status: r.reply_status || 'SENT',
+      error_code: r.error_code || null,
+      error_reason: r.error_reason || null,
       is_auto: isAutoOutbound,
       campaign_name: r.campaign_name || null
     });
@@ -3193,7 +3196,19 @@ export default function InboxPage({ onNavigate }) {
                           padding: isImage ? '0 4px 2px 0' : '0'
                         }}>
                           <span>{displayTime}</span>
-                          {isOutbound && <CheckCheck size={13} color="#2563EB" />}
+                          {isOutbound && (
+                            m.status === 'FAILED' ? (
+                              <span title={m.error_reason || 'Delivery failed'} style={{ color: '#DC2626', display: 'inline-flex', alignItems: 'center', gap: '2px' }}>
+                                <AlertCircle size={12} /> Failed
+                              </span>
+                            ) : m.status === 'READ' ? (
+                              <CheckCheck size={13} color="#2563EB" title="Read" />
+                            ) : m.status === 'DELIVERED' ? (
+                              <CheckCheck size={13} color="#64748B" title="Delivered" />
+                            ) : (
+                              <Check size={12} color="#64748B" title="Sent" />
+                            )
+                          )}
                           {typeof m.id === 'number' && (
                             <button
                               type="button"

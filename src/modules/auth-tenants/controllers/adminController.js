@@ -962,18 +962,64 @@ async function getUnassignedSummary(req, res) {
  */
 async function getAuditLogs(req, res) {
   try {
-    const limit = Math.min(parseInt(req.query.limit || "50", 10), 200);
-    const offset = Math.max(parseInt(req.query.offset || "0", 10), 0);
+    const limit = Math.min(Math.max(parseInt(req.query.limit || "50", 10) || 50, 1), 200);
+    const offset = Math.max(parseInt(req.query.offset || "0", 10) || 0, 0);
+    const tenantId = req.query.tenantId ? Number(req.query.tenantId) : null;
+    const action = req.query.action ? String(req.query.action).trim() : "";
+    const userId = req.query.userId ? String(req.query.userId).trim() : "";
+    const entityType = req.query.entityType ? String(req.query.entityType).trim() : "";
+    const dateFrom = req.query.dateFrom ? String(req.query.dateFrom).trim() : "";
+    const dateTo = req.query.dateTo ? String(req.query.dateTo).trim() : "";
+    const search = req.query.search ? String(req.query.search).trim() : "";
 
+    const where = ["1=1"];
+    const params = [];
+    if (tenantId) {
+      where.push("a.tenant_id = ?");
+      params.push(tenantId);
+    }
+    if (action) {
+      where.push("a.action = ?");
+      params.push(action);
+    }
+    if (userId) {
+      where.push("a.user_id = ?");
+      params.push(userId);
+    }
+    if (entityType) {
+      where.push("a.entity_type = ?");
+      params.push(entityType);
+    }
+    if (dateFrom) {
+      where.push("a.created_at >= ?");
+      params.push(`${dateFrom} 00:00:00`);
+    }
+    if (dateTo) {
+      where.push("a.created_at <= ?");
+      params.push(`${dateTo} 23:59:59`);
+    }
+    if (search) {
+      where.push("(a.action LIKE ? OR a.entity_id LIKE ? OR a.target_id LIKE ? OR a.details LIKE ? OR u.name LIKE ? OR u.email LIKE ?)");
+      const like = `%${search}%`;
+      params.push(like, like, like, like, like, like);
+    }
+
+    const whereSql = where.join(" AND ");
     const logs = db.prepare(`
       SELECT a.*, u.name as user_name, u.email as user_email
       FROM audit_logs a
       LEFT JOIN users u ON a.user_id = u.id
+      WHERE ${whereSql}
       ORDER BY a.created_at DESC
       LIMIT ? OFFSET ?
-    `).all(limit, offset);
+    `).all(...params, limit, offset);
 
-    const total = db.prepare("SELECT COUNT(*) as count FROM audit_logs").get()?.count || 0;
+    const total = db.prepare(`
+      SELECT COUNT(*) as count
+      FROM audit_logs a
+      LEFT JOIN users u ON a.user_id = u.id
+      WHERE ${whereSql}
+    `).get(...params)?.count || 0;
 
     return res.status(200).json({
       success: true,

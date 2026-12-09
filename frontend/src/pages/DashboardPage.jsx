@@ -41,10 +41,17 @@ export default function DashboardPage({ setActiveTab }) {
     setReferenceTs(Date.now());
     try {
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      let summaryQs = '';
+      if (dateWindow !== 'all') {
+        const days = dateWindow === '7d' ? 7 : 30;
+        const fromDate = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+        const toDate = new Date().toISOString().slice(0, 10);
+        summaryQs = `?dateFrom=${fromDate}&dateTo=${toDate}`;
+      }
       const [overRes, campRes, resortRes] = await Promise.all([
         fetch('/api/reports/overview', { headers }),
         fetch('/api/campaigns', { headers }),
-        fetch('/api/v1/dashboard/summary', { headers }).catch(() => ({ json: () => ({ success: false }) }))
+        fetch(`/api/v1/dashboard/summary${summaryQs}`, { headers }).catch(() => ({ json: () => ({ success: false }) }))
       ]);
 
       const overData = await overRes.json();
@@ -71,7 +78,7 @@ export default function DashboardPage({ setActiveTab }) {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, dateWindow]);
 
   useEffect(() => {
     loadDashboardData();
@@ -333,6 +340,65 @@ export default function DashboardPage({ setActiveTab }) {
                     </div>
                   ))}
                 </div>
+              )}
+            </CardBody>
+          </Card>
+        </div>
+      )}
+
+      {/* MVP 6.1 Attribution, Lead Funnel, Team Assignments & Response Time */}
+      {resortSummary && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
+          <Card>
+            <CardHeader
+              title="Form Submissions & UTM Sources"
+              subtitle={`Total: ${Number(resortSummary.submissions?.total || 0)} submissions`}
+              actions={<Button size="sm" variant="secondary" onClick={() => setActiveTab('forms')}>Forms</Button>}
+            />
+            <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {(resortSummary.submissions?.byUtmSource || []).length === 0 ? (
+                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>No attributed submissions in selected range.</span>
+              ) : (
+                (resortSummary.submissions?.byUtmSource || []).slice(0, 6).map((u) => (
+                  <div key={u.utm_source} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', padding: '5px 8px', borderRadius: '6px', background: '#F8FAFC' }}>
+                    <span style={{ fontWeight: 600 }}>{u.utm_source}</span>
+                    <Badge tone="green">{u.count}</Badge>
+                  </div>
+                ))
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Leads by Status & First Response"
+              subtitle={`Conversion: ${resortSummary.conversion_rate ?? 0}% · FRT Avg: ${resortSummary.first_response_time?.avgMinutes ?? 0}m (Med: ${resortSummary.first_response_time?.medianMinutes ?? 0}m)`}
+            />
+            <CardBody style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {['NEW', 'CONTACTED', 'QUOTED', 'NEGOTIATING', 'CONFIRMED', 'LOST'].map((st) => (
+                <div key={st} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#FAFAFB', fontSize: '12px' }}>
+                  <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{st}: </span>
+                  <strong>{resortSummary.counts?.[st] ?? 0}</strong>
+                </div>
+              ))}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Lead Assignments by Team"
+              subtitle={`Unassigned: ${resortSummary.unassigned_count ?? 0}`}
+            />
+            <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {(resortSummary.assignments || []).length === 0 ? (
+                <span style={{ fontSize: '12.5px', color: 'var(--text-muted)' }}>No assigned leads in selected range.</span>
+              ) : (
+                (resortSummary.assignments || []).slice(0, 6).map((a) => (
+                  <div key={a.user_id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', padding: '5px 8px', borderRadius: '6px', background: '#F8FAFC' }}>
+                    <span style={{ fontWeight: 600 }}>{a.owner_name}</span>
+                    <Badge tone="blue">{a.count}</Badge>
+                  </div>
+                ))
               )}
             </CardBody>
           </Card>

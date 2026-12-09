@@ -24,16 +24,65 @@ const PERMISSIONS = Object.freeze({
   FINANCE_WRITE: "ecom.finance.write",
   REPORTS_READ: "ecom.reports.read",
   PAYMENTS_MANAGE: "ecom.payments.manage",
-  TEAM_MANAGE: "workspace.team.manage"
+  TEAM_MANAGE: "workspace.team.manage",
+  MANAGE_TEAM: "manage_team",
+  MANAGE_FORMS: "manage_forms",
+  MANAGE_WORKFLOWS: "manage_workflows",
+  MANAGE_ENQUIRIES: "manage_enquiries",
+  VIEW_AUDIT_LOGS: "view_audit_logs",
+  SEND_BROADCASTS: "send_broadcasts"
 });
 
 const ALL_PERMS = Object.values(PERMISSIONS);
 
+const TENANT_ADMIN_PERMS = ALL_PERMS;
+
+const MANAGER_PERMS = [
+  PERMISSIONS.STORE_READ,
+  PERMISSIONS.STORE_WRITE,
+  PERMISSIONS.CATALOG_READ,
+  PERMISSIONS.CATALOG_WRITE,
+  PERMISSIONS.INVENTORY_READ,
+  PERMISSIONS.INVENTORY_WRITE,
+  PERMISSIONS.PROCUREMENT_READ,
+  PERMISSIONS.PROCUREMENT_WRITE,
+  PERMISSIONS.ORDERS_READ,
+  PERMISSIONS.ORDERS_WRITE,
+  PERMISSIONS.ORDERS_FULFILL,
+  PERMISSIONS.RETURNS_READ,
+  PERMISSIONS.RETURNS_WRITE,
+  PERMISSIONS.PROMOTIONS_WRITE,
+  PERMISSIONS.FINANCE_READ,
+  PERMISSIONS.REPORTS_READ,
+  PERMISSIONS.MANAGE_FORMS,
+  PERMISSIONS.MANAGE_WORKFLOWS,
+  PERMISSIONS.MANAGE_ENQUIRIES,
+  PERMISSIONS.SEND_BROADCASTS
+];
+
+const AGENT_PERMS = [
+  PERMISSIONS.STORE_READ,
+  PERMISSIONS.CATALOG_READ,
+  PERMISSIONS.INVENTORY_READ,
+  PERMISSIONS.ORDERS_READ,
+  PERMISSIONS.ORDERS_WRITE,
+  PERMISSIONS.RETURNS_READ,
+  PERMISSIONS.REPORTS_READ,
+  PERMISSIONS.MANAGE_ENQUIRIES
+];
+
 const ROLE_PERMISSION_MATRIX = Object.freeze({
-  OWNER: ALL_PERMS,
-  ADMIN: ALL_PERMS,
-  AGENCY_ADMIN: ALL_PERMS,
-  STORE_MANAGER: ALL_PERMS.filter((p) => p !== PERMISSIONS.PAYMENTS_MANAGE && p !== PERMISSIONS.TEAM_MANAGE),
+  OWNER: TENANT_ADMIN_PERMS,
+  ADMIN: TENANT_ADMIN_PERMS,
+  TENANT_ADMIN: TENANT_ADMIN_PERMS,
+  AGENCY_ADMIN: TENANT_ADMIN_PERMS,
+  MANAGER: MANAGER_PERMS,
+  STORE_MANAGER: ALL_PERMS.filter((p) =>
+    p !== PERMISSIONS.PAYMENTS_MANAGE &&
+    p !== PERMISSIONS.TEAM_MANAGE &&
+    p !== PERMISSIONS.MANAGE_TEAM &&
+    p !== PERMISSIONS.VIEW_AUDIT_LOGS
+  ),
   INVENTORY_MANAGER: [
     PERMISSIONS.STORE_READ,
     PERMISSIONS.CATALOG_READ,
@@ -54,32 +103,9 @@ const ROLE_PERMISSION_MATRIX = Object.freeze({
     PERMISSIONS.FINANCE_READ,
     PERMISSIONS.REPORTS_READ
   ],
-  SALES_AGENT: [
-    PERMISSIONS.STORE_READ,
-    PERMISSIONS.CATALOG_READ,
-    PERMISSIONS.INVENTORY_READ,
-    PERMISSIONS.ORDERS_READ,
-    PERMISSIONS.ORDERS_WRITE,
-    PERMISSIONS.RETURNS_READ,
-    PERMISSIONS.REPORTS_READ
-  ],
-  USER: [
-    PERMISSIONS.STORE_READ,
-    PERMISSIONS.CATALOG_READ,
-    PERMISSIONS.INVENTORY_READ,
-    PERMISSIONS.ORDERS_READ,
-    PERMISSIONS.ORDERS_WRITE,
-    PERMISSIONS.RETURNS_READ,
-    PERMISSIONS.REPORTS_READ
-  ],
-  AGENT: [
-    PERMISSIONS.STORE_READ,
-    PERMISSIONS.CATALOG_READ,
-    PERMISSIONS.INVENTORY_READ,
-    PERMISSIONS.ORDERS_READ,
-    PERMISSIONS.ORDERS_WRITE,
-    PERMISSIONS.RETURNS_READ
-  ],
+  SALES_AGENT: AGENT_PERMS,
+  USER: AGENT_PERMS,
+  AGENT: AGENT_PERMS,
   FULFILLMENT_OPERATOR: [
     PERMISSIONS.STORE_READ,
     PERMISSIONS.CATALOG_READ,
@@ -96,7 +122,8 @@ const ROLE_PERMISSION_MATRIX = Object.freeze({
     PERMISSIONS.INVENTORY_READ,
     PERMISSIONS.ORDERS_READ,
     PERMISSIONS.RETURNS_READ,
-    PERMISSIONS.RETURNS_WRITE
+    PERMISSIONS.RETURNS_WRITE,
+    PERMISSIONS.MANAGE_ENQUIRIES
   ],
   ACCOUNTANT: [
     PERMISSIONS.STORE_READ,
@@ -107,7 +134,8 @@ const ROLE_PERMISSION_MATRIX = Object.freeze({
     PERMISSIONS.RETURNS_READ,
     PERMISSIONS.FINANCE_READ,
     PERMISSIONS.FINANCE_WRITE,
-    PERMISSIONS.REPORTS_READ
+    PERMISSIONS.REPORTS_READ,
+    PERMISSIONS.VIEW_AUDIT_LOGS
   ],
   READ_ONLY_VIEWER: [
     PERMISSIONS.STORE_READ,
@@ -136,7 +164,15 @@ function resolvePermissionsForUser(user, overrides = null) {
     if (Array.isArray(overrides.revoke)) {
       for (const p of overrides.revoke) base.delete(String(p));
     }
+    // Also support boolean flag maps like { manage_forms: true, send_broadcasts: false }
+    for (const [key, val] of Object.entries(overrides)) {
+      if (key === "grant" || key === "revoke") continue;
+      if (val === true) base.add(String(key));
+      else if (val === false) base.delete(String(key));
+    }
   }
+  if (base.has(PERMISSIONS.MANAGE_TEAM)) base.add(PERMISSIONS.TEAM_MANAGE);
+  if (base.has(PERMISSIONS.TEAM_MANAGE)) base.add(PERMISSIONS.MANAGE_TEAM);
   return Array.from(base);
 }
 
@@ -144,7 +180,10 @@ function userHasPermission(user, requiredPerm) {
   if (!user) return false;
   if (user.is_platform_admin || user.role === "SUPER_ADMIN") return true;
   const perms = Array.isArray(user.permissions) ? user.permissions : resolvePermissionsForUser(user);
-  return perms.includes(requiredPerm);
+  if (perms.includes(requiredPerm)) return true;
+  if (requiredPerm === PERMISSIONS.TEAM_MANAGE && perms.includes(PERMISSIONS.MANAGE_TEAM)) return true;
+  if (requiredPerm === PERMISSIONS.MANAGE_TEAM && perms.includes(PERMISSIONS.TEAM_MANAGE)) return true;
+  return false;
 }
 
 /**
@@ -171,17 +210,53 @@ function requirePermission(required) {
   };
 }
 
+/**
+ * Express middleware enforcing workspace or platform role membership.
+ * Treats TENANT_ADMIN, OWNER, ADMIN, and AGENCY_ADMIN as equivalent tenant admin roles.
+ */
+function requireRole(...roles) {
+  const flatRoles = roles.flat().map((r) => String(r || "").toUpperCase()).filter(Boolean);
+  const adminAliases = new Set(["TENANT_ADMIN", "OWNER", "ADMIN", "AGENCY_ADMIN"]);
+  const expandsAdmin = flatRoles.some((r) => adminAliases.has(r));
+  const accepted = new Set(flatRoles);
+  if (expandsAdmin) {
+    for (const a of adminAliases) accepted.add(a);
+  }
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required."
+      });
+    }
+    if (req.user.is_platform_admin || req.user.role === "SUPER_ADMIN") {
+      return next();
+    }
+    const wsRole = String(req.user.workspace_role || (req.user.role === "ADMIN" ? "OWNER" : "USER")).toUpperCase();
+    if (accepted.has(wsRole)) {
+      return next();
+    }
+    return res.status(403).json({
+      success: false,
+      code: "FORBIDDEN_ROLE",
+      message: `Insufficient workspace role. Required: ${flatRoles.join(" or ")}`
+    });
+  };
+}
+
 export {
   PERMISSIONS,
   ROLE_PERMISSION_MATRIX,
   resolvePermissionsForUser,
   userHasPermission,
-  requirePermission
+  requirePermission,
+  requireRole
 };
 export default {
   PERMISSIONS,
   ROLE_PERMISSION_MATRIX,
   resolvePermissionsForUser,
   userHasPermission,
-  requirePermission
+  requirePermission,
+  requireRole
 };

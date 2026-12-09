@@ -15,7 +15,7 @@ import { getNodeDefinition } from './nodeDefinitions';
 function CustomFlowNodeComponent({ id, data, selected }) {
   const nodeDef = getNodeDefinition(data?.type);
   const Icon = nodeDef.icon;
-  const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT', 'TRIGGER_WEBHOOK', 'TRIGGER_CRON'].includes(data?.type);
+  const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT', 'TRIGGER_WEBHOOK', 'TRIGGER_CRON', 'FORM_SUBMITTED'].includes(data?.type);
   const isTerminal = ['END', 'HUMAN_HANDOFF', 'HANDOFF'].includes(data?.type);
   const isSimulatedActive = data?.activeSimulatedNodeId === id;
   const debugRun = data?.debugRun || null;
@@ -46,6 +46,9 @@ function CustomFlowNodeComponent({ id, data, selected }) {
     }
     if (type === 'TRIGGER_CRON') {
       return `Schedule: ${config.cronExpression || '0 9 * * *'} (${config.timezone || 'UTC'})`;
+    }
+    if (type === 'FORM_SUBMITTED') {
+      return `Form Trigger: ${config.formId || '* (Any Form)'}`;
     }
     if (type === 'IF') {
       const rules = config.rules || [];
@@ -335,11 +338,11 @@ function CustomFlowNodeComponent({ id, data, selected }) {
             </button>
           )}
 
-          {!isReadOnly && !isTrigger && (
+          {!isReadOnly && (
             <button
               type="button"
               onClick={handleDelete}
-              title="Delete step"
+              title={isTrigger ? 'Remove trigger node (you can add another trigger from palette)' : 'Delete step'}
               style={{
                 border: 'none',
                 background: 'transparent',

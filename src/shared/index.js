@@ -34,6 +34,7 @@ export { PROJECT_ROOT, getFilename, getDirname, resolveFromRoot, readJsonRelativ
 export { cleanPhone } from "./utils/phoneUtil.js";
 export { default as cryptoUtil, encrypt, decrypt, isEncrypted, hashPhone } from "./utils/cryptoUtil.js";
 export { logEvent, correlationMiddleware } from "./utils/logger.js";
+export { writeAuditLog } from "./utils/auditLogger.js";
 export { getBuildInfo } from "./utils/buildInfo.js";
 export { generateQrMatrix, generateQrSvg } from "./utils/qrCodeUtil.js";
 export { TimeUtil, timeUtil, parseMysqlUtcTimestamp } from "./utils/timeUtil.js";
@@ -43,6 +44,7 @@ export {
   authenticateStreamToken,
   requireAdmin,
   requireWorkspaceAdmin,
+  requireTenantAccess,
   isPlatformAdmin,
   isWorkspaceAdmin,
   optionalAuth,
@@ -53,7 +55,8 @@ export {
   ROLE_PERMISSION_MATRIX,
   resolvePermissionsForUser,
   userHasPermission,
-  requirePermission
+  requirePermission,
+  requireRole
 } from "./middleware/rbacMiddleware.js";
 export {
   authLimiter,

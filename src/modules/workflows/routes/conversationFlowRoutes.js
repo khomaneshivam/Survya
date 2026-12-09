@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Conversation Flow & Automation Studio API Routes
  * Endpoints for visual flows, versions, publication, templates, simulation, and analytics.
  */
@@ -7,7 +7,7 @@ import express from "express";
 const router = express.Router();
 import flowController from "../controllers/conversationFlowController.js";
 import flowApprovalController from "../controllers/flowApprovalController.js";
-import { authenticateToken, requireWorkspaceAdmin } from "../../../shared/index.js";
+import { authenticateToken, requireWorkspaceAdmin, requireTenantAccess, requirePermission, PERMISSIONS } from "../../../shared/index.js";
 
 // =========================================================================
 // AI FLOW ARCHITECT (PROMPT-TO-WORKFLOW & ITERATIVE REFINER)
@@ -41,7 +41,7 @@ router.patch(["/flows/conversation-flows/:id(\\d+)/set-default", "/:id(\\d+)/set
 router.get(["/flows/conversation-flows", "/conversation-flows"], authenticateToken, (req, res, next) => flowController.listFlows(req, res, next));
 
 // Create flow (Tenant-scoped)
-router.post(["/flows/conversation-flows", "/conversation-flows"], authenticateToken, (req, res, next) => flowController.createFlow(req, res, next));
+router.post(["/flows/conversation-flows", "/conversation-flows"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.createFlow(req, res, next));
 
 // In-Memory Test Simulator (zero dispatch, zero live charges)
 router.post(["/flows/conversation-flows/simulate", "/simulate"], authenticateToken, (req, res, next) => flowController.simulateTurn(req, res, next));
@@ -61,16 +61,16 @@ router.post(["/flows/conversation-templates/:slug/clone", "/conversation-templat
 router.get(["/flows/conversation-flows/:id(\\d+)/approvals", "/conversation-flows/:id(\\d+)/approvals", "/:id(\\d+)/approvals"], authenticateToken, (req, res, next) => flowApprovalController.getFlowApprovals(req, res, next));
 router.post(["/flows/conversation-flows/:id(\\d+)/approvals/request", "/conversation-flows/:id(\\d+)/approvals/request", "/:id(\\d+)/approvals/request"], authenticateToken, (req, res, next) => flowApprovalController.requestFlowApproval(req, res, next));
 router.post(["/flows/conversation-flows/:id(\\d+)/approvals/decision", "/conversation-flows/:id(\\d+)/approvals/decision", "/:id(\\d+)/approvals/decision"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowApprovalController.decideFlowApproval(req, res, next));
-router.get(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, (req, res, next) => flowController.getFlowById(req, res, next));
-router.put(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, (req, res, next) => flowController.updateFlow(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/duplicate", "/conversation-flows/:id(\\d+)/duplicate", "/:id(\\d+)/duplicate"], authenticateToken, (req, res, next) => flowController.duplicateFlow(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/draft", "/conversation-flows/:id(\\d+)/draft", "/:id(\\d+)/draft"], authenticateToken, (req, res, next) => flowController.saveFlowDraft(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/validate", "/conversation-flows/:id(\\d+)/validate", "/:id(\\d+)/validate"], authenticateToken, (req, res, next) => flowController.validateFlow(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/publish", "/conversation-flows/:id(\\d+)/publish", "/:id(\\d+)/publish"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.publishFlow(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/unpublish", "/conversation-flows/:id(\\d+)/unpublish", "/:id(\\d+)/unpublish"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.unpublishFlow(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/pause", "/conversation-flows/:id(\\d+)/pause", "/:id(\\d+)/pause"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.pauseFlow(req, res, next));
-router.post(["/flows/conversation-flows/:id(\\d+)/archive", "/conversation-flows/:id(\\d+)/archive", "/:id(\\d+)/archive"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.archiveFlow(req, res, next));
-router.delete(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.deleteFlow(req, res, next));
+router.get(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, requireTenantAccess, (req, res, next) => flowController.getFlowById(req, res, next));
+router.put(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.updateFlow(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/duplicate", "/conversation-flows/:id(\\d+)/duplicate", "/:id(\\d+)/duplicate"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.duplicateFlow(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/draft", "/conversation-flows/:id(\\d+)/draft", "/:id(\\d+)/draft"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.saveFlowDraft(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/validate", "/conversation-flows/:id(\\d+)/validate", "/:id(\\d+)/validate"], authenticateToken, requireTenantAccess, (req, res, next) => flowController.validateFlow(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/publish", "/conversation-flows/:id(\\d+)/publish", "/:id(\\d+)/publish"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.publishFlow(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/unpublish", "/conversation-flows/:id(\\d+)/unpublish", "/:id(\\d+)/unpublish"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.unpublishFlow(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/pause", "/conversation-flows/:id(\\d+)/pause", "/:id(\\d+)/pause"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.pauseFlow(req, res, next));
+router.post(["/flows/conversation-flows/:id(\\d+)/archive", "/conversation-flows/:id(\\d+)/archive", "/:id(\\d+)/archive"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.archiveFlow(req, res, next));
+router.delete(["/flows/conversation-flows/:id(\\d+)", "/conversation-flows/:id(\\d+)", "/:id(\\d+)"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_WORKFLOWS), (req, res, next) => flowController.deleteFlow(req, res, next));
 router.post(["/flows/conversation-flows/:id(\\d+)/delete", "/conversation-flows/:id(\\d+)", "/:id(\\d+)/delete"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.deleteFlow(req, res, next));
 router.post(["/flows/conversation-flows/:id(\\d+)/rollback", "/conversation-flows/:id(\\d+)/rollback", "/:id(\\d+)/rollback"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => flowController.rollbackFlow(req, res, next));
 router.get(["/flows/conversation-flows/:id(\\d+)/versions", "/conversation-flows/:id(\\d+)/versions", "/:id(\\d+)/versions"], authenticateToken, (req, res, next) => flowController.listVersions(req, res, next));

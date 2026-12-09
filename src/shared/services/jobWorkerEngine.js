@@ -155,6 +155,68 @@ class JobWorkerEngine extends EventEmitter {
       return emailNotificationService.dispatchEmailJob(payload);
     });
 
+    // 4b. Scheduled Follow-Up Message Handler (enforces opt-in consent + 24h WhatsApp window)
+    this.registerHandler("FOLLOWUP_SCHEDULED_SEND", async (payload, job) => {
+      const tenantId = Number(payload?.tenantId || job?.tenant_id || 1);
+      const phone = String(payload?.phone || "").replace(/\D/g, "");
+      if (!phone) {
+        return { skipped: true, reason: "MISSING_PHONE" };
+      }
+
+      const { contactCrmService } = await import("../../modules/crm-inbox/index.js");
+      if (contactCrmService.isContactOptedOut(tenantId, { contactId: payload?.contactId || null, phone, channel: "WHATSAPP" })) {
+        return { skipped: true, reason: "OPTED_OUT", phone };
+      }
+
+      const last10 = phone.length >= 10 ? phone.slice(-10) : phone;
+      const recentInbound = db.prepare(`
+        SELECT id, received_at FROM customer_replies
+        WHERE tenant_id = ?
+          AND (from_phone = ? OR RIGHT(from_phone, 10) = ?)
+          AND message_type != 'outbound'
+          AND received_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR)
+        ORDER BY received_at DESC
+        LIMIT 1
+      `).get(tenantId, phone, last10);
+
+      const windowOpen = Boolean(recentInbound);
+      const templateName = payload?.templateName || null;
+
+      if (!windowOpen && !templateName) {
+        return { skipped: true, reason: "OUTSIDE_24H_WINDOW_NO_TEMPLATE", phone };
+      }
+
+      if (payload?.isSimulation || process.env.NODE_ENV === "test") {
+        return {
+          simulated: true,
+          dispatched: false,
+          windowOpen,
+          mode: windowOpen && !templateName ? "SESSION_TEXT" : "TEMPLATE",
+          templateName,
+          phone
+        };
+      }
+
+      const { metaWhatsAppService } = await import("../../modules/whatsapp/index.js");
+      if (windowOpen && payload?.messageBody && !templateName) {
+        const res = await metaWhatsAppService.sendTextMessage({
+          to: phone,
+          body: payload.messageBody,
+          customCredentials: { tenantId, phoneNumberId: payload.phoneNumberId || null }
+        });
+        return { sent: true, mode: "SESSION_TEXT", response: res };
+      }
+
+      const res = await metaWhatsAppService.sendTemplateMessage({
+        to: phone,
+        templateName,
+        languageCode: payload.templateLanguage || "en",
+        components: payload.components || [],
+        customCredentials: { tenantId, phoneNumberId: payload.phoneNumberId || null }
+      });
+      return { sent: true, mode: "TEMPLATE", templateName, response: res };
+    });
+
     // 4. Abandoned In-App Session Nudge Handler
     this.registerHandler("ABANDONED_INAPP_NUDGE", async (payload, job) => {
       const abandoned = db.prepare(`
@@ -870,6 +932,18 @@ class JobWorkerEngine extends EventEmitter {
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
         `, [execErr.message, job.id]));
+
+        try {
+          db.prepare(`
+            INSERT INTO team_notifications (tenant_id, user_id, title, message, channel, entity_type, entity_id, is_read, created_at)
+            VALUES (?, NULL, ?, ?, 'SYSTEM', 'JOB_QUEUE', ?, 0, UTC_TIMESTAMP())
+          `).run(
+            Number(job.tenant_id || 1),
+            `Worker Dead-Letter Alert: ${job.job_type}`,
+            `Job #${job.id} (${job.job_type}) moved to DEAD_LETTER after ${currentAttempts} attempts: ${String(execErr.message || "").slice(0, 400)}`,
+            String(job.id)
+          );
+        } catch (_) {}
 
         this.emit("job:dead_letter", {
           jobId: job.id,

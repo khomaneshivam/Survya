@@ -10,6 +10,7 @@ import lazyWithRetry from './utils/lazyWithRetry';
 const PublicChatLandingPage = lazyWithRetry(() => import('./pages/PublicChatLandingPage'));
 const PublicExperiencePage = lazyWithRetry(() => import('./pages/PublicExperiencePage'));
 const PublicFlowPreviewPage = lazyWithRetry(() => import('./pages/PublicFlowPreviewPage'));
+const PublicFormPage = lazyWithRetry(() => import('./pages/PublicFormPage'));
 const LoginPage = lazyWithRetry(() => import('./pages/LoginPage'));
 const RegisterPage = lazyWithRetry(() => import('./pages/RegisterPage'));
 const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
@@ -17,6 +18,7 @@ const LandingPage = lazyWithRetry(() => import('./pages/LandingPage'));
 function FullPageLoader() {
   const isPublicRoute = typeof window !== 'undefined' && (
     window.location.pathname.startsWith('/x/') ||
+    window.location.pathname.startsWith('/f/') ||
     window.location.pathname.startsWith('/c/') ||
     window.location.pathname.startsWith('/chat/') ||
     window.location.pathname.startsWith('/r/')
@@ -302,6 +304,16 @@ function AppContent() {
     return (
       <Suspense fallback={<FullPageLoader />}>
         <PublicExperiencePage slug={slug} />
+      </Suspense>
+    );
+  }
+
+  // Intercept public hosted forms (/f/:tenantSlug/:formSlug) without requiring login
+  const formMatch = currentPath.match(/^\/f\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9_-]+)/);
+  if (formMatch) {
+    return (
+      <Suspense fallback={<FullPageLoader />}>
+        <PublicFormPage tenantSlug={formMatch[1]} formSlug={formMatch[2]} />
       </Suspense>
     );
   }

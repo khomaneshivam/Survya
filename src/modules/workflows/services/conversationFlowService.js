@@ -42,10 +42,10 @@ function validateFlowGraph(nodes, transitions, variables = {}) {
   });
 
   // 1. Trigger node check (WhatsApp, Webhook, Event, Cron, Start)
-  const triggerTypes = new Set(["START", "TRIGGER_WHATSAPP", "TRIGGER_EVENT", "TRIGGER_WEBHOOK", "TRIGGER_CRON"]);
+  const triggerTypes = new Set(["START", "TRIGGER_WHATSAPP", "TRIGGER_EVENT", "TRIGGER_WEBHOOK", "TRIGGER_CRON", "FORM_SUBMITTED"]);
   const triggerNodes = nodes.filter(n => triggerTypes.has(n.type));
   if (triggerNodes.length === 0) {
-    errors.push("Flow must have at least one trigger node (TRIGGER_WHATSAPP, TRIGGER_WEBHOOK, TRIGGER_EVENT, or TRIGGER_CRON).");
+    errors.push("Flow must have at least one trigger node (TRIGGER_WHATSAPP, TRIGGER_WEBHOOK, TRIGGER_EVENT, TRIGGER_CRON, or FORM_SUBMITTED).");
   } else if (triggerNodes.length > 1) {
     warnings.push(`Flow contains ${triggerNodes.length} trigger nodes. Execution will begin at the matching trigger.`);
   }

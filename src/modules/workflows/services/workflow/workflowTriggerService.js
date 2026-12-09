@@ -201,6 +201,29 @@ class WorkflowTriggerService {
           null,
           data.priority || 50
         );
+      } else if (type === "FORM_SUBMITTED") {
+        const triggerKey = data.triggerKey || `form_${flowId}_${node.id}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+        const configJson = JSON.stringify({
+          nodeId: node.id,
+          nodeType: "FORM_SUBMITTED",
+          formId: data.formId !== undefined && data.formId !== null && String(data.formId).trim() !== ""
+            ? String(data.formId).trim()
+            : "*"
+        });
+
+        insertStmt.run(
+          Number(tenantId) || 1,
+          targetPhoneId,
+          String(flowId),
+          triggerKey,
+          "FORM_SUBMITTED",
+          configJson,
+          null,
+          null,
+          null,
+          null,
+          data.priority || 30
+        );
       }
     }
   }
@@ -638,6 +661,52 @@ class WorkflowTriggerService {
         results.push({ flowId: trg.flow_id, success: false, error: err.message });
       }
     }
+
+    if (String(eventName).trim().toLowerCase() === "form.submitted") {
+      try {
+        const formTriggers = db.prepare(`
+          SELECT t.*, f.status as flow_status
+          FROM workflow_triggers t
+          JOIN conversation_flows f ON f.id = t.flow_id
+          WHERE t.tenant_id = ?
+            AND t.trigger_type = 'FORM_SUBMITTED'
+            AND t.active_status = 1
+            AND t.delete_status = 0
+            AND f.status = 'PUBLISHED'
+        `).all(numTenant);
+
+        for (const fTrg of formTriggers) {
+          let cfg = {};
+          try { cfg = JSON.parse(fTrg.match_config_json || "{}"); } catch (_) {}
+          const targetFormId = String(cfg.formId || "*").trim();
+          const matches = targetFormId === "*" ||
+            targetFormId === String(payload?.formId || "") ||
+            targetFormId.toLowerCase() === String(payload?.formSlug || "").toLowerCase();
+          if (!matches) continue;
+
+          try {
+            const res = await dagEngine.startExecution({
+              tenantId: numTenant,
+              flowId: fTrg.flow_id,
+              triggerType: "FORM_SUBMITTED",
+              triggerNodeId: cfg.nodeId || null,
+              triggerPayload: {
+                eventName,
+                ...payload,
+                body: payload?.answers || payload?.body || {},
+                phone: payload?.contact?.phone_e164 || payload?.answers?.phone || null
+              },
+              isSimulation: Boolean(payload?.isSimulation),
+              runtimeDeps
+            });
+            results.push({ flowId: fTrg.flow_id, executionId: res.executionId, status: res.status, triggerType: "FORM_SUBMITTED" });
+          } catch (fErr) {
+            results.push({ flowId: fTrg.flow_id, success: false, error: fErr.message, triggerType: "FORM_SUBMITTED" });
+          }
+        }
+      } catch (_) {}
+    }
+
     return results;
   }
 

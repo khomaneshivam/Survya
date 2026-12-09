@@ -1,4 +1,4 @@
-import { db, isWorkspaceAdmin } from "../../../shared/index.js";
+import { db, isWorkspaceAdmin, writeAuditLog } from "../../../shared/index.js";
 import { inventoryService, hospitalityAvailabilityService } from "../../hospitality/index.js";
 // inventoryService imported above
 
@@ -90,7 +90,16 @@ function createEnquiry(tenantId = 1, data = {}, userId = "system") {
     preferences = {},
     flow_session_id = null,
     conversation_id = null,
-    notes = null
+    notes = null,
+    status = "NEW",
+    utm_source = null,
+    utm_medium = null,
+    utm_campaign = null,
+    utm_content = null,
+    cta_id = null,
+    referrer_url = null,
+    source_channel = null,
+    form_submission_id = null
   } = data;
 
   const cleanPhone = cleanPhoneNumber(phone);
@@ -101,13 +110,13 @@ function createEnquiry(tenantId = 1, data = {}, userId = "system") {
     throw new Error("Check-in and Check-out dates are required.");
   }
 
-  // PR-008: Date validation - check_out must be later than check_in
+  // PR-008: Date validation - check_out must be >= check_in (allow same-day / single-date enquiries when form omits checkout)
   const cin = new Date(check_in);
   const cout = new Date(check_out);
   if (isNaN(cin.getTime()) || isNaN(cout.getTime())) {
     throw new Error("Invalid date format provided for check-in or check-out.");
   }
-  if (cout <= cin) {
+  if (cout < cin || (cout.getTime() === cin.getTime() && !form_submission_id && String(source_channel || "").toUpperCase() !== "FORM")) {
     throw new Error("Check-out date must be strictly after check-in date.");
   }
 
@@ -117,18 +126,17 @@ function createEnquiry(tenantId = 1, data = {}, userId = "system") {
       SELECT * FROM booking_enquiries WHERE tenant_id = ? AND flow_session_id = ?
     `).get(tenantId, flow_session_id);
     if (existingEnquiry) {
-      return getEnquiryById(tenantId, existingEnquiry.id); // Return existing enriched enquiry without duplicate creation
+      return getEnquiryById(tenantId, existingEnquiry.id);
     }
   }
 
   // Upsert Contact
-  const contact = upsertContact(tenantId, cleanPhone, guest_name, email, "BOOKING_ENQUIRY");
+  const contact = upsertContact(tenantId, cleanPhone, guest_name, email, source_channel || "BOOKING_ENQUIRY");
 
   const numAdults = Math.max(1, Number(adults) || 1);
   const numChildren = Math.max(0, Number(children) || 0);
   const numRooms = Math.max(1, Number(rooms_requested) || 1);
 
-  // Validate room_type_id if provided
   let validRoomTypeId = null;
   let resolvedPref = room_preference;
   if (room_type_id) {
@@ -139,19 +147,27 @@ function createEnquiry(tenantId = 1, data = {}, userId = "system") {
     }
   }
 
-  const assignedTo = data.assigned_to || (userId && userId !== "system" ? userId : null);
+  const assignedTo = data.assigned_to || (userId && userId !== "system" && userId !== "workflow" ? userId : null);
+  const ALLOWED_INITIAL = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED", "NEGOTIATING", "CONFIRMED"];
+  const initStatus = ALLOWED_INITIAL.includes(String(status || "NEW").toUpperCase())
+    ? String(status || "NEW").toUpperCase()
+    : "NEW";
 
   const res = db.prepare(`
     INSERT INTO booking_enquiries (
       tenant_id, property_id, contact_id, conversation_id, flow_session_id,
       guest_name, phone_e164, check_in, check_out, adults, children,
       rooms_requested, room_type_id, room_preference, preferences_json,
-      status, assigned_to, follow_up_at, notes, created_at, updated_at
+      status, assigned_to, follow_up_at, notes,
+      utm_source, utm_medium, utm_campaign, utm_content, cta_id, referrer_url,
+      source_channel, form_submission_id, created_at, updated_at
     ) VALUES (
       ?, ?, ?, ?, ?,
       ?, ?, ?, ?, ?, ?,
       ?, ?, ?, ?,
-      'NEW', ?, NULL, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+      ?, ?, NULL, ?,
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     )
   `).run(
     tenantId,
@@ -169,8 +185,17 @@ function createEnquiry(tenantId = 1, data = {}, userId = "system") {
     validRoomTypeId,
     resolvedPref || null,
     preferences ? JSON.stringify(preferences) : null,
+    initStatus,
     assignedTo,
-    notes || null
+    notes || null,
+    utm_source || null,
+    utm_medium || null,
+    utm_campaign || null,
+    utm_content || null,
+    cta_id || null,
+    referrer_url || null,
+    source_channel || null,
+    form_submission_id ? Number(form_submission_id) : null
   );
 
   const enquiryId = res.lastInsertRowid;
@@ -311,18 +336,73 @@ function getEnquiryById(tenantId = 1, id) {
 
   // Fetch related customer replies / conversation if available
   const messages = db.prepare(`
-    SELECT id, from_phone, customer_name, message_type, message_body, received_at, reply_text, reply_sent_at, reply_status
+    SELECT id, from_phone, customer_name, message_type, message_body, received_at, reply_text, reply_sent_at, reply_status, error_code, error_reason
     FROM customer_replies
-    WHERE from_phone = ? OR from_phone = ?
+    WHERE tenant_id = ? AND (from_phone = ? OR from_phone = ?)
     ORDER BY id ASC
-  `).all(enquiry.phone_e164, `+${enquiry.phone_e164}`);
+  `).all(tenantId, enquiry.phone_e164, `+${enquiry.phone_e164}`);
+
+  let enquiryNotes = [];
+  try {
+    enquiryNotes = db.prepare(`
+      SELECT n.*, u.name AS author_display_name
+      FROM enquiry_notes n
+      LEFT JOIN users u ON u.id = n.author_user_id
+      WHERE n.tenant_id = ? AND n.enquiry_id = ?
+      ORDER BY n.created_at DESC, n.id DESC
+    `).all(tenantId, id);
+  } catch (_) {}
 
   return {
     ...enquiry,
     quotes,
+    enquiry_notes: enquiryNotes,
     availability_check: availabilityCheck,
     conversation_history: messages
   };
+}
+
+function listEnquiryNotes(tenantId = 1, enquiryId) {
+  return db.prepare(`
+    SELECT n.*, COALESCE(u.name, n.author_name) AS author_display_name
+    FROM enquiry_notes n
+    LEFT JOIN users u ON u.id = n.author_user_id
+    WHERE n.tenant_id = ? AND n.enquiry_id = ?
+    ORDER BY n.created_at DESC, n.id DESC
+  `).all(Number(tenantId || 1), Number(enquiryId));
+}
+
+function addEnquiryNote(tenantId = 1, enquiryId, noteText, user = null) {
+  const resolvedTenantId = Number(tenantId || 1);
+  const cleanText = String(noteText || "").trim();
+  if (!cleanText) throw new Error("Note text is required.");
+  const enq = db.prepare("SELECT id FROM booking_enquiries WHERE tenant_id = ? AND id = ?").get(resolvedTenantId, Number(enquiryId));
+  if (!enq) throw new Error("Enquiry not found.");
+
+  const authorId = user?.id || "staff";
+  const authorName = user?.name || user?.email || "Staff";
+
+  const res = db.prepare(`
+    INSERT INTO enquiry_notes (tenant_id, enquiry_id, author_user_id, author_name, note_text, created_at)
+    VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())
+  `).run(resolvedTenantId, Number(enquiryId), String(authorId), String(authorName), cleanText);
+
+  db.prepare(`
+    UPDATE booking_enquiries
+    SET first_response_at = COALESCE(first_response_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP
+    WHERE tenant_id = ? AND id = ?
+  `).run(resolvedTenantId, Number(enquiryId));
+
+  writeAuditLog(db, {
+    tenantId: resolvedTenantId,
+    actorUserId: authorId,
+    action: "ENQUIRY_NOTE_ADDED",
+    entityType: "ENQUIRY",
+    entityId: String(enquiryId),
+    metadata: { noteId: res.lastInsertRowid }
+  });
+
+  return db.prepare("SELECT * FROM enquiry_notes WHERE id = ?").get(res.lastInsertRowid);
 }
 
 /**
@@ -334,7 +414,7 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
     throw new Error("Enquiry not found.");
   }
 
-  const ALLOWED_STATUSES = ["NEW", "QUALIFIED", "QUOTED", "WON", "CONFIRMED", "LOST", "CANCELLED"];
+  const ALLOWED_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED", "NEGOTIATING", "WON", "CONFIRMED", "LOST", "CANCELLED"];
   let newStatus = existing.status;
 
   if (data.status) {
@@ -342,7 +422,6 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
     if (!ALLOWED_STATUSES.includes(s)) {
       throw new Error(`Invalid status '${data.status}'. Allowed: ${ALLOWED_STATUSES.join(", ")}`);
     }
-    // Section 9.1: "Only staff can mark an enquiry Won in Phase 1; require a note or reason if marked Lost."
     if (s === "LOST" && !data.lost_reason && !data.notes && !existing.lost_reason && !existing.notes) {
       throw new Error("A reason or note is required when marking an enquiry as LOST.");
     }
@@ -353,15 +432,21 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
   const follow_up_at = data.follow_up_at !== undefined ? (data.follow_up_at || null) : existing.follow_up_at;
   const notes = data.notes !== undefined ? String(data.notes) : existing.notes;
   const lost_reason = data.lost_reason !== undefined ? String(data.lost_reason) : existing.lost_reason;
-  const room_type_id = data.room_type_id !== undefined ? Number(data.room_type_id) : existing.room_type_id;
+  const room_type_id = data.room_type_id !== undefined ? (data.room_type_id ? Number(data.room_type_id) : null) : existing.room_type_id;
+  const check_in = data.check_in !== undefined ? String(data.check_in).slice(0, 10) : existing.check_in;
+  const check_out = data.check_out !== undefined ? String(data.check_out).slice(0, 10) : existing.check_out;
+  const adults = data.adults !== undefined ? Math.max(1, Number(data.adults) || 1) : existing.adults;
+  const children = data.children !== undefined ? Math.max(0, Number(data.children) || 0) : existing.children;
+  const rooms_requested = data.rooms_requested !== undefined ? Math.max(1, Number(data.rooms_requested) || 1) : existing.rooms_requested;
+  const room_preference = data.room_preference !== undefined ? (data.room_preference || null) : existing.room_preference;
 
   const isConfirmingNewRoomBooking =
     (newStatus === "WON" || newStatus === "CONFIRMED") &&
     existing.status !== "WON" &&
     existing.status !== "CONFIRMED" &&
     room_type_id &&
-    existing.check_in &&
-    existing.check_out;
+    check_in &&
+    check_out;
 
   db.prepare("START TRANSACTION").run();
   try {
@@ -371,9 +456,9 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
       const avail = hospAvail.checkRoomAvailability(
         existing.property_id || 1,
         room_type_id,
-        existing.check_in,
-        existing.check_out,
-        existing.rooms_requested || 1,
+        check_in,
+        check_out,
+        rooms_requested || 1,
         tenantId
       );
       if (!avail.available) {
@@ -386,9 +471,18 @@ function updateEnquiry(tenantId = 1, id, data = {}, userId = "system") {
 
     db.prepare(`
       UPDATE booking_enquiries
-      SET status = ?, assigned_to = ?, follow_up_at = ?, notes = ?, lost_reason = ?, room_type_id = ?, updated_at = CURRENT_TIMESTAMP
+      SET status = ?, assigned_to = ?, follow_up_at = ?, notes = ?, lost_reason = ?,
+          room_type_id = ?, check_in = ?, check_out = ?, adults = ?, children = ?,
+          rooms_requested = ?, room_preference = ?,
+          first_response_at = CASE WHEN ? != 'NEW' AND first_response_at IS NULL THEN CURRENT_TIMESTAMP ELSE first_response_at END,
+          updated_at = CURRENT_TIMESTAMP
       WHERE tenant_id = ? AND id = ?
-    `).run(newStatus, assigned_to, follow_up_at, notes, lost_reason, room_type_id, tenantId, id);
+    `).run(
+      newStatus, assigned_to, follow_up_at, notes, lost_reason,
+      room_type_id, check_in, check_out, adults, children,
+      rooms_requested, room_preference,
+      newStatus, tenantId, id
+    );
 
     db.prepare("COMMIT").run();
   } catch (err) {
@@ -623,14 +717,27 @@ function syncWonEnquiryToFulfillmentAndCrm(tenantId = 1, enquiryId) {
 /**
  * Tenant Dashboard Summary (PRD Section 8: GET /api/v1/dashboard/summary)
  */
-function getDashboardSummary(tenantId = 1, user = null) {
+function getDashboardSummary(tenantId = 1, user = null, options = {}) {
   // isWorkspaceAdmin imported at module top
   const isNonAdmin = Boolean(user) && !isWorkspaceAdmin(user);
   const userFilterSql = isNonAdmin ? " AND (assigned_to = ? OR assigned_to = ?)" : "";
   const userFilterParams = isNonAdmin ? [user.id, user.name || user.id] : [];
 
+  const dateFrom = options?.dateFrom ? String(options.dateFrom).trim() : "";
+  const dateTo = options?.dateTo ? String(options.dateTo).trim() : "";
+  let enqDateSql = "";
+  const enqDateParams = [];
+  if (dateFrom) {
+    enqDateSql += " AND created_at >= ?";
+    enqDateParams.push(`${dateFrom} 00:00:00`);
+  }
+  if (dateTo) {
+    enqDateSql += " AND created_at <= ?";
+    enqDateParams.push(`${dateTo} 23:59:59`);
+  }
+
   // Counts by status
-  const statuses = ["NEW", "QUALIFIED", "QUOTED", "WON", "CONFIRMED", "LOST", "CANCELLED"];
+  const statuses = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED", "NEGOTIATING", "WON", "CONFIRMED", "LOST", "CANCELLED"];
   const counts = { TOTAL: 0 };
   for (const s of statuses) {
     counts[s] = 0;
@@ -639,9 +746,9 @@ function getDashboardSummary(tenantId = 1, user = null) {
   const rows = db.prepare(`
     SELECT status, COUNT(*) as c 
     FROM booking_enquiries 
-    WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ${userFilterSql}
+    WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ${userFilterSql} ${enqDateSql}
     GROUP BY status
-  `).all(tenantId, ...userFilterParams);
+  `).all(tenantId, ...userFilterParams, ...enqDateParams);
 
   let total = 0;
   for (const r of rows) {
@@ -866,6 +973,101 @@ function getDashboardSummary(tenantId = 1, user = null) {
     WHERE r.tenant_id = ? AND r.active = 1
   `).all(todayStr, tenantId);
 
+  // MVP 6.1: Submissions by UTM Source, Team Member Assignments, and First Response Time
+  let submissionsSummary = { total: 0, byUtmSource: [], byChannel: [] };
+  let ownerAssignments = [];
+  let unassignedCount = 0;
+  let firstResponseTime = { avgMinutes: 0, medianMinutes: 0, sampleSize: 0 };
+
+  try {
+    let subDateSql = "";
+    const subParams = [tenantId];
+    if (dateFrom) {
+      subDateSql += " AND created_at >= ?";
+      subParams.push(`${dateFrom} 00:00:00`);
+    }
+    if (dateTo) {
+      subDateSql += " AND created_at <= ?";
+      subParams.push(`${dateTo} 23:59:59`);
+    }
+    const subTotal = db.prepare(`SELECT COUNT(*) AS c FROM form_submissions WHERE tenant_id = ? ${subDateSql}`).get(...subParams)?.c || 0;
+    const utmRows = db.prepare(`
+      SELECT COALESCE(NULLIF(utm_source, ''), 'Direct / Organic') AS utm_source, COUNT(*) AS count
+      FROM form_submissions
+      WHERE tenant_id = ? ${subDateSql}
+      GROUP BY COALESCE(NULLIF(utm_source, ''), 'Direct / Organic')
+      ORDER BY count DESC
+    `).all(...subParams);
+    const channelRows = db.prepare(`
+      SELECT COALESCE(NULLIF(source_channel, ''), 'DIRECT') AS channel, COUNT(*) AS count
+      FROM booking_enquiries
+      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ${userFilterSql} ${enqDateSql}
+      GROUP BY COALESCE(NULLIF(source_channel, ''), 'DIRECT')
+      ORDER BY count DESC
+    `).all(tenantId, ...userFilterParams, ...enqDateParams);
+    submissionsSummary = { total: Number(subTotal || 0), byUtmSource: utmRows, byChannel: channelRows };
+  } catch (_) {}
+
+  try {
+    const assignRows = db.prepare(`
+      SELECT e.assigned_to AS user_id,
+             COALESCE(NULLIF(u.name, ''), NULLIF(e.assigned_to, ''), 'Unassigned') AS owner_name,
+             COUNT(*) AS count
+      FROM booking_enquiries e
+      LEFT JOIN users u ON u.id = e.assigned_to
+      WHERE e.tenant_id = ? AND COALESCE(e.delete_status, 0) = 0 ${enqDateSql.replace(/created_at/g, "e.created_at")}
+      GROUP BY e.assigned_to, owner_name
+      ORDER BY count DESC
+    `).all(tenantId, ...enqDateParams);
+    for (const ar of assignRows) {
+      if (!ar.user_id) {
+        unassignedCount += Number(ar.count || 0);
+      } else {
+        ownerAssignments.push({ user_id: ar.user_id, owner_name: ar.owner_name, count: Number(ar.count || 0) });
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const frtSamples = [];
+    const replySamples = db.prepare(`
+      SELECT TIMESTAMPDIFF(SECOND, received_at, reply_sent_at) / 60.0 AS diff_min
+      FROM customer_replies
+      WHERE tenant_id = ? AND message_type != 'outbound' AND reply_sent_at IS NOT NULL AND reply_sent_at >= received_at
+        ${dateFrom ? "AND received_at >= ?" : ""}
+        ${dateTo ? "AND received_at <= ?" : ""}
+      LIMIT 500
+    `).all(
+      tenantId,
+      ...(dateFrom ? [`${dateFrom} 00:00:00`] : []),
+      ...(dateTo ? [`${dateTo} 23:59:59`] : [])
+    );
+    for (const r of replySamples) {
+      if (r.diff_min !== null && Number.isFinite(Number(r.diff_min))) frtSamples.push(Number(r.diff_min));
+    }
+    const enqSamples = db.prepare(`
+      SELECT TIMESTAMPDIFF(SECOND, created_at, first_response_at) / 60.0 AS diff_min
+      FROM booking_enquiries
+      WHERE tenant_id = ? AND first_response_at IS NOT NULL AND first_response_at >= created_at
+        ${enqDateSql}
+      LIMIT 500
+    `).all(tenantId, ...enqDateParams);
+    for (const r of enqSamples) {
+      if (r.diff_min !== null && Number.isFinite(Number(r.diff_min))) frtSamples.push(Number(r.diff_min));
+    }
+    if (frtSamples.length > 0) {
+      frtSamples.sort((a, b) => a - b);
+      const sum = frtSamples.reduce((a, b) => a + b, 0);
+      const mid = Math.floor(frtSamples.length / 2);
+      const median = frtSamples.length % 2 === 0 ? (frtSamples[mid - 1] + frtSamples[mid]) / 2 : frtSamples[mid];
+      firstResponseTime = {
+        avgMinutes: Number((sum / frtSamples.length).toFixed(1)),
+        medianMinutes: Number(median.toFixed(1)),
+        sampleSize: frtSamples.length
+      };
+    }
+  } catch (_) {}
+
   return {
     counts,
     financial: {
@@ -878,6 +1080,10 @@ function getDashboardSummary(tenantId = 1, user = null) {
       avg_quote_value: Math.round(financial?.avg_quote_value || 0)
     },
     conversion_rate: conversionRate,
+    submissions: submissionsSummary,
+    assignments: ownerAssignments,
+    unassigned_count: unassignedCount,
+    first_response_time: firstResponseTime,
     upcoming_checkins: upcomingCheckins,
     recent_enquiries: recentEnquiries,
     room_types: roomTypes
@@ -891,6 +1097,8 @@ export {
   listEnquiries,
   getEnquiryById,
   updateEnquiry,
+  listEnquiryNotes,
+  addEnquiryNote,
   getDashboardSummary,
   syncWonEnquiryToFulfillmentAndCrm
 };
@@ -902,6 +1110,8 @@ export default {
   listEnquiries,
   getEnquiryById,
   updateEnquiry,
+  listEnquiryNotes,
+  addEnquiryNote,
   getDashboardSummary,
   syncWonEnquiryToFulfillmentAndCrm
 };

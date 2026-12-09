@@ -33,6 +33,7 @@ import {
 // Code-split dynamic page imports with deployment chunk-mismatch auto-recovery
 const DashboardPage = lazyWithRetry(() => import('../pages/DashboardPage'));
 const EnquiriesPage = lazyWithRetry(() => import('../pages/EnquiriesPage'));
+const FormsPage = lazyWithRetry(() => import('../pages/FormsPage'));
 const FlowBuilderPage = lazyWithRetry(() => import('../pages/FlowBuilderPage'));
 const InboxPage = lazyWithRetry(() => import('../pages/InboxPage'));
 const AutomationStudio = lazyWithRetry(() => import('../features/automation/AutomationStudio'));
@@ -114,6 +115,18 @@ export const PAGE_REGISTRY = {
     description: 'Manage guest contacts, reservation inquiries, stage transitions, and quotation statuses.',
     adminOnly: false,
     component: EnquiriesPage
+  },
+  forms: {
+    id: 'forms',
+    title: 'Forms & Lead Capture',
+    module: 'CRM',
+    group: 'Operations & Messaging',
+    badge: 'Embed',
+    badgeTone: 'green',
+    icon: FileSpreadsheet,
+    description: 'Visual form builder, hosted /f/:tenant/:slug URLs, website embeds, and UTM CTA campaign links.',
+    adminOnly: false,
+    component: FormsPage
   },
   flows: {
     id: 'flows',

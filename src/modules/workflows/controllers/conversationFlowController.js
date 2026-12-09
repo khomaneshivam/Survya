@@ -11,6 +11,7 @@ import flowAnalyticsService from "../services/workflow/flowAnalyticsService.js";
 import workflowTriggerService from "../services/workflow/workflowTriggerService.js";
 import { listNodeDefinitions } from "../engine/nodeRegistry.js";
 import dagEngine from "../engine/dagEngine.js";
+import { db, writeAuditLog } from "../../../shared/index.js";
 
 function requireEnabledAiFlowBuilder(res) {
   try {
@@ -150,6 +151,15 @@ async function createFlow(req, res) {
     const tenantId = req.user?.tenant_id || 1;
     const user = req.user || { id: "admin", name: "Administrator" };
     const result = flowService.createFlow({ ...req.body, tenant_id: tenantId }, user);
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: user.id,
+      action: "WORKFLOW_CREATED",
+      entityType: "FLOW",
+      entityId: String(result.flow?.id || ""),
+      metadata: { name: result.flow?.name },
+      ipAddress: req.ip || null
+    });
     return res.status(201).json({
       success: true,
       flow: result.flow,
@@ -167,6 +177,15 @@ async function updateFlow(req, res) {
     const user = req.user || { id: "admin", name: "Administrator" };
     const flowId = req.params.id;
     const data = flowService.updateFlow(flowId, req.body, user, tenantId);
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: user.id,
+      action: "WORKFLOW_UPDATED",
+      entityType: "FLOW",
+      entityId: String(flowId),
+      metadata: { name: req.body?.name },
+      ipAddress: req.ip || null
+    });
     return res.json({ success: true, ...data });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
@@ -179,6 +198,15 @@ async function saveFlowDraft(req, res) {
     const user = req.user || { id: "admin", name: "Administrator" };
     const flowId = req.params.id;
     const data = flowService.saveFlowDraft(flowId, req.body, user, tenantId);
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: user.id,
+      action: "WORKFLOW_DRAFT_SAVED",
+      entityType: "FLOW",
+      entityId: String(flowId),
+      metadata: { nodeCount: Array.isArray(req.body?.nodes) ? req.body.nodes.length : undefined },
+      ipAddress: req.ip || null
+    });
     return res.json({ success: true, message: "Flow draft saved successfully", ...data });
   } catch (err) {
     return res.status(400).json({ success: false, error: err.message });
@@ -202,6 +230,15 @@ async function publishFlow(req, res) {
     const user = req.user || { id: "admin", name: "Administrator" };
     const flowId = req.params.id;
     const data = flowService.publishFlow(flowId, user, tenantId);
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: user.id,
+      action: "WORKFLOW_PUBLISHED",
+      entityType: "FLOW",
+      entityId: String(flowId),
+      metadata: { versionNumber: data?.version?.version_number },
+      ipAddress: req.ip || null
+    });
     return res.json({ success: true, message: "Flow published successfully", ...data });
   } catch (err) {
     return res.status(400).json({
