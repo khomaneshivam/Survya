@@ -158,7 +158,13 @@ const TABLE_SCHEMAS = {
   "ecom_sales_invoices": "CREATE TABLE IF NOT EXISTS `ecom_sales_invoices` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `store_id` bigint NOT NULL,\n  `transaction_id` bigint NOT NULL,\n  `invoice_number` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `invoice_date` date NOT NULL,\n  `seller_gstin` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `seller_state_code` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `buyer_name` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `buyer_gstin` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `buyer_state_code` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `taxable_amount` double NOT NULL DEFAULT '0',\n  `cgst_amount` double NOT NULL DEFAULT '0',\n  `sgst_amount` double NOT NULL DEFAULT '0',\n  `igst_amount` double NOT NULL DEFAULT '0',\n  `shipping_amount` double NOT NULL DEFAULT '0',\n  `discount_amount` double NOT NULL DEFAULT '0',\n  `grand_total` double NOT NULL DEFAULT '0',\n  `snapshot_json` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `status` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ISSUED',\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_ecom_inv_num` (`tenant_id`, `store_id`, `invoice_number`),\n  UNIQUE KEY `uniq_ecom_inv_txn` (`transaction_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "ecom_credit_notes": "CREATE TABLE IF NOT EXISTS `ecom_credit_notes` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `store_id` bigint NOT NULL,\n  `sales_invoice_id` bigint DEFAULT NULL,\n  `transaction_id` bigint NOT NULL,\n  `return_id` bigint DEFAULT NULL,\n  `credit_note_number` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `credit_date` date NOT NULL,\n  `taxable_amount` double NOT NULL DEFAULT '0',\n  `cgst_amount` double NOT NULL DEFAULT '0',\n  `sgst_amount` double NOT NULL DEFAULT '0',\n  `igst_amount` double NOT NULL DEFAULT '0',\n  `total_amount` double NOT NULL DEFAULT '0',\n  `reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `snapshot_json` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uniq_ecom_cn_num` (`tenant_id`, `store_id`, `credit_note_number`),\n  KEY `idx_ecom_cn_txn` (`tenant_id`, `transaction_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "ecom_expenses": "CREATE TABLE IF NOT EXISTS `ecom_expenses` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `store_id` bigint NOT NULL,\n  `category` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `title` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `vendor_name` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `amount` double NOT NULL,\n  `gst_input_amount` double NOT NULL DEFAULT '0',\n  `expense_date` date NOT NULL,\n  `payment_mode` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT 'BANK_TRANSFER',\n  `reference_no` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `notes` text COLLATE utf8mb4_unicode_ci,\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `created_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_ecom_exp_store` (`tenant_id`, `store_id`, `expense_date`, `delete_status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
-  "ecom_store_events": "CREATE TABLE IF NOT EXISTS `ecom_store_events` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `store_id` bigint NOT NULL,\n  `event_type` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `session_token` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `catalog_item_id` bigint DEFAULT NULL,\n  `variant_id` bigint DEFAULT NULL,\n  `transaction_id` bigint DEFAULT NULL,\n  `chat_link_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_source` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_campaign` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `wa_agent_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `monetary_value` double NOT NULL DEFAULT '0',\n  `metadata_json` json DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_ecom_evt_store` (`tenant_id`, `store_id`, `event_type`, `created_at`),\n  KEY `idx_ecom_evt_link` (`tenant_id`, `chat_link_id`, `event_type`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+  "ecom_store_events": "CREATE TABLE IF NOT EXISTS `ecom_store_events` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `store_id` bigint NOT NULL,\n  `event_type` varchar(48) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `session_token` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `catalog_item_id` bigint DEFAULT NULL,\n  `variant_id` bigint DEFAULT NULL,\n  `transaction_id` bigint DEFAULT NULL,\n  `chat_link_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_source` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_campaign` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `wa_agent_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `monetary_value` double NOT NULL DEFAULT '0',\n  `metadata_json` json DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_ecom_evt_store` (`tenant_id`, `store_id`, `event_type`, `created_at`),\n  KEY `idx_ecom_evt_link` (`tenant_id`, `chat_link_id`, `event_type`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "consent_events": "CREATE TABLE IF NOT EXISTS `consent_events` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `contact_id` bigint DEFAULT NULL,\n  `phone_e164` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `channel` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'WHATSAPP',\n  `status` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'OPTED_IN',\n  `source` varchar(96) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'FORM_SUBMIT',\n  `ip_or_wamid` varchar(160) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `notes` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_consent_evt_tenant_phone` (`tenant_id`, `phone_e164`, `channel`, `created_at`),\n  KEY `idx_consent_evt_contact` (`tenant_id`, `contact_id`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "forms": "CREATE TABLE IF NOT EXISTS `forms` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `name` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `slug` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `description` text COLLATE utf8mb4_unicode_ci,\n  `domain_type` varchar(48) COLLATE utf8mb4_unicode_ci DEFAULT 'GENERAL',\n  `status` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'DRAFT',\n  `fields_json` json DEFAULT NULL,\n  `settings_json` json DEFAULT NULL,\n  `theme_json` json DEFAULT NULL,\n  `default_pipeline_id` bigint DEFAULT NULL,\n  `default_owner_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `submission_count` int NOT NULL DEFAULT '0',\n  `created_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `updated_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `active_status` tinyint(1) NOT NULL DEFAULT '1',\n  `delete_status` tinyint(1) NOT NULL DEFAULT '0',\n  `deleted_at` datetime DEFAULT NULL,\n  `deleted_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_forms_tenant_slug` (`tenant_id`, `slug`),\n  KEY `idx_forms_tenant_status` (`tenant_id`, `status`, `delete_status`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "form_submissions": "CREATE TABLE IF NOT EXISTS `form_submissions` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `form_id` bigint NOT NULL,\n  `contact_id` bigint DEFAULT NULL,\n  `enquiry_id` bigint DEFAULT NULL,\n  `answers_json` json DEFAULT NULL,\n  `utm_source` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_medium` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_campaign` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `utm_content` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `cta_id` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `referrer_url` varchar(512) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `ip_address` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `user_agent` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `consent_recorded` tinyint(1) NOT NULL DEFAULT '0',\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_form_sub_tenant_form` (`tenant_id`, `form_id`, `created_at`),\n  KEY `idx_form_sub_contact` (`tenant_id`, `contact_id`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "enquiry_notes": "CREATE TABLE IF NOT EXISTS `enquiry_notes` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `enquiry_id` bigint NOT NULL,\n  `author_user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `author_name` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `note_text` text COLLATE utf8mb4_unicode_ci NOT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_enq_notes_lookup` (`tenant_id`, `enquiry_id`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "crm_tasks": "CREATE TABLE IF NOT EXISTS `crm_tasks` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `title` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `description` text COLLATE utf8mb4_unicode_ci,\n  `contact_id` bigint DEFAULT NULL,\n  `enquiry_id` bigint DEFAULT NULL,\n  `assigned_to` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `status` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'OPEN',\n  `priority` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'NORMAL',\n  `due_at` datetime DEFAULT NULL,\n  `completed_at` datetime DEFAULT NULL,\n  `created_by` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_crm_tasks_tenant_status` (`tenant_id`, `status`, `assigned_to`, `due_at`),\n  KEY `idx_crm_tasks_contact` (`tenant_id`, `contact_id`),\n  KEY `idx_crm_tasks_enquiry` (`tenant_id`, `enquiry_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+  "team_notifications": "CREATE TABLE IF NOT EXISTS `team_notifications` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint NOT NULL DEFAULT '1',\n  `user_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `title` varchar(200) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `message` text COLLATE utf8mb4_unicode_ci NOT NULL,\n  `channel` varchar(24) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'IN_APP',\n  `entity_type` varchar(48) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `entity_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `is_read` tinyint(1) NOT NULL DEFAULT '0',\n  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_team_notif_tenant` (`tenant_id`, `user_id`, `is_read`, `created_at`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
 };
 
 const INDEXES = [
@@ -298,7 +304,8 @@ const INDEXES = [
   "CREATE INDEX idx_templates_tenant_name_lang ON templates (tenant_id, name(128), language(32))",
   "CREATE INDEX idx_utxn_store_stage ON universal_transactions (tenant_id, store_id, fulfillment_stage, created_at)",
   "CREATE INDEX idx_utxni_variant ON universal_transaction_items (tenant_id, variant_id)",
-  "CREATE INDEX idx_chold_variant ON catalog_inventory_holds (tenant_id, variant_id, status, expires_at)"
+  "CREATE INDEX idx_chold_variant ON catalog_inventory_holds (tenant_id, variant_id, status, expires_at)",
+  "CREATE INDEX idx_audit_tenant_created ON audit_logs (tenant_id, created_at)"
 ];
 
 function runColumnMigrations(db) {
@@ -537,7 +544,7 @@ function runColumnMigrations(db) {
     'templates', 'contacts', 'enquiries', 'booking_enquiries', 'crm_pipelines',
     'crm_records', 'business_entities', 'catalog_items', 'room_types',
     'catalog_addon_groups', 'catalog_addons', 'catalog_pricing_rules',
-    'chat_links', 'inapp_experiences', 'ai_knowledge_sources',
+    'chat_links', 'inapp_experiences', 'ai_knowledge_sources', 'forms',
     'master_domain_profiles', 'master_locations', 'master_categories',
     'master_units', 'master_tax_slabs', 'master_attributes',
     'master_resources', 'master_payment_modes', 'master_status_tags',
@@ -990,6 +997,84 @@ function runColumnMigrations(db) {
     ensureColumn("ecom_stores", esCols, "logo_url", "VARCHAR(512) NULL AFTER support_email");
     ensureColumn("ecom_stores", esCols, "banner_url", "VARCHAR(512) NULL AFTER logo_url");
     ensureColumn("ecom_stores", esCols, "brand_color", "VARCHAR(24) NOT NULL DEFAULT '#0F766E' AFTER banner_url");
+  } catch (e) {}
+
+  // MVP 6.1 Contacts CRM extensions (tags, custom_attributes, first/last touch UTMs, opt_out_status)
+  try {
+    const cCols = new Set(db.prepare("DESCRIBE contacts").all().map(c => c.Field));
+    ensureColumn("contacts", cCols, "tags_json", "JSON NULL");
+    ensureColumn("contacts", cCols, "custom_attributes", "JSON NULL");
+    ensureColumn("contacts", cCols, "utm_source", "VARCHAR(128) NULL");
+    ensureColumn("contacts", cCols, "utm_medium", "VARCHAR(128) NULL");
+    ensureColumn("contacts", cCols, "utm_campaign", "VARCHAR(128) NULL");
+    ensureColumn("contacts", cCols, "utm_content", "VARCHAR(128) NULL");
+    ensureColumn("contacts", cCols, "cta_id", "VARCHAR(128) NULL");
+    ensureColumn("contacts", cCols, "referrer_url", "VARCHAR(512) NULL");
+    ensureColumn("contacts", cCols, "first_touch_json", "JSON NULL");
+    ensureColumn("contacts", cCols, "last_touch_json", "JSON NULL");
+    ensureColumn("contacts", cCols, "opt_out_status", "TINYINT(1) NOT NULL DEFAULT 0");
+  } catch (e) {}
+
+  // Tenant-scoped suppressions
+  try {
+    const supCols = new Set(db.prepare("DESCRIBE contact_suppressions").all().map(c => c.Field));
+    ensureColumn("contact_suppressions", supCols, "tenant_id", "BIGINT NOT NULL DEFAULT 1 AFTER id");
+  } catch (e) {}
+
+  // Enquiry attribution & response SLA extensions
+  try {
+    const beCols = new Set(db.prepare("DESCRIBE booking_enquiries").all().map(c => c.Field));
+    ensureColumn("booking_enquiries", beCols, "utm_source", "VARCHAR(128) NULL");
+    ensureColumn("booking_enquiries", beCols, "utm_medium", "VARCHAR(128) NULL");
+    ensureColumn("booking_enquiries", beCols, "utm_campaign", "VARCHAR(128) NULL");
+    ensureColumn("booking_enquiries", beCols, "utm_content", "VARCHAR(128) NULL");
+    ensureColumn("booking_enquiries", beCols, "cta_id", "VARCHAR(128) NULL");
+    ensureColumn("booking_enquiries", beCols, "referrer_url", "VARCHAR(512) NULL");
+    ensureColumn("booking_enquiries", beCols, "source_channel", "VARCHAR(48) NULL");
+    ensureColumn("booking_enquiries", beCols, "form_submission_id", "BIGINT NULL");
+    ensureColumn("booking_enquiries", beCols, "first_response_at", "DATETIME NULL");
+  } catch (e) {}
+
+  // Quote versioning extensions
+  try {
+    const qCols = new Set(db.prepare("DESCRIBE quotes").all().map(c => c.Field));
+    ensureColumn("quotes", qCols, "version_number", "INT NOT NULL DEFAULT 1 AFTER quote_number");
+    ensureColumn("quotes", qCols, "parent_quote_id", "BIGINT NULL AFTER version_number");
+    ensureColumn("quotes", qCols, "is_latest", "TINYINT(1) NOT NULL DEFAULT 1 AFTER parent_quote_id");
+    ensureColumn("quotes", qCols, "discount_amount", "DOUBLE NOT NULL DEFAULT 0 AFTER tax_total");
+  } catch (e) {}
+
+  // Immutable audit_logs extended columns
+  try {
+    const alCols = new Set(db.prepare("DESCRIBE audit_logs").all().map(c => c.Field));
+    ensureColumn("audit_logs", alCols, "entity_type", "VARCHAR(64) NULL AFTER target_id");
+    ensureColumn("audit_logs", alCols, "entity_id", "VARCHAR(128) NULL AFTER entity_type");
+    ensureColumn("audit_logs", alCols, "metadata_json", "JSON NULL AFTER details");
+  } catch (e) {}
+
+  // Customer replies status/error tracking
+  try {
+    const crCols = new Set(db.prepare("DESCRIBE customer_replies").all().map(c => c.Field));
+    ensureColumn("customer_replies", crCols, "error_code", "VARCHAR(64) NULL");
+    ensureColumn("customer_replies", crCols, "error_reason", "VARCHAR(255) NULL");
+  } catch (e) {}
+
+  // CRM records notes & UTM extensions
+  try {
+    const recCols = new Set(db.prepare("DESCRIBE crm_records").all().map(c => c.Field));
+    ensureColumn("crm_records", recCols, "notes", "LONGTEXT NULL");
+    ensureColumn("crm_records", recCols, "utm_source", "VARCHAR(128) NULL");
+    ensureColumn("crm_records", recCols, "utm_medium", "VARCHAR(128) NULL");
+    ensureColumn("crm_records", recCols, "utm_campaign", "VARCHAR(128) NULL");
+    ensureColumn("crm_records", recCols, "utm_content", "VARCHAR(128) NULL");
+    ensureColumn("crm_records", recCols, "cta_id", "VARCHAR(128) NULL");
+    ensureColumn("crm_records", recCols, "referrer_url", "VARCHAR(512) NULL");
+  } catch (e) {}
+
+  // Chat links optional standalone form reference
+  try {
+    const clCols = new Set(db.prepare("DESCRIBE chat_links").all().map(c => c.Field));
+    ensureColumn("chat_links", clCols, "form_id", "BIGINT NULL AFTER experience_id");
   } catch (e) {}
 }
 

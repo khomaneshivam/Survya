@@ -204,6 +204,7 @@ function createLink({
   autoReplyEnabled = 1,
   autoReplyMessage,
   flowId = null,
+  formId = null,
   category = "GENERAL",
   customFields = null,
   custom_fields = null,
@@ -299,8 +300,8 @@ function createLink({
     INSERT INTO chat_links (
       id, tenant_id, user_id, phone_number_id, phone_number,
       title, slug, default_message, welcome_title, welcome_description,
-      auto_reply_enabled, auto_reply_message, flow_id, category, status, custom_fields
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
+      auto_reply_enabled, auto_reply_message, flow_id, form_id, category, status, custom_fields
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)
   `).run(
     id,
     tenantId,
@@ -315,6 +316,7 @@ function createLink({
     autoReplyEnabled ? 1 : 0,
     autoReplyMessage || "Hello! Thank you for reaching out. We have received your message and an agent will reply shortly.",
     flowId || null,
+    formId ? Number(formId) : null,
     String(category || "GENERAL").toUpperCase(),
     fieldsJson
   );
@@ -582,6 +584,7 @@ function updateLink(id, payload = {}, { tenantId = 1, userId = null, isAdmin = f
         auto_reply_enabled = COALESCE(?, auto_reply_enabled),
         auto_reply_message = COALESCE(?, auto_reply_message),
         flow_id = COALESCE(?, flow_id),
+        form_id = ?,
         category = COALESCE(?, category),
         status = COALESCE(?, status),
         custom_fields = ?,
@@ -599,6 +602,7 @@ function updateLink(id, payload = {}, { tenantId = 1, userId = null, isAdmin = f
     payload.autoReplyEnabled !== undefined ? (payload.autoReplyEnabled ? 1 : 0) : link.auto_reply_enabled,
     payload.autoReplyMessage !== undefined ? payload.autoReplyMessage : link.auto_reply_message,
     payload.flowId !== undefined ? payload.flowId : link.flow_id,
+    payload.formId !== undefined ? (payload.formId ? Number(payload.formId) : null) : (link.form_id || null),
     payload.category !== undefined ? String(payload.category).toUpperCase() : link.category,
     payload.status !== undefined ? String(payload.status).toUpperCase() : link.status,
     customFieldsJson,

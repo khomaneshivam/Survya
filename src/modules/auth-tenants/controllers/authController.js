@@ -1,14 +1,9 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { config } from "../../../shared/index.js";
-import { db } from "../../../shared/index.js";
-import { timeUtil } from "../../../shared/index.js";
-
+import { config, db, timeUtil, resolvePermissionsForUser, entitlementService, writeAuditLog } from "../../../shared/index.js";
 import { crmPipelineService } from "../../crm-inbox/index.js";
 import domainProfileService from "../services/domainProfileService.js";
-import { resolvePermissionsForUser } from "../../../shared/index.js";
-import { entitlementService } from "../../../shared/index.js";
 import { metaWhatsAppService } from "../../whatsapp/index.js";
 import billingService from "../services/billingService.js";
 
@@ -18,15 +13,21 @@ import billingService from "../services/billingService.js";
 function buildSafeUser(user, defaultWorkspaceRole = null) {
   const resolvedTenantId = user.tenant_id ? Number(user.tenant_id) : 1;
   let workspaceRole = defaultWorkspaceRole || ((user.role === "ADMIN" || user.role === "SUPER_ADMIN") ? "OWNER" : "USER");
+  let permissionOverrides = null;
   try {
     const mem = db.prepare(`
-      SELECT role FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?
+      SELECT role, role_permissions_json FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?
     `).get(user.id, resolvedTenantId);
     if (mem?.role) workspaceRole = String(mem.role).toUpperCase();
+    if (mem?.role_permissions_json) {
+      permissionOverrides = typeof mem.role_permissions_json === "string"
+        ? JSON.parse(mem.role_permissions_json)
+        : mem.role_permissions_json;
+    }
   } catch (_) {}
 
   const isPlatformAdminFlag = user.role === "SUPER_ADMIN" || (user.role === "ADMIN" && resolvedTenantId === 1);
-  const isWorkspaceAdminFlag = isPlatformAdminFlag || ["OWNER", "ADMIN", "AGENCY_ADMIN"].includes(workspaceRole);
+  const isWorkspaceAdminFlag = isPlatformAdminFlag || ["OWNER", "ADMIN", "TENANT_ADMIN", "AGENCY_ADMIN"].includes(workspaceRole);
   let domainAccess = null;
   let tenantSummary = null;
   try {
@@ -55,7 +56,8 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
   const permissions = resolvePermissionsForUser({
     role: user.role,
     workspace_role: workspaceRole,
-    is_platform_admin: isPlatformAdminFlag
+    is_platform_admin: isPlatformAdminFlag,
+    overrides: permissionOverrides
   });
 
   return {
@@ -223,6 +225,16 @@ async function register(req, res) {
     `).get(userId);
     const safeNewUser = buildSafeUser(newUserRow, "OWNER");
 
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: userId,
+      action: "AUTH_REGISTER",
+      entityType: "USER",
+      entityId: userId,
+      metadata: { email: cleanEmail, domain: selectedDomain },
+      ipAddress: req.ip || null
+    });
+
     const token = generateToken(safeNewUser);
 
     try {
@@ -284,6 +296,16 @@ async function login(req, res) {
     db.prepare("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?").run(user.id);
 
     const safeUser = buildSafeUser(user);
+
+    writeAuditLog(db, {
+      tenantId: safeUser.tenant_id,
+      actorUserId: safeUser.id,
+      action: "AUTH_LOGIN",
+      entityType: "USER",
+      entityId: safeUser.id,
+      metadata: { email: safeUser.email, workspaceRole: safeUser.workspace_role },
+      ipAddress: req.ip || null
+    });
 
     const token = generateToken(safeUser);
 

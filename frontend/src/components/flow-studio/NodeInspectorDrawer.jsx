@@ -290,7 +290,7 @@ export default function NodeInspectorDrawer({
     handleConfigChange('rules', next);
   };
 
-  const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT'].includes(node.type);
+  const isTrigger = ['START', 'TRIGGER_WHATSAPP', 'TRIGGER_EVENT', 'FORM_SUBMITTED'].includes(node.type);
   const isCtaUrlNode = ['CTA_URL', 'SEND_CTA_URL'].includes(node.type);
   const isMessage = ['SEND_MESSAGE', 'MESSAGE', 'BUTTON_MENU', 'CONFIRMATION'].includes(node.type);
   const isCtaMode = isCtaUrlNode || (isMessage && String(node.config?.messageType || '').toUpperCase() === 'CTA_URL');
@@ -664,7 +664,36 @@ export default function NodeInspectorDrawer({
             {/* 1. TRIGGER NODES */}
             {isTrigger && (
               <>
-                {node.type === 'TRIGGER_EVENT' ? (
+                <div className="form-group">
+                  <label className="form-label" style={{ fontWeight: 600, fontSize: '0.80rem' }}>Trigger Kind (Switchable)</label>
+                  <select
+                    className="form-input"
+                    value={node.type}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      onUpdateNode(node.id, {
+                        ...node,
+                        type: nextType,
+                        title: nextType === 'FORM_SUBMITTED' ? 'Form Submitted Trigger' : nextType === 'TRIGGER_EVENT' ? 'Lifecycle Event Trigger' : 'WhatsApp Keyword Trigger',
+                        config: nextType === 'FORM_SUBMITTED'
+                          ? { formId: '*' }
+                          : nextType === 'TRIGGER_EVENT'
+                            ? { eventType: 'WEBHOOK', triggerKey: `hook_${node.id}` }
+                            : { triggerType: 'KEYWORD_MATCH', keywords: ['hi', 'hello'] }
+                      });
+                    }}
+                  >
+                    <option value="TRIGGER_WHATSAPP">WhatsApp Trigger</option>
+                    <option value="FORM_SUBMITTED">Form Submitted Trigger</option>
+                    <option value="TRIGGER_EVENT">Lifecycle Event / Webhook Trigger</option>
+                  </select>
+                </div>
+
+                {node.type === 'FORM_SUBMITTED' ? (
+                  <div style={{ fontSize: '0.78rem', color: '#475569', background: '#F0FDFA', padding: '10px', borderRadius: '8px', border: '1px solid #99F6E4' }}>
+                    Configure target Form ID, Slug, or <code>*</code> in the Form ID field above to trigger this workflow on hosted or embedded form submission.
+                  </div>
+                ) : node.type === 'TRIGGER_EVENT' ? (
                   <>
                     <div className="form-group">
                       <label className="form-label" style={{ fontWeight: 600, fontSize: '0.80rem' }}>Event Trigger Type</label>

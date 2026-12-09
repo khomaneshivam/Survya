@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Sparkles
 } from 'lucide-react';
+import CustomerTimelineAndCrmPanel from '../crm/CustomerTimelineAndCrmPanel';
 
 export default function InboxCommerceDrawer({
   customerPhone,
@@ -30,6 +31,7 @@ export default function InboxCommerceDrawer({
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [drawerTab, setDrawerTab] = useState('commerce'); // 'commerce' | 'crm'
 
   // Quick Pay Modal
   const [showPayModal, setShowPayModal] = useState(false);
@@ -290,8 +292,40 @@ export default function InboxCommerceDrawer({
         </div>
       )}
 
+      {/* Drawer Tabs: Commerce vs CRM & Timeline */}
+      <div style={{ display: 'flex', borderBottom: '1px solid #EEEEF0', background: '#FAFAFB', padding: '6px 12px', gap: '6px' }}>
+        {[
+          { id: 'commerce', label: 'Commerce & Pay' },
+          { id: 'crm', label: 'CRM, Consent & Timeline' }
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setDrawerTab(t.id)}
+            style={{
+              flex: 1,
+              padding: '6px 8px',
+              borderRadius: '6px',
+              border: '1px solid',
+              borderColor: drawerTab === t.id ? '#2F5219' : '#E5E5E8',
+              background: drawerTab === t.id ? '#EDF4E6' : '#FFFFFF',
+              color: drawerTab === t.id ? '#2F5219' : '#4B5563',
+              fontSize: '0.73rem',
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
       {/* Drawer Body */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        {drawerTab === 'crm' ? (
+          <CustomerTimelineAndCrmPanel token={token} phone={customerPhone} compact />
+        ) : (
+        <>
 
         {/* 4 1-CLICK REVENUE ACTION BUTTONS */}
         <div>
@@ -519,6 +553,8 @@ export default function InboxCommerceDrawer({
           </div>
         )}
 
+        </>
+        )}
       </div>
 
       {/* QUICK PAYMENT MODAL */}

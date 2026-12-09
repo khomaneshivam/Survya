@@ -1,4 +1,4 @@
-import { db } from "../../../shared/index.js";
+import { db, writeAuditLog } from "../../../shared/index.js";
 import { sendTextMessage } from "./metaWhatsAppService.js";
 import broadcastEngine from "./broadcastEngine.js";
 import { unifiedCatalogService } from "../../studio/index.js";
@@ -200,25 +200,14 @@ function isAuthorizedStaffPhone(tenantId = 1, senderPhone = "") {
 }
 
 function logStaffAudit(tenantId, staffMember, action, targetRef, details = {}) {
-  try {
-    db.prepare(`
-      INSERT INTO audit_logs (tenant_id, user_id, action, entity_type, entity_id, details_json, created_at)
-      VALUES (?, ?, ?, 'WHATSAPP_STAFF_COMMAND', ?, ?, UTC_TIMESTAMP())
-    `).run(
-      Number(tenantId) || 1,
-      String(staffMember?.user_id || staffMember?.phone || "staff"),
-      action,
-      String(targetRef || ""),
-      JSON.stringify(details || {})
-    );
-  } catch (_) {
-    try {
-      db.prepare(`
-        INSERT INTO studio_audit_logs (tenant_id, actor_id, action, details_json, created_at)
-        VALUES (?, ?, ?, ?, UTC_TIMESTAMP())
-      `).run(Number(tenantId) || 1, String(staffMember?.phone || "staff"), action, JSON.stringify({ targetRef, ...details }));
-    } catch (_) {}
-  }
+  writeAuditLog(db, {
+    tenantId: Number(tenantId) || 1,
+    actorUserId: String(staffMember?.user_id || staffMember?.phone || "staff"),
+    action,
+    entityType: "WHATSAPP_STAFF_COMMAND",
+    entityId: String(targetRef || ""),
+    metadata: details || {}
+  });
 }
 
 async function dispatchAndLogReply({ tenantId, incomingPhoneId, cleanPhone, customerName, replyRecord, messageBody, customCredentials, sendTextFn }) {

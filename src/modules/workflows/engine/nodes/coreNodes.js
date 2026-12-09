@@ -6,6 +6,7 @@
 
 import crypto from "node:crypto";
 import dns from "dns";
+import { db, jobQueueService } from "../../../../shared/index.js";
 import { evaluateExpression,
   resolveTemplateOrValue,
   resolveConfigObject,
@@ -15,6 +16,7 @@ import { computeNextRunAt, normalizeCronExpr } from "../cronParser.js";
 import { validateUrlSecurity, validateResolvedUrlSecurity } from "../../services/workflow/nodeExecutors/webhookExecutor.js";
 import { unifiedCatalogService, emailNotificationService } from "../../../studio/index.js";
 import { metaWhatsAppService } from "../../../whatsapp/index.js";
+import { enquiryService, crmPipelineService, contactCrmService } from "../../../crm-inbox/index.js";
 
 const ALLOWED_HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH"]);
 
@@ -939,11 +941,441 @@ const SEND_WHATSAPP_NODE = {
   }
 };
 
+const FORM_SUBMITTED_NODE = {
+  type: "FORM_SUBMITTED",
+  label: "Form Submitted Trigger",
+  category: "TRIGGER",
+  inputs: [],
+  outputs: ["main"],
+  propertiesSchema: [
+    { key: "formId", label: "Form ID, Slug, or * for Any Form", type: "text", defaultValue: "*", placeholder: "* or 12 or resort-enquiry", expressionEnabled: false }
+  ],
+  async execute(ctx, inputData = {}, nodeConfig = {}) {
+    const trig = ctx.envelope?.$trigger || inputData || {};
+    return {
+      outputPort: "main",
+      data: sanitizeEnvelopeValue({
+        formId: trig.formId || nodeConfig.formId || null,
+        formSlug: trig.formSlug || null,
+        formName: trig.formName || null,
+        submissionId: trig.submissionId || null,
+        contactId: trig.contactId || null,
+        contact: trig.contact || null,
+        answers: trig.answers || trig.body || {},
+        attribution: trig.attribution || {},
+        phone: trig.contact?.phone_e164 || trig.answers?.phone || trig.phone || null
+      }),
+      varsPatch: {
+        contact_id: trig.contactId || null,
+        form_id: trig.formId || null,
+        submission_id: trig.submissionId || null,
+        utm_source: trig.attribution?.utm_source || null
+      }
+    };
+  }
+};
+
+const CREATE_LEAD_OR_ENQUIRY_NODE = {
+  type: "CREATE_LEAD_OR_ENQUIRY",
+  label: "Create Lead / Enquiry",
+  category: "ACTION",
+  inputs: ["main"],
+  outputs: ["main", "error"],
+  propertiesSchema: [
+    { key: "entityMode", label: "Create Type", type: "select", defaultValue: "ENQUIRY", options: ["ENQUIRY", "CRM_RECORD", "BOTH"] },
+    { key: "status", label: "Initial Status", type: "select", defaultValue: "NEW", options: ["NEW", "CONTACTED", "QUOTED", "NEGOTIATING", "CONFIRMED"] },
+    { key: "pipelineId", label: "CRM Pipeline ID (Optional)", type: "text", expressionEnabled: false },
+    { key: "stageKey", label: "CRM Stage Key", type: "text", defaultValue: "NEW", expressionEnabled: false },
+    { key: "notes", label: "Lead Notes", type: "textarea", placeholder: "Captured from form {{ $trigger.formName }}", expressionEnabled: true }
+  ],
+  async execute(ctx, inputData = {}, nodeConfig = {}) {
+    const tenantId = Number(ctx.tenantId || 1);
+    const envelope = ctx.envelope || {};
+    const trig = envelope.$trigger || {};
+    const answers = trig.answers || inputData?.answers || trig.body || {};
+    const contact = trig.contact || inputData?.contact || {};
+    const attribution = trig.attribution || inputData?.attribution || {};
+
+    const phone = contact.phone_e164 || answers.phone || answers.whatsapp || trig.phone || null;
+    const guestName = contact.name || answers.full_name || answers.name || answers.guest_name || "Lead";
+    const email = contact.email || answers.email || null;
+    const mode = String(nodeConfig.entityMode || "ENQUIRY").toUpperCase();
+    const initialStatus = String(nodeConfig.status || "NEW").toUpperCase();
+    const resolvedNotes = nodeConfig.notes
+      ? String(await resolveTemplateOrValue(nodeConfig.notes, envelope, { preserveType: false })).trim()
+      : `Form submission (${trig.formName || trig.formSlug || "Direct"})`;
+
+    let createdEnquiry = null;
+    let createdCrmRecord = null;
+
+    if (mode === "ENQUIRY" || mode === "BOTH") {
+      const dateRange = answers.stay_dates || answers.dates || answers.date_range || {};
+      const checkIn = answers.check_in || answers.checkIn || dateRange?.start || new Date().toISOString().slice(0, 10);
+      const checkOut = answers.check_out || answers.checkOut || dateRange?.end || checkIn;
+      const adults = Number(answers.adults || answers.guests || answers.adults_count || 2) || 2;
+      const children = Number(answers.children || answers.children_count || 0) || 0;
+
+      createdEnquiry = enquiryService.createEnquiry(tenantId, {
+        phone: phone || `910000${String(contact.id || Date.now()).slice(-6)}`,
+        guest_name: guestName,
+        email,
+        check_in: String(checkIn).slice(0, 10),
+        check_out: String(checkOut).slice(0, 10),
+        adults,
+        children,
+        rooms_requested: Number(answers.rooms_requested || answers.rooms || 1) || 1,
+        room_preference: answers.room_preference || answers.room_type || answers.product || null,
+        preferences: answers,
+        status: initialStatus,
+        notes: resolvedNotes,
+        source_channel: trig.formId ? "FORM" : "WORKFLOW",
+        utm_source: attribution.utm_source || contact.utm_source || null,
+        utm_medium: attribution.utm_medium || contact.utm_medium || null,
+        utm_campaign: attribution.utm_campaign || contact.utm_campaign || null,
+        utm_content: attribution.utm_content || contact.utm_content || null,
+        cta_id: attribution.cta_id || contact.cta_id || null,
+        referrer_url: attribution.referrer_url || contact.referrer_url || null,
+        form_submission_id: trig.submissionId || null
+      }, "workflow");
+
+      if (trig.workflowOutcome && createdEnquiry?.id) {
+        trig.workflowOutcome.createdEnquiryId = createdEnquiry.id;
+      }
+    }
+
+    if (mode === "CRM_RECORD" || mode === "BOTH") {
+      createdCrmRecord = crmPipelineService.createRecord({
+        tenantId,
+        pipelineId: nodeConfig.pipelineId ? Number(nodeConfig.pipelineId) : (trig.defaultPipelineId || null),
+        contactPhone: phone || "",
+        contactName: guestName,
+        contactEmail: email,
+        stageKey: nodeConfig.stageKey || "NEW",
+        leadScore: Number(answers.lead_score || 10),
+        dealValue: Number(answers.budget || answers.deal_value || 0) || 0,
+        tags: contact.tags || [],
+        customAttributes: answers,
+        notes: resolvedNotes,
+        utm_source: attribution.utm_source || null,
+        utm_medium: attribution.utm_medium || null,
+        utm_campaign: attribution.utm_campaign || null,
+        utm_content: attribution.utm_content || null,
+        cta_id: attribution.cta_id || null,
+        referrer_url: attribution.referrer_url || null,
+        userId: "workflow"
+      });
+    }
+
+    return {
+      outputPort: "main",
+      data: sanitizeEnvelopeValue({
+        enquiry: createdEnquiry,
+        enquiryId: createdEnquiry?.id || null,
+        crmRecord: createdCrmRecord,
+        crmRecordId: createdCrmRecord?.id || null
+      }),
+      varsPatch: {
+        enquiryId: createdEnquiry?.id || envelope.$vars?.enquiryId || null,
+        crmRecordId: createdCrmRecord?.id || envelope.$vars?.crmRecordId || null
+      }
+    };
+  }
+};
+
+const CREATE_TASK_NODE = {
+  type: "CREATE_TASK",
+  label: "Create Follow-up Task",
+  category: "ACTION",
+  inputs: ["main"],
+  outputs: ["main", "error"],
+  propertiesSchema: [
+    { key: "title", label: "Task Title", type: "text", defaultValue: "Follow up on new lead", expressionEnabled: true },
+    { key: "description", label: "Task Description", type: "textarea", expressionEnabled: true },
+    { key: "priority", label: "Priority", type: "select", defaultValue: "HIGH", options: ["LOW", "NORMAL", "HIGH", "URGENT"] },
+    { key: "assignedTo", label: "Assign User ID (Optional)", type: "text", expressionEnabled: true },
+    { key: "dueInMinutes", label: "Due In Minutes", type: "number", defaultValue: 60 }
+  ],
+  async execute(ctx, inputData = {}, nodeConfig = {}) {
+    const tenantId = Number(ctx.tenantId || 1);
+    const envelope = ctx.envelope || {};
+    const trig = envelope.$trigger || {};
+    const title = String(await resolveTemplateOrValue(nodeConfig.title || "Follow up with customer", envelope, { preserveType: false })).trim();
+    const description = nodeConfig.description
+      ? String(await resolveTemplateOrValue(nodeConfig.description, envelope, { preserveType: false })).trim()
+      : null;
+    const assignedTo = nodeConfig.assignedTo
+      ? String(await resolveTemplateOrValue(nodeConfig.assignedTo, envelope, { preserveType: false })).trim() || null
+      : (envelope.$vars?.assigned_owner_id || null);
+
+    const dueMins = Number(nodeConfig.dueInMinutes || 0);
+    const dueAt = dueMins > 0
+      ? new Date(Date.now() + dueMins * 60000).toISOString().slice(0, 19).replace("T", " ")
+      : null;
+
+    const enquiryId = envelope.$vars?.enquiryId || inputData?.enquiryId || trig.workflowOutcome?.createdEnquiryId || null;
+    const contactId = trig.contactId || envelope.$vars?.contact_id || null;
+
+    const task = contactCrmService.createTask(tenantId, {
+      title,
+      description,
+      contact_id: contactId,
+      enquiry_id: enquiryId,
+      assigned_to: assignedTo,
+      priority: nodeConfig.priority || "NORMAL",
+      due_at: dueAt
+    }, "workflow");
+
+    if (trig.workflowOutcome && Array.isArray(trig.workflowOutcome.createdTaskIds) && task?.id) {
+      trig.workflowOutcome.createdTaskIds.push(task.id);
+    }
+
+    return {
+      outputPort: "main",
+      data: sanitizeEnvelopeValue({ task, taskId: task?.id || null }),
+      varsPatch: { lastTaskId: task?.id || null }
+    };
+  }
+};
+
+const ASSIGN_OWNER_NODE = {
+  type: "ASSIGN_OWNER",
+  label: "Assign Team Owner",
+  category: "ACTION",
+  inputs: ["main"],
+  outputs: ["main", "error"],
+  propertiesSchema: [
+    { key: "mode", label: "Assignment Mode", type: "select", defaultValue: "ROUND_ROBIN", options: ["ROUND_ROBIN", "SPECIFIC"] },
+    { key: "userId", label: "Specific User ID (when SPECIFIC)", type: "text", expressionEnabled: true },
+    { key: "roles", label: "Eligible Roles (comma-separated)", type: "text", defaultValue: "AGENT,MANAGER" }
+  ],
+  async execute(ctx, inputData = {}, nodeConfig = {}) {
+    const tenantId = Number(ctx.tenantId || 1);
+    const envelope = ctx.envelope || {};
+    const trig = envelope.$trigger || {};
+    const mode = String(nodeConfig.mode || (nodeConfig.userId ? "SPECIFIC" : "ROUND_ROBIN")).toUpperCase();
+
+    let chosenUser = null;
+    if (mode === "SPECIFIC" && nodeConfig.userId) {
+      const targetUid = String(await resolveTemplateOrValue(nodeConfig.userId, envelope, { preserveType: false })).trim();
+      chosenUser = db.prepare(`
+        SELECT u.id, u.name, u.email, COALESCE(m.role, u.role) AS workspace_role
+        FROM users u
+        LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
+        WHERE u.id = ? AND (u.tenant_id = ? OR m.tenant_id = ?) AND COALESCE(u.delete_status, 0) = 0 AND u.status = 'ACTIVE'
+        LIMIT 1
+      `).get(tenantId, targetUid, tenantId, tenantId);
+    }
+
+    if (!chosenUser) {
+      const roleTokens = String(nodeConfig.roles || "AGENT,MANAGER,USER")
+        .split(",")
+        .map((r) => r.trim().toUpperCase())
+        .filter(Boolean);
+      const roleSet = new Set(roleTokens);
+
+      const candidates = db.prepare(`
+        SELECT u.id, u.name, u.email,
+               COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'AGENT' END) AS workspace_role
+        FROM users u
+        LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
+        WHERE (u.tenant_id = ? OR m.tenant_id = ?)
+          AND COALESCE(u.delete_status, 0) = 0
+          AND COALESCE(u.active_status, 1) = 1
+          AND u.status = 'ACTIVE'
+        ORDER BY u.created_at ASC, u.id ASC
+      `).all(tenantId, tenantId, tenantId);
+
+      const pool = candidates.filter((c) => roleSet.has(String(c.workspace_role || "").toUpperCase()));
+      const finalPool = pool.length > 0 ? pool : candidates;
+      if (finalPool.length === 0) {
+        throw new Error("No active workspace team members found for owner assignment.");
+      }
+
+      // Atomic round-robin index persisted in tenant_settings
+      const settingKey = "crm_round_robin_cursor";
+      const prevRow = db.prepare("SELECT setting_value FROM tenant_settings WHERE tenant_id = ? AND setting_key = ?").get(tenantId, settingKey);
+      const nextIdx = (Number(prevRow?.setting_value || -1) + 1) % finalPool.length;
+      chosenUser = finalPool[nextIdx];
+      db.prepare(`
+        INSERT INTO tenant_settings (tenant_id, setting_key, setting_value)
+        VALUES (?, ?, ?)
+        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), updated_at = CURRENT_TIMESTAMP
+      `).run(tenantId, settingKey, String(nextIdx));
+    }
+
+    const enquiryId = envelope.$vars?.enquiryId || inputData?.enquiryId || trig.workflowOutcome?.createdEnquiryId || null;
+    const crmRecordId = envelope.$vars?.crmRecordId || inputData?.crmRecordId || null;
+    const taskId = envelope.$vars?.lastTaskId || inputData?.taskId || null;
+
+    if (enquiryId) {
+      db.prepare("UPDATE booking_enquiries SET assigned_to = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?")
+        .run(chosenUser.id, enquiryId, tenantId);
+    }
+    if (crmRecordId) {
+      db.prepare("UPDATE crm_records SET assigned_user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND tenant_id = ?")
+        .run(chosenUser.id, crmRecordId, tenantId);
+    }
+    if (taskId) {
+      db.prepare("UPDATE crm_tasks SET assigned_to = ?, updated_at = UTC_TIMESTAMP() WHERE id = ? AND tenant_id = ?")
+        .run(chosenUser.id, taskId, tenantId);
+    }
+    if (trig.workflowOutcome) {
+      trig.workflowOutcome.assignedOwnerId = chosenUser.id;
+      trig.workflowOutcome.assignedOwnerName = chosenUser.name;
+    }
+
+    return {
+      outputPort: "main",
+      data: sanitizeEnvelopeValue({
+        assignedOwnerId: chosenUser.id,
+        assignedOwnerName: chosenUser.name,
+        assignedOwnerEmail: chosenUser.email,
+        workspaceRole: chosenUser.workspace_role,
+        enquiryId,
+        crmRecordId,
+        taskId
+      }),
+      varsPatch: {
+        assigned_owner_id: chosenUser.id,
+        assigned_owner_name: chosenUser.name
+      }
+    };
+  }
+};
+
+const NOTIFY_TEAM_NODE = {
+  type: "NOTIFY_TEAM",
+  label: "Notify Team",
+  category: "ACTION",
+  inputs: ["main"],
+  outputs: ["main", "error"],
+  propertiesSchema: [
+    { key: "title", label: "Notification Title", type: "text", defaultValue: "New Lead Assigned", expressionEnabled: true },
+    { key: "message", label: "Notification Message", type: "textarea", placeholder: "Lead from {{ $trigger.contact.name || $trigger.phone }}", expressionEnabled: true },
+    { key: "userId", label: "Specific Recipient User ID (Blank = All / Owner)", type: "text", expressionEnabled: true },
+    { key: "sendEmail", label: "Also Send Email Alert", type: "boolean", defaultValue: false },
+    { key: "emailTo", label: "Override Alert Email", type: "text", expressionEnabled: true }
+  ],
+  async execute(ctx, inputData = {}, nodeConfig = {}) {
+    const tenantId = Number(ctx.tenantId || 1);
+    const envelope = ctx.envelope || {};
+    const trig = envelope.$trigger || {};
+    const title = String(await resolveTemplateOrValue(nodeConfig.title || "Team Alert", envelope, { preserveType: false })).trim();
+    const message = String(await resolveTemplateOrValue(nodeConfig.message || "A new customer activity requires attention.", envelope, { preserveType: false })).trim();
+    const targetUserId = nodeConfig.userId
+      ? String(await resolveTemplateOrValue(nodeConfig.userId, envelope, { preserveType: false })).trim() || null
+      : (envelope.$vars?.assigned_owner_id || null);
+
+    const notification = contactCrmService.createNotification(tenantId, {
+      userId: targetUserId,
+      title,
+      message,
+      channel: nodeConfig.sendEmail ? "EMAIL" : "IN_APP",
+      entityType: envelope.$vars?.enquiryId ? "ENQUIRY" : (trig.formId ? "FORM_SUBMISSION" : "WORKFLOW"),
+      entityId: envelope.$vars?.enquiryId || trig.submissionId || ctx.executionId || null
+    });
+
+    if (nodeConfig.sendEmail && !ctx.isSimulation) {
+      const emailTo = nodeConfig.emailTo
+        ? String(await resolveTemplateOrValue(nodeConfig.emailTo, envelope, { preserveType: false })).trim()
+        : null;
+      if (emailTo) {
+        try {
+          await emailNotificationService.dispatchEmailJob({
+            tenantId,
+            to: emailTo,
+            subject: title,
+            text: message
+          });
+        } catch (_) {}
+      }
+    }
+
+    return {
+      outputPort: "main",
+      data: sanitizeEnvelopeValue({ notification, notificationId: notification?.id || null })
+    };
+  }
+};
+
+const SCHEDULE_FOLLOWUP_NODE = {
+  type: "SCHEDULE_FOLLOWUP",
+  label: "Schedule WhatsApp Follow-Up",
+  category: "ACTION",
+  inputs: ["main"],
+  outputs: ["main", "error"],
+  propertiesSchema: [
+    { key: "delayMinutes", label: "Delay (Minutes)", type: "number", defaultValue: 60 },
+    { key: "to", label: "Recipient Phone (E.164)", type: "text", placeholder: "{{ $trigger.phone || $trigger.contact.phone_e164 }}", expressionEnabled: true },
+    { key: "templateName", label: "Approved Template Name (if outside 24h window)", type: "text", expressionEnabled: true },
+    { key: "templateLanguage", label: "Template Language", type: "text", defaultValue: "en" },
+    { key: "messageBody", label: "Message Text (within 24h window)", type: "textarea", expressionEnabled: true }
+  ],
+  async execute(ctx, inputData = {}, nodeConfig = {}) {
+    const tenantId = Number(ctx.tenantId || 1);
+    const envelope = ctx.envelope || {};
+    const trig = envelope.$trigger || {};
+    const delayMinutes = Math.max(0, Number(nodeConfig.delayMinutes ?? 60));
+    const toRaw = nodeConfig.to || trig.contact?.phone_e164 || trig.answers?.phone || trig.phone || envelope.$vars?.sender_phone || "";
+    const to = String(await resolveTemplateOrValue(toRaw, envelope, { preserveType: false })).replace(/\D/g, "");
+    if (!to) {
+      throw new Error("SCHEDULE_FOLLOWUP requires a recipient phone number.");
+    }
+    const templateName = nodeConfig.templateName
+      ? String(await resolveTemplateOrValue(nodeConfig.templateName, envelope, { preserveType: false })).trim()
+      : null;
+    const messageBody = nodeConfig.messageBody
+      ? String(await resolveTemplateOrValue(nodeConfig.messageBody, envelope, { preserveType: false })).trim()
+      : null;
+    const contactId = trig.contactId || envelope.$vars?.contact_id || null;
+    const enquiryId = envelope.$vars?.enquiryId || trig.workflowOutcome?.createdEnquiryId || null;
+
+    if (contactCrmService.isContactOptedOut(tenantId, { contactId, phone: to, channel: "WHATSAPP" })) {
+      return {
+        outputPort: "main",
+        data: { skipped: true, reason: "CONTACT_OPTED_OUT", phone: to }
+      };
+    }
+
+    const delaySeconds = Math.round(delayMinutes * 60);
+    const runAt = new Date(Date.now() + delaySeconds * 1000);
+    const jobRes = jobQueueService.enqueueJob({
+      tenantId,
+      queueName: "default",
+      jobType: "FOLLOWUP_SCHEDULED_SEND",
+      runAt,
+      idempotencyKey: `followup_${tenantId}_${ctx.executionId || Date.now()}_${ctx.nodeId || "node"}_${to}`,
+      payload: {
+        tenantId,
+        contactId,
+        enquiryId,
+        phone: to,
+        phoneNumberId: ctx.phoneNumberId || null,
+        templateName,
+        templateLanguage: nodeConfig.templateLanguage || "en",
+        messageBody,
+        isSimulation: Boolean(ctx.isSimulation)
+      }
+    });
+
+    return {
+      outputPort: "main",
+      data: sanitizeEnvelopeValue({
+        scheduled: true,
+        jobId: jobRes?.jobId || null,
+        phone: to,
+        delayMinutes
+      })
+    };
+  }
+};
+
 const __exported = {
   CORE_NODES: [
     TRIGGER_WEBHOOK,
     TRIGGER_EVENT,
     TRIGGER_CRON,
+    FORM_SUBMITTED_NODE,
     IF_NODE,
     SWITCH_NODE,
     WAIT_DELAY_NODE,
@@ -952,7 +1384,12 @@ const __exported = {
     HTTP_REQUEST_NODE,
     UNIFIED_QUOTE_NODE,
     SEND_EMAIL_NODE,
-    SEND_WHATSAPP_NODE
+    SEND_WHATSAPP_NODE,
+    CREATE_LEAD_OR_ENQUIRY_NODE,
+    CREATE_TASK_NODE,
+    ASSIGN_OWNER_NODE,
+    NOTIFY_TEAM_NODE,
+    SCHEDULE_FOLLOWUP_NODE
   ],
   evaluateConditionRule,
   normalizeKeyValueEntries

@@ -1,14 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { db, getSetting, setSetting } from "../../../shared/index.js";
+import { db, getSetting, setSetting, writeAuditLog } from "../../../shared/index.js";
 import { config } from "../../../shared/index.js";
 import { parseMysqlUtcTimestamp } from "../../../shared/index.js";
 import broadcastEngine from "./broadcastEngine.js";
 import metaWhatsAppService from "./metaWhatsAppService.js";
 import { PROJECT_ROOT } from "../../../shared/index.js";
 import { hospitalityFlowEngine, hospitalityChatService, hospitalityPricingService } from "../../hospitality/index.js";
-import { enquiryService, voiceTranscriptionService, taskScopedAiAgentService } from "../../crm-inbox/index.js";
+import { enquiryService, contactCrmService, voiceTranscriptionService, taskScopedAiAgentService } from "../../crm-inbox/index.js";
 import { resolveWhatsAppContext, conversationFlowEngine, workflowTriggerService, flowGlobalSettingsService, flowService } from "../../workflows/index.js";
 import chatLinkService from "./chatLinkService.js";
 import whatsappCommandService from "./whatsappCommandService.js";
@@ -377,6 +377,109 @@ class WebhookService {
 
     console.log(`[Webhook Flow] Bot resumed for ${clean} (tenant ${tenantId}).`);
     return true;
+  }
+
+  /**
+   * Handles customer opt-out via STOP / UNSUBSCRIBE / STOP PROMOTIONS.
+   * Updates consent_events, contact_suppressions, pending scheduled jobs, and audit logs.
+   */
+  _handleInboundOptOut(tenantId = 1, cleanPhone, waMessageId = null, keyword = "STOP", actorUserId = null) {
+    const resolvedTenantId = Number(tenantId || 1);
+    const digits = String(cleanPhone || "").replace(/\D/g, "");
+    if (!digits) return null;
+
+    let contact = null;
+    try {
+      const upserted = contactCrmService.upsertAndEnrichContact(resolvedTenantId, {
+        phone: digits,
+        source: "WHATSAPP"
+      });
+      contact = upserted?.contact || null;
+      contactCrmService.recordConsentEvent(resolvedTenantId, {
+        contactId: contact?.id || 0,
+        phone: digits,
+        channel: "WHATSAPP",
+        status: "OPTED_OUT",
+        source: "WHATSAPP_KEYWORD",
+        ipOrWamid: waMessageId ? String(waMessageId) : null,
+        notes: `Opted out via ${keyword}`
+      });
+    } catch (cErr) {
+      console.warn("[Opt-Out] Contact consent event warning:", cErr.message);
+    }
+
+    try {
+      const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+      const existsSup = db.prepare(`
+        SELECT id FROM contact_suppressions
+        WHERE (tenant_id = ? OR tenant_id IS NULL) AND (clean_phone = ? OR RIGHT(clean_phone, 10) = ?)
+        LIMIT 1
+      `).get(resolvedTenantId, digits, last10);
+      if (existsSup) {
+        db.prepare(`
+          UPDATE contact_suppressions SET tenant_id = ?, reason = ?, user_id = COALESCE(user_id, ?) WHERE id = ?
+        `).run(resolvedTenantId, "USER_OPT_OUT", actorUserId || null, existsSup.id);
+      } else {
+        db.prepare(`
+          INSERT INTO contact_suppressions (tenant_id, clean_phone, reason, user_id, created_at)
+          VALUES (?, ?, 'USER_OPT_OUT', ?, CURRENT_TIMESTAMP)
+        `).run(resolvedTenantId, digits, actorUserId || null);
+      }
+    } catch (optErr) {
+      console.warn("[Opt-Out] Suppression insert notice:", optErr.message);
+    }
+
+    // Cancel pending follow-ups and marketing jobs for this opted-out contact in sarvya-worker
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+    const phonePattern = `%${last10}%`;
+    try {
+      db.prepare(`
+        UPDATE system_job_queue
+        SET status = 'CANCELLED',
+            last_error = 'Cancelled due to customer STOP opt-out',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE tenant_id = ?
+          AND status = 'PENDING'
+          AND job_type IN ('FOLLOWUP_SCHEDULED_SEND', 'WORKFLOW_DELAY_RESUME', 'ABANDONED_INAPP_NUDGE')
+          AND payload_json LIKE ?
+      `).run(resolvedTenantId, phonePattern);
+    } catch (_) {}
+
+    try {
+      db.prepare(`
+        UPDATE workflow_scheduled_jobs
+        SET status = 'CANCELLED'
+        WHERE tenant_id = ?
+          AND status = 'PENDING'
+          AND (payload_json LIKE ? OR CAST(execution_id AS CHAR) IN (
+            SELECT CAST(id AS CHAR) FROM workflow_executions WHERE tenant_id = ? AND context_json LIKE ?
+          ))
+      `).run(resolvedTenantId, phonePattern, resolvedTenantId, phonePattern);
+    } catch (_) {}
+
+    try {
+      db.prepare(`
+        UPDATE campaign_recipients
+        SET status = 'OPTED_OUT',
+            error_message = 'Recipient opted out via STOP'
+        WHERE status = 'PENDING'
+          AND (clean_phone = ? OR RIGHT(clean_phone, 10) = ?)
+          AND campaign_id IN (SELECT id FROM campaigns WHERE tenant_id = ?)
+      `).run(digits, last10, resolvedTenantId);
+    } catch (_) {}
+
+    writeAuditLog(db, {
+      tenantId: resolvedTenantId,
+      actorUserId: actorUserId || digits,
+      action: "WHATSAPP_OPT_OUT",
+      entityType: "CONTACT",
+      entityId: String(contact?.id || digits),
+      metadata: { cleanPhone: digits, keyword, waMessageId }
+    });
+
+    const maskedPhone = digits.length > 4 ? `***${digits.slice(-4)}` : "***";
+    console.log(`[Opt-Out] Contact ${maskedPhone} opted out via ${keyword}; pending follow-ups cancelled.`);
+    return { optedOut: true, contactId: contact?.id || null };
   }
 
   /**
@@ -990,19 +1093,11 @@ class WebhookService {
       } catch (e) {}
     }
 
-    // Auto-opt-out detection (Suppression handling)
+    // Auto-opt-out detection (Suppression handling + Consent Events + Worker Follow-Up Cancellation)
     const normalizedBody = String(messageBody || "").trim().toUpperCase();
-    if (["STOP", "UNSUBSCRIBE", "OPT OUT", "OPTOUT", "CANCEL"].includes(normalizedBody)) {
-      try {
-        db.prepare(`
-          INSERT OR REPLACE INTO contact_suppressions (clean_phone, reason, user_id, created_at)
-          VALUES (?, 'USER_OPT_OUT', ?, CURRENT_TIMESTAMP)
-        `).run(cleanPhone, replyUserId);
-        const maskedPhone = cleanPhone.length > 4 ? `***${cleanPhone.slice(-4)}` : "***";
-        console.log(`[Opt-Out] Contact ${maskedPhone} opted out via STOP keyword.`);
-      } catch (optErr) {
-        console.warn("[Opt-Out] Suppression insert notice:", optErr.message);
-      }
+    const OPT_OUT_KEYWORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS", "OPT OUT", "OPTOUT", "CANCEL"];
+    if (OPT_OUT_KEYWORDS.includes(normalizedBody)) {
+      this._handleInboundOptOut(tenantId, cleanPhone, waMessageId, normalizedBody, replyUserId);
     }
 
     // ---------------------------------------------------------------------
@@ -1284,14 +1379,16 @@ class WebhookService {
     const rawStatus = String(statusObj.status || "").toUpperCase();
     let newStatus = rawStatus;
 
-    if (rawStatus === "DELIVERED") {
+    if (rawStatus === "SENT") {
+      newStatus = "SENT";
+    } else if (rawStatus === "DELIVERED") {
       newStatus = "DELIVERED";
     } else if (rawStatus === "READ") {
       newStatus = "READ";
     } else if (rawStatus === "FAILED") {
       newStatus = "FAILED";
     } else {
-      return false; // ignore other states like 'sent'
+      return false;
     }
 
     // Resolve event timestamp from Meta payload (UNIX epoch seconds)
@@ -1318,7 +1415,15 @@ class WebhookService {
         }
       }
 
-      if (newStatus === "DELIVERED") {
+      if (newStatus === "SENT") {
+        const resWa = db.prepare(`
+          UPDATE whatsapp_messages
+          SET status = CASE WHEN status IN ('DELIVERED', 'READ') THEN status ELSE 'SENT' END,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE meta_message_id = ?
+        `).run(metaMessageId);
+        updatedUnified = resWa.changes > 0;
+      } else if (newStatus === "DELIVERED") {
         const resWa = db.prepare(`
           UPDATE whatsapp_messages
           SET status = CASE WHEN status = 'READ' THEN 'READ' ELSE 'DELIVERED' END,
@@ -1382,6 +1487,28 @@ class WebhookService {
           }
         }
       }
+      // Sync status + error onto customer_replies for #inbox delivery ticks
+      try {
+        const crRes = db.prepare(`
+          UPDATE customer_replies
+          SET reply_status = CASE
+                WHEN reply_status = 'READ' AND ? IN ('SENT', 'DELIVERED') THEN reply_status
+                ELSE ?
+              END,
+              error_code = COALESCE(?, error_code),
+              error_reason = COALESCE(?, error_reason)
+          WHERE wa_message_id = ?
+        `).run(newStatus, newStatus, waErrCode, waErrMsg, metaMessageId);
+        if (crRes.changes > 0) {
+          updatedUnified = true;
+          broadcastEngine.emit("webhook:reply_updated", {
+            wa_message_id: metaMessageId,
+            reply_status: newStatus,
+            error_code: waErrCode,
+            error_reason: waErrMsg
+          });
+        }
+      } catch (_) {}
     } catch (waSyncErr) {}
 
     // Check existing recipient record (indexed by meta_message_id for O(1) lookup)
@@ -1496,6 +1623,109 @@ class WebhookService {
     }
 
     return true;
+  }
+
+  /**
+   * Handles customer opt-out via STOP / UNSUBSCRIBE / STOP PROMOTIONS.
+   * Updates consent_events, contact_suppressions, pending scheduled jobs, and audit logs.
+   */
+  _handleInboundOptOut(tenantId = 1, cleanPhone, waMessageId = null, keyword = "STOP", actorUserId = null) {
+    const resolvedTenantId = Number(tenantId || 1);
+    const digits = String(cleanPhone || "").replace(/\D/g, "");
+    if (!digits) return null;
+
+    let contact = null;
+    try {
+      const upserted = contactCrmService.upsertAndEnrichContact(resolvedTenantId, {
+        phone: digits,
+        source: "WHATSAPP"
+      });
+      contact = upserted?.contact || null;
+      contactCrmService.recordConsentEvent(resolvedTenantId, {
+        contactId: contact?.id || 0,
+        phone: digits,
+        channel: "WHATSAPP",
+        status: "OPTED_OUT",
+        source: "WHATSAPP_KEYWORD",
+        ipOrWamid: waMessageId ? String(waMessageId) : null,
+        notes: `Opted out via ${keyword}`
+      });
+    } catch (cErr) {
+      console.warn("[Opt-Out] Contact consent event warning:", cErr.message);
+    }
+
+    try {
+      const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+      const existsSup = db.prepare(`
+        SELECT id FROM contact_suppressions
+        WHERE (tenant_id = ? OR tenant_id IS NULL) AND (clean_phone = ? OR RIGHT(clean_phone, 10) = ?)
+        LIMIT 1
+      `).get(resolvedTenantId, digits, last10);
+      if (existsSup) {
+        db.prepare(`
+          UPDATE contact_suppressions SET tenant_id = ?, reason = ?, user_id = COALESCE(user_id, ?) WHERE id = ?
+        `).run(resolvedTenantId, "USER_OPT_OUT", actorUserId || null, existsSup.id);
+      } else {
+        db.prepare(`
+          INSERT INTO contact_suppressions (tenant_id, clean_phone, reason, user_id, created_at)
+          VALUES (?, ?, 'USER_OPT_OUT', ?, CURRENT_TIMESTAMP)
+        `).run(resolvedTenantId, digits, actorUserId || null);
+      }
+    } catch (optErr) {
+      console.warn("[Opt-Out] Suppression insert notice:", optErr.message);
+    }
+
+    // Cancel pending follow-ups and marketing jobs for this opted-out contact in sarvya-worker
+    const last10 = digits.length >= 10 ? digits.slice(-10) : digits;
+    const phonePattern = `%${last10}%`;
+    try {
+      db.prepare(`
+        UPDATE system_job_queue
+        SET status = 'CANCELLED',
+            last_error = 'Cancelled due to customer STOP opt-out',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE tenant_id = ?
+          AND status = 'PENDING'
+          AND job_type IN ('FOLLOWUP_SCHEDULED_SEND', 'WORKFLOW_DELAY_RESUME', 'ABANDONED_INAPP_NUDGE')
+          AND payload_json LIKE ?
+      `).run(resolvedTenantId, phonePattern);
+    } catch (_) {}
+
+    try {
+      db.prepare(`
+        UPDATE workflow_scheduled_jobs
+        SET status = 'CANCELLED'
+        WHERE tenant_id = ?
+          AND status = 'PENDING'
+          AND (payload_json LIKE ? OR CAST(execution_id AS CHAR) IN (
+            SELECT CAST(id AS CHAR) FROM workflow_executions WHERE tenant_id = ? AND context_json LIKE ?
+          ))
+      `).run(resolvedTenantId, phonePattern, resolvedTenantId, phonePattern);
+    } catch (_) {}
+
+    try {
+      db.prepare(`
+        UPDATE campaign_recipients
+        SET status = 'OPTED_OUT',
+            error_message = 'Recipient opted out via STOP'
+        WHERE status = 'PENDING'
+          AND (clean_phone = ? OR RIGHT(clean_phone, 10) = ?)
+          AND campaign_id IN (SELECT id FROM campaigns WHERE tenant_id = ?)
+      `).run(digits, last10, resolvedTenantId);
+    } catch (_) {}
+
+    writeAuditLog(db, {
+      tenantId: resolvedTenantId,
+      actorUserId: actorUserId || digits,
+      action: "WHATSAPP_OPT_OUT",
+      entityType: "CONTACT",
+      entityId: String(contact?.id || digits),
+      metadata: { cleanPhone: digits, keyword, waMessageId }
+    });
+
+    const maskedPhone = digits.length > 4 ? `***${digits.slice(-4)}` : "***";
+    console.log(`[Opt-Out] Contact ${maskedPhone} opted out via ${keyword}; pending follow-ups cancelled.`);
+    return { optedOut: true, contactId: contact?.id || null };
   }
 
   /**
@@ -2258,8 +2488,10 @@ class WebhookService {
       }
 
       // 2. Auto-opt-out suppression check
-      if (["STOP", "UNSUBSCRIBE", "OPT OUT", "OPTOUT", "CANCEL"].includes(upper)) {
-        return null;
+      const OPT_OUT_KEYWORDS = ["STOP", "UNSUBSCRIBE", "STOP PROMOTIONS", "OPT OUT", "OPTOUT", "CANCEL"];
+      if (OPT_OUT_KEYWORDS.includes(upper)) {
+        this._handleInboundOptOut(tenantId, cleanPhone, rawMsg?.id || replyRecord?.wa_message_id || null, upper, replyRecord?.user_id || null);
+        return { optedOut: true, replyText: null };
       }
 
       // Resolve multi-line sender phone ID and simulation sandbox upfront

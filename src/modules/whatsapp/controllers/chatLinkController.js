@@ -95,6 +95,8 @@ async function createLink(req, res) {
       auto_reply_message,
       flowId,
       flow_id,
+      formId,
+      form_id,
       category
     } = req.body || {};
 
@@ -115,6 +117,7 @@ async function createLink(req, res) {
       autoReplyEnabled: autoReplyEnabled !== undefined ? autoReplyEnabled : auto_reply_enabled,
       autoReplyMessage: autoReplyMessage !== undefined ? autoReplyMessage : auto_reply_message,
       flowId: flowId !== undefined ? flowId : flow_id,
+      formId: req.body?.formId !== undefined ? req.body.formId : req.body?.form_id,
       category,
       customFields: req.body.customFields || req.body.custom_fields,
       custom_fields: req.body.custom_fields || req.body.customFields,

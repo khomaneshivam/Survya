@@ -1,4 +1,5 @@
 import crmService from "../services/crmPipelineService.js";
+import contactCrmService from "../services/contactCrmService.js";
 
 async function listPipelines(req, res) {
   try {
@@ -133,6 +134,161 @@ async function deleteRecord(req, res) {
   }
 }
 
+async function listCrmContacts(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const result = contactCrmService.listContacts(tenantId, req.query || {});
+    return res.json({ success: true, data: result.contacts, ...result });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function upsertCrmContact(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const result = contactCrmService.upsertAndEnrichContact(tenantId, req.body || {});
+    return res.status(result.created ? 201 : 200).json({ success: true, ...result, data: result.contact });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function getCrmContact(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const contact = contactCrmService.getContactById(tenantId, req.params.id);
+    if (!contact) return res.status(404).json({ success: false, message: "Contact not found." });
+    return res.json({ success: true, data: contact });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function getCrmContactByPhone(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const contact = contactCrmService.getContactByPhone(tenantId, req.params.phone);
+    if (!contact) return res.status(404).json({ success: false, message: "Contact not found." });
+    return res.json({ success: true, data: contact });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function updateCrmContact(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const contact = contactCrmService.updateContact(tenantId, req.params.id, req.body || {}, req.user?.id, req.ip || null);
+    return res.json({ success: true, data: contact });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function listContactConsents(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const data = contactCrmService.listConsentEvents(tenantId, {
+      contactId: req.params.id,
+      phone: req.query?.phone,
+      limit: req.query?.limit
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createContactConsent(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const contact = contactCrmService.getContactById(tenantId, req.params.id);
+    if (!contact) return res.status(404).json({ success: false, message: "Contact not found." });
+    const row = contactCrmService.recordConsentEvent(tenantId, {
+      contactId: contact.id,
+      phone: contact.phone_e164,
+      channel: req.body?.channel || "WHATSAPP",
+      status: req.body?.status || "OPTED_IN",
+      source: req.body?.source || "MANUAL_STAFF",
+      ipOrWamid: req.ip || null,
+      notes: req.body?.notes || null
+    });
+    return res.status(201).json({ success: true, data: row });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function getContactTimeline(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const result = contactCrmService.getContactActivityTimeline(tenantId, {
+      contactId: req.params.id || null,
+      phone: req.params.phone || req.query?.phone || null,
+      enquiryId: req.query?.enquiryId || null,
+      limit: req.query?.limit || 100
+    });
+    return res.json({ success: true, ...result, data: result.timeline });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function listTasks(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const data = contactCrmService.listTasks(tenantId, req.query || {});
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function createTask(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const data = contactCrmService.createTask(tenantId, req.body || {}, req.user?.id || "staff");
+    return res.status(201).json({ success: true, data });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function updateTask(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const data = contactCrmService.updateTask(tenantId, req.params.id, req.body || {});
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function listNotifications(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const data = contactCrmService.listNotifications(tenantId, {
+      userId: req.user?.id || null,
+      unreadOnly: req.query?.unreadOnly === "true",
+      limit: req.query?.limit
+    });
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function markNotificationRead(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const data = contactCrmService.markNotificationRead(tenantId, req.params.id, req.user?.id || null);
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
 export {
   listPipelines,
   getPipeline,
@@ -143,7 +299,20 @@ export {
   createRecord,
   updateRecord,
   updateStage,
-  deleteRecord
+  deleteRecord,
+  listCrmContacts,
+  upsertCrmContact,
+  getCrmContact,
+  getCrmContactByPhone,
+  updateCrmContact,
+  listContactConsents,
+  createContactConsent,
+  getContactTimeline,
+  listTasks,
+  createTask,
+  updateTask,
+  listNotifications,
+  markNotificationRead
 };
 
 export default {
@@ -156,5 +325,18 @@ export default {
   createRecord,
   updateRecord,
   updateStage,
-  deleteRecord
+  deleteRecord,
+  listCrmContacts,
+  upsertCrmContact,
+  getCrmContact,
+  getCrmContactByPhone,
+  updateCrmContact,
+  listContactConsents,
+  createContactConsent,
+  getContactTimeline,
+  listTasks,
+  createTask,
+  updateTask,
+  listNotifications,
+  markNotificationRead
 };

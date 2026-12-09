@@ -39,11 +39,14 @@ import {
 } from 'lucide-react';
 import { formatIndianDateTime } from '../utils/indianTime';
 import { getAuthHeaders } from '../utils/apiAuth';
+import CustomerTimelineAndCrmPanel from '../components/crm/CustomerTimelineAndCrmPanel';
 
 const STATUS_BADGE = {
   NEW: { label: 'New', tone: 'blue' },
+  CONTACTED: { label: 'Contacted', tone: 'blue' },
   QUALIFIED: { label: 'Qualified', tone: 'blue' },
   QUOTED: { label: 'Quoted', tone: 'purple' },
+  NEGOTIATING: { label: 'Negotiating', tone: 'purple' },
   WON: { label: 'Confirmed Won', tone: 'green' },
   CONFIRMED: { label: 'Confirmed Won', tone: 'green' },
   LOST: { label: 'Closed Lost', tone: 'coral' },
@@ -146,11 +149,16 @@ export default function EnquiriesPage() {
     }
   }, [contactSearch, getHeaders]);
 
+  const [newNoteText, setNewNoteText] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [sendingQuoteId, setSendingQuoteId] = useState(null);
+  const [stayEdit, setStayEdit] = useState(null);
+
   const loadMetadata = useCallback(async () => {
     try {
       const [rtRes, staffRes] = await Promise.all([
         fetch('/api/v1/room-types', { headers: getHeaders() }),
-        fetch('/api/admin/users', { headers: getHeaders() }).catch(() => ({ json: () => ({ success: false }) }))
+        fetch('/api/v1/workspace/directory', { headers: getHeaders() }).catch(() => ({ json: () => ({ success: false }) }))
       ]);
       const rtData = await rtRes.json();
       if (rtData.success) setRoomTypes(rtData.data || []);
@@ -1186,7 +1194,76 @@ export default function EnquiriesPage() {
                 </select>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '6px' }}>
+                  <div>
+                    <label className="sarvya-field-label">Check-in</label>
+                    <input
+                      type="date"
+                      className="sarvya-input"
+                      value={stayEdit?.check_in ?? (selectedEnquiry.check_in || '').slice(0, 10)}
+                      onChange={(e) => setStayEdit((p) => ({ ...(p || {}), check_in: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="sarvya-field-label">Check-out</label>
+                    <input
+                      type="date"
+                      className="sarvya-input"
+                      value={stayEdit?.check_out ?? (selectedEnquiry.check_out || '').slice(0, 10)}
+                      onChange={(e) => setStayEdit((p) => ({ ...(p || {}), check_out: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="sarvya-field-label">Adults</label>
+                    <input
+                      type="number"
+                      min="1"
+                      className="sarvya-input"
+                      value={stayEdit?.adults ?? selectedEnquiry.adults ?? 2}
+                      onChange={(e) => setStayEdit((p) => ({ ...(p || {}), adults: Number(e.target.value) }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="sarvya-field-label">Children</label>
+                    <input
+                      type="number"
+                      min="0"
+                      className="sarvya-input"
+                      value={stayEdit?.children ?? selectedEnquiry.children ?? 0}
+                      onChange={(e) => setStayEdit((p) => ({ ...(p || {}), children: Number(e.target.value) }))}
+                    />
+                  </div>
+                </div>
+                {stayEdit && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      const res = await fetch(`/api/v1/enquiries/${selectedEnquiry.id}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json', ...getHeaders() },
+                        body: JSON.stringify(stayEdit)
+                      });
+                      const json = await res.json();
+                      if (json.success) {
+                        setSelectedEnquiry(json.data);
+                        setStayEdit(null);
+                        loadEnquiries();
+                      }
+                    }}
+                  >
+                    Save Stay &amp; Guests
+                  </Button>
+                )}
+
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {['CONTACTED', 'QUOTED', 'NEGOTIATING'].map((st) => (
+                  selectedEnquiry.status !== st && (
+                    <Button key={st} variant="secondary" size="sm" onClick={() => handleUpdateStatus(st)}>
+                      {STATUS_BADGE[st]?.label || st}
+                    </Button>
+                  )
+                ))}
                 {selectedEnquiry.status !== 'WON' && (
                   <Button variant="secondary" size="sm" onClick={() => handleUpdateStatus('WON')}>
                     <CheckCircle2 size={14} /> Mark Booking Won
@@ -1235,17 +1312,112 @@ export default function EnquiriesPage() {
                     >
                       <div>
                         <div style={{ fontWeight: 600, fontSize: '13px' }}>
-                          #{q.quote_number} • ₹{Number(q.total).toLocaleString('en-IN')}
+                          #{q.quote_number} (v{q.version_number || 1}) • ₹{Number(q.total).toLocaleString('en-IN')}
                         </div>
                         <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                          Valid until {q.valid_until} • {q.created_by_name || 'Staff'}
+                          Valid until {q.valid_until} • {q.created_by_name || 'Staff'}{q.sent_at ? ` • Sent ${new Date(q.sent_at).toLocaleString('en-IN')}` : ''}
                         </div>
                       </div>
-                      <Badge tone={q.status === 'SENT' ? 'green' : 'neutral'}>{q.status}</Badge>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {q.status === 'DRAFT' && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={sendingQuoteId === q.id}
+                            onClick={async () => {
+                              setSendingQuoteId(q.id);
+                              try {
+                                const res = await fetch(`/api/v1/quotes/${q.id}/send`, { method: 'POST', headers: getHeaders() });
+                                const json = await res.json();
+                                if (json.success) {
+                                  const detRes = await fetch(`/api/v1/enquiries/${selectedEnquiry.id}`, { headers: getHeaders() });
+                                  const detJson = await detRes.json();
+                                  if (detJson.success) setSelectedEnquiry(detJson.data);
+                                  loadEnquiries();
+                                }
+                              } finally {
+                                setSendingQuoteId(null);
+                              }
+                            }}
+                          >
+                            <Send size={12} /> {sendingQuoteId === q.id ? 'Sending...' : 'Send WA'}
+                          </Button>
+                        )}
+                        <Badge tone={q.status === 'SENT' || q.status === 'ACCEPTED' ? 'green' : 'neutral'}>{q.status}</Badge>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+
+            {/* Staff Notes Feed */}
+            <div>
+              <h4 style={{ fontSize: '13.5px', fontWeight: 600, marginBottom: '8px' }}>
+                Staff Notes ({selectedEnquiry.enquiry_notes?.length || 0})
+              </h4>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!newNoteText.trim()) return;
+                  setSavingNote(true);
+                  try {
+                    const res = await fetch(`/api/v1/enquiries/${selectedEnquiry.id}/notes`, {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', ...getHeaders() },
+                      body: JSON.stringify({ note_text: newNoteText.trim() })
+                    });
+                    const json = await res.json();
+                    if (json.success) {
+                      setNewNoteText('');
+                      setSelectedEnquiry((prev) => ({
+                        ...prev,
+                        enquiry_notes: [json.data, ...(prev?.enquiry_notes || [])]
+                      }));
+                    }
+                  } finally {
+                    setSavingNote(false);
+                  }
+                }}
+                style={{ display: 'flex', gap: '6px', marginBottom: '8px' }}
+              >
+                <input
+                  type="text"
+                  className="sarvya-input"
+                  placeholder="Add internal staff note..."
+                  value={newNoteText}
+                  onChange={(e) => setNewNoteText(e.target.value)}
+                  style={{ flex: 1 }}
+                />
+                <Button type="submit" size="sm" variant="primary" disabled={savingNote || !newNoteText.trim()}>
+                  {savingNote ? 'Adding...' : 'Add Note'}
+                </Button>
+              </form>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {(selectedEnquiry.enquiry_notes || []).map((n) => (
+                  <div key={n.id} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#FAFAFB', fontSize: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)', fontSize: '11px', marginBottom: '2px' }}>
+                      <strong>{n.author_display_name || n.author_name || 'Staff'}</strong>
+                      <span>{n.created_at ? new Date(n.created_at).toLocaleString('en-IN') : ''}</span>
+                    </div>
+                    <div>{n.note_text}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Unified Customer Activity Timeline & Consent History */}
+            <div>
+              <h4 style={{ fontSize: '13.5px', fontWeight: 600, marginBottom: '8px' }}>
+                Customer Activity Timeline, Tags &amp; Consent
+              </h4>
+              <CustomerTimelineAndCrmPanel
+                token={token}
+                contactId={selectedEnquiry.contact_id}
+                phone={selectedEnquiry.phone_e164}
+                enquiryId={selectedEnquiry.id}
+                compact
+              />
             </div>
           </div>
         )}

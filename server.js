@@ -47,7 +47,8 @@ import {
 } from "./src/modules/studio/index.js";
 import {
   aiAssistantRoutes,
-  publicUniversalFulfillmentRoutes
+  publicUniversalFulfillmentRoutes,
+  publicFormRoutes
 } from "./src/modules/crm-inbox/index.js";
 
 bootstrapModules();
@@ -460,7 +461,7 @@ app.get("/livez", (req, res) => {
   });
 });
 
-app.get(["/api/health", "/health", "/readyz", "/api/system/health"], (req, res) => {
+app.get(["/api/health", "/health", "/ready", "/readyz", "/api/system/health"], (req, res) => {
   const startedAt = process.hrtime.bigint();
   try {
     // db imported at module top
@@ -469,10 +470,18 @@ app.get(["/api/health", "/health", "/readyz", "/api/system/health"], (req, res) 
     if (!row || Number(row.ok) !== 1) {
       throw new Error("Database probe did not return expected sentinel.");
     }
+    let queueConnected = "connected";
+    try {
+      db.prepare("SELECT COUNT(*) as c FROM system_job_queue LIMIT 1").get();
+    } catch (_) {
+      queueConnected = "degraded";
+    }
     return res.status(200).json({
+      ok: true,
       status: "healthy",
       build: getBuildInfo(),
       database: "connected",
+      queue: queueConnected,
       dbLatencyMs,
       uptimeSeconds: Math.round(process.uptime()),
       requestId: req.requestId || null,
@@ -480,9 +489,11 @@ app.get(["/api/health", "/health", "/readyz", "/api/system/health"], (req, res) 
     });
   } catch (err) {
     return res.status(503).json({
+      ok: false,
       status: "unhealthy",
       build: getBuildInfo(),
       database: "disconnected",
+      queue: "unreachable",
       error: config.NODE_ENV === "production" ? "Database unreachable" : err.message,
       requestId: req.requestId || null,
       timestamp: new Date().toISOString()
@@ -534,9 +545,10 @@ app.use(["/api/v1/inapp", "/api/inapp"], apiLimiter, inappExperienceRoutes);
 // studioRoutes imported above
 app.use(["/api/v1/studio", "/api/studio", "/v1/studio"], apiLimiter, studioRoutes);
 
-// 4d. Public Dynamic In-App Experience Runtime (/api/v1/public/x/:slug)
-// publicInappRoutes imported above
+// 4d. Public Dynamic In-App Experience Runtime (/api/v1/public/x/:slug) & Hosted Forms (/api/v1/public/forms/:id)
+// publicInappRoutes & publicFormRoutes imported above
 app.use(["/api/v1/public/x", "/v1/public/x", "/public/x"], publicLimiter, publicInappRoutes);
+app.use(["/api/v1/public/forms", "/v1/public/forms", "/public/forms"], publicLimiter, publicFormRoutes);
 
 // 4e. Admin Transactional Job Queue API (/api/v1/admin/queue)
 // jobQueueRoutes imported above
@@ -588,6 +600,7 @@ app.get("/robots.txt", (req, res) => {
     "Disallow: /dashboard/",
     "Disallow: /c/",
     "Disallow: /x/",
+    "Disallow: /f/",
     "Disallow: /uploads/",
     "Disallow: /flows/",
     "",

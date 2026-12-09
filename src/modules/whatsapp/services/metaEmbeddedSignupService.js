@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { db, getSetting } from "../../../shared/index.js";
+import { db, getSetting, writeAuditLog } from "../../../shared/index.js";
 import { config } from "../../../shared/index.js";
 import { cryptoUtil } from "../../../shared/index.js";
 import { timeUtil } from "../../../shared/index.js";
@@ -221,25 +221,19 @@ async function exchangeCode({
   }
 
   // 7. Audit log record
-  try {
-    db.prepare(`
-      INSERT INTO audit_logs (id, tenant_id, user_id, action, entity_type, entity_id, details_json, created_at)
-      VALUES (?, ?, ?, 'EMBEDDED_SIGNUP_CONNECT', 'WABA_PHONE_NUMBER', ?, ?, CURRENT_TIMESTAMP)
-    `).run(
-      crypto.randomUUID(),
-      targetTenantId,
-      userId,
-      cleanPhoneId,
-      JSON.stringify({
-        coexistenceMode: Boolean(coexistenceMode),
-        wabaId: cleanWabaId,
-        displayName: cleanDisplayName,
-        version: "v4"
-      })
-    );
-  } catch (auditErr) {
-    // Non-blocking audit log
-  }
+  writeAuditLog(db, {
+    tenantId: targetTenantId,
+    actorUserId: userId,
+    action: "EMBEDDED_SIGNUP_CONNECT",
+    entityType: "WABA_PHONE_NUMBER",
+    entityId: cleanPhoneId,
+    metadata: {
+      coexistenceMode: Boolean(coexistenceMode),
+      wabaId: cleanWabaId,
+      displayName: cleanDisplayName,
+      version: "v4"
+    }
+  });
 
   return {
     success: true,

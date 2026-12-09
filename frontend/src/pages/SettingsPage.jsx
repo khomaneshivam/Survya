@@ -35,7 +35,8 @@ import {
   Sparkles,
   Zap,
   Users,
-  Trash2
+  Trash2,
+  Activity
 } from 'lucide-react';
 import { formatIndianDate } from '../utils/indianTime';
 import { getAuthHeaders } from '../utils/apiAuth';
@@ -123,8 +124,25 @@ export default function SettingsPage() {
     email: '',
     phone: '',
     password: '',
-    workspaceRole: 'USER'
+    workspaceRole: 'AGENT',
+    permissionFlags: {
+      manage_team: false,
+      manage_forms: false,
+      manage_workflows: false,
+      manage_enquiries: true,
+      view_audit_logs: false,
+      send_broadcasts: false
+    }
   });
+  const [editingMember, setEditingMember] = useState(null);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [loadingAuditLogs, setLoadingAuditLogs] = useState(false);
+  const [auditFilterAction, setAuditFilterAction] = useState('');
+  const [auditFilterSearch, setAuditFilterSearch] = useState('');
+  const [waUsageData, setWaUsageData] = useState(null);
+  const [loadingWaUsage, setLoadingWaUsage] = useState(false);
+  const [waUsageFrom, setWaUsageFrom] = useState('');
+  const [waUsageTo, setWaUsageTo] = useState('');
 
   function flashSuccess(msg) {
     setSuccessMsg(msg);
@@ -242,8 +260,34 @@ export default function SettingsPage() {
     }
   };
 
+  const loadAuditLogs = useCallback(async () => {
+    if (!token) return;
+    setLoadingAuditLogs(true);
+    try {
+      const qs = new URLSearchParams({ limit: '60' });
+      if (auditFilterAction.trim()) qs.set('action', auditFilterAction.trim());
+      if (auditFilterSearch.trim()) qs.set('search', auditFilterSearch.trim());
+      const res = await fetch(`/api/v1/workspace/audit-logs?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.success) setAuditLogs(Array.isArray(data.data) ? data.data : []);
+    } catch (_) {} finally { setLoadingAuditLogs(false); }
+  }, [token, auditFilterAction, auditFilterSearch]);
+
+  const loadWaUsage = useCallback(async () => {
+    if (!token) return;
+    setLoadingWaUsage(true);
+    try {
+      const qs = new URLSearchParams();
+      if (waUsageFrom) qs.set('dateFrom', waUsageFrom);
+      if (waUsageTo) qs.set('dateTo', waUsageTo);
+      const res = await fetch(`/api/v1/whatsapp/usage?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+      const data = await res.json();
+      if (data.success) setWaUsageData(data);
+    } catch (_) {} finally { setLoadingWaUsage(false); }
+  }, [token, waUsageFrom, waUsageTo]);
+
   useEffect(() => {
-    if (!isWorkspaceAdmin && ['lines', 'team', 'billing', 'autoreply', 'commands'].includes(activeTab)) {
+    if (!isWorkspaceAdmin && ['lines', 'team', 'billing', 'autoreply', 'commands', 'audit', 'wa_usage'].includes(activeTab)) {
       setActiveTab('profile');
     }
     if (activeTab === 'billing' && isWorkspaceAdmin) {
@@ -255,7 +299,13 @@ export default function SettingsPage() {
     if (activeTab === 'commands' && isWorkspaceAdmin) {
       loadWhatsappCommands();
     }
-  }, [activeTab, isWorkspaceAdmin, loadBillingData, loadTeamMembers, loadWhatsappCommands]);
+    if (activeTab === 'audit' && isWorkspaceAdmin) {
+      loadAuditLogs();
+    }
+    if (activeTab === 'wa_usage' && isWorkspaceAdmin) {
+      loadWaUsage();
+    }
+  }, [activeTab, isWorkspaceAdmin, loadBillingData, loadTeamMembers, loadWhatsappCommands, loadAuditLogs, loadWaUsage]);
 
   useEffect(() => {
     if (user) {
@@ -696,12 +746,41 @@ export default function SettingsPage() {
       }
       flashSuccess(data.message || 'Team member added to workspace.');
       setShowInviteModal(false);
-      setInviteForm({ name: '', email: '', phone: '', password: '', workspaceRole: 'USER' });
+      setInviteForm({
+        name: '',
+        email: '',
+        phone: '',
+        password: '',
+        workspaceRole: 'AGENT',
+        permissionFlags: { manage_team: false, manage_forms: false, manage_workflows: false, manage_enquiries: true, view_audit_logs: false, send_broadcasts: false }
+      });
       loadTeamMembers();
     } catch (err) {
       flashError(err.message);
     } finally {
       setInvitingMember(false);
+    }
+  }
+
+  async function handleSaveMemberRoleAndPerms(e) {
+    e.preventDefault();
+    if (!editingMember) return;
+    try {
+      const res = await fetch(`/api/v1/workspace/users/${editingMember.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          workspaceRole: editingMember.workspaceRole,
+          permissionFlags: editingMember.permissionFlags || {}
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.message || 'Failed to update role.');
+      flashSuccess(`Updated role & permissions for ${editingMember.name}.`);
+      setEditingMember(null);
+      loadTeamMembers();
+    } catch (err) {
+      flashError(err.message);
     }
   }
 
@@ -745,7 +824,9 @@ export default function SettingsPage() {
         { id: 'profile', label: 'My Profile', icon: User },
         { id: 'security', label: 'Security & Password', icon: Key },
         { id: 'autoreply', label: 'Inbound Auto-Reply', icon: Bot },
-        { id: 'commands', label: 'WhatsApp Commands', icon: Zap }
+        { id: 'commands', label: 'WhatsApp Commands', icon: Zap },
+        { id: 'wa_usage', label: 'WhatsApp Usage', icon: Activity },
+        { id: 'audit', label: 'Audit Logs', icon: Shield }
       ]
     : [
         { id: 'profile', label: 'My Profile', icon: User },
@@ -783,6 +864,9 @@ export default function SettingsPage() {
           <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Protected</span>
         ) : (
           <div style={{ display: 'inline-flex', gap: '6px' }}>
+            <Button variant="secondary" size="sm" onClick={() => setEditingMember({ ...m, permissionFlags: { ...(m.permissionFlags || {}) } })}>
+              Role & Perms
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => handleToggleMemberStatus(m)}>
               {m.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
             </Button>
@@ -1634,10 +1718,30 @@ export default function SettingsPage() {
                   value={inviteForm.workspaceRole}
                   onChange={(e) => setInviteForm(f => ({ ...f, workspaceRole: e.target.value }))}
                 >
-                  <option value="USER">Operator (USER)</option>
                   <option value="AGENT">Inbox Agent (AGENT)</option>
-                  <option value="ADMIN">Workspace Admin (ADMIN)</option>
+                  <option value="MANAGER">Manager (MANAGER)</option>
+                  <option value="TENANT_ADMIN">Tenant Admin (TENANT_ADMIN)</option>
+                  <option value="USER">Operator (USER)</option>
+                  <option value="ADMIN">Legacy Admin (ADMIN)</option>
                 </select>
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>Custom Permission Flags</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px' }}>
+                  {['manage_team', 'manage_forms', 'manage_workflows', 'manage_enquiries', 'view_audit_logs', 'send_broadcasts'].map((permKey) => (
+                    <label key={permKey} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(inviteForm.permissionFlags?.[permKey])}
+                        onChange={(e) => setInviteForm((f) => ({
+                          ...f,
+                          permissionFlags: { ...(f.permissionFlags || {}), [permKey]: e.target.checked }
+                        }))}
+                      />
+                      <span>{permKey}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '6px' }}>
                 <Button type="button" variant="secondary" onClick={() => setShowInviteModal(false)}>Cancel</Button>
@@ -1647,6 +1751,153 @@ export default function SettingsPage() {
               </div>
             </form>
           </Modal>
+
+          <Modal
+            isOpen={Boolean(editingMember)}
+            onClose={() => setEditingMember(null)}
+            title={`Edit Role & Permissions: ${editingMember?.name || ''}`}
+          >
+            {editingMember && (
+              <form onSubmit={handleSaveMemberRoleAndPerms} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Workspace Role</label>
+                  <select
+                    className="sarvya-input"
+                    style={{ width: '100%' }}
+                    value={editingMember.workspaceRole}
+                    onChange={(e) => setEditingMember((m) => ({ ...m, workspaceRole: e.target.value }))}
+                  >
+                    <option value="AGENT">Inbox Agent (AGENT)</option>
+                    <option value="MANAGER">Manager (MANAGER)</option>
+                    <option value="TENANT_ADMIN">Tenant Admin (TENANT_ADMIN)</option>
+                    <option value="USER">Operator (USER)</option>
+                    <option value="ADMIN">Legacy Admin (ADMIN)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>Override Permission Flags</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px' }}>
+                    {['manage_team', 'manage_forms', 'manage_workflows', 'manage_enquiries', 'view_audit_logs', 'send_broadcasts'].map((permKey) => (
+                      <label key={permKey} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingMember.permissionFlags?.[permKey])}
+                          onChange={(e) => setEditingMember((m) => ({
+                            ...m,
+                            permissionFlags: { ...(m.permissionFlags || {}), [permKey]: e.target.checked }
+                          }))}
+                        />
+                        <span>{permKey}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                  <Button type="button" variant="secondary" onClick={() => setEditingMember(null)}>Cancel</Button>
+                  <Button type="submit" variant="primary">Save Role & Flags</Button>
+                </div>
+              </form>
+            )}
+          </Modal>
+        </div>
+      )}
+
+      {isWorkspaceAdmin && activeTab === 'wa_usage' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>WhatsApp Usage & Delivery Report</h3>
+              <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>Category counts (MARKETING, UTILITY, AUTHENTICATION, SERVICE), delivery rates, and failed counts.</p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <input type="date" className="sarvya-input" value={waUsageFrom} onChange={(e) => setWaUsageFrom(e.target.value)} />
+              <input type="date" className="sarvya-input" value={waUsageTo} onChange={(e) => setWaUsageTo(e.target.value)} />
+              <Button size="sm" variant="secondary" onClick={loadWaUsage}>Apply</Button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px' }}>
+            <Card><CardBody><div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Total Messages</div><div style={{ fontSize: '22px', fontWeight: 800 }}>{waUsageData?.whatsappMessagesSummary?.total ?? 0}</div></CardBody></Card>
+            <Card><CardBody><div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Delivered</div><div style={{ fontSize: '22px', fontWeight: 800, color: '#16A34A' }}>{waUsageData?.whatsappMessagesSummary?.delivered ?? 0} ({waUsageData?.whatsappMessagesSummary?.deliveryRate ?? 0}%)</div></CardBody></Card>
+            <Card><CardBody><div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Read</div><div style={{ fontSize: '22px', fontWeight: 800, color: '#2563EB' }}>{waUsageData?.whatsappMessagesSummary?.read ?? 0} ({waUsageData?.whatsappMessagesSummary?.readRate ?? 0}%)</div></CardBody></Card>
+            <Card><CardBody><div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Failed</div><div style={{ fontSize: '22px', fontWeight: 800, color: '#DC2626' }}>{waUsageData?.whatsappMessagesSummary?.failed ?? 0}</div></CardBody></Card>
+          </div>
+
+          <Card>
+            <CardHeader title="Breakdown by Meta Category" />
+            <CardBody style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', borderBottom: '1px solid #E5E7EB', color: '#6B7280', fontSize: '12px' }}>
+                    <th style={{ padding: '8px' }}>Category</th>
+                    <th style={{ padding: '8px' }}>Total</th>
+                    <th style={{ padding: '8px' }}>Delivered</th>
+                    <th style={{ padding: '8px' }}>Read</th>
+                    <th style={{ padding: '8px' }}>Failed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(waUsageData?.whatsappMessagesSummary?.byCategory || []).map((row) => (
+                    <tr key={row.category} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                      <td style={{ padding: '8px', fontWeight: 700 }}>{row.category}</td>
+                      <td style={{ padding: '8px' }}>{row.total}</td>
+                      <td style={{ padding: '8px' }}>{row.delivered_count}</td>
+                      <td style={{ padding: '8px' }}>{row.read_count}</td>
+                      <td style={{ padding: '8px', color: Number(row.failed_count) > 0 ? '#DC2626' : 'inherit' }}>{row.failed_count}</td>
+                    </tr>
+                  ))}
+                  {(!loadingWaUsage && (waUsageData?.whatsappMessagesSummary?.byCategory || []).length === 0) && (
+                    <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#6B7280' }}>No WhatsApp messages recorded in range.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </CardBody>
+          </Card>
+        </div>
+      )}
+
+      {isWorkspaceAdmin && activeTab === 'audit' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>Immutable Workspace Audit Logs</h3>
+              <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>Tracks logins, role edits, form publishes, workflow updates, enquiry edits, opt-outs, and CSV exports.</p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <input className="sarvya-input" placeholder="Action (e.g. AUTH_LOGIN)" value={auditFilterAction} onChange={(e) => setAuditFilterAction(e.target.value)} />
+              <input className="sarvya-input" placeholder="Search actor / target..." value={auditFilterSearch} onChange={(e) => setAuditFilterSearch(e.target.value)} />
+              <Button size="sm" variant="secondary" onClick={loadAuditLogs}>Filter</Button>
+            </div>
+          </div>
+          <Card>
+            <CardBody style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', borderBottom: '1px solid #E5E7EB', color: '#6B7280' }}>
+                    <th style={{ padding: '8px' }}>Timestamp</th>
+                    <th style={{ padding: '8px' }}>Actor</th>
+                    <th style={{ padding: '8px' }}>Action</th>
+                    <th style={{ padding: '8px' }}>Entity</th>
+                    <th style={{ padding: '8px' }}>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {auditLogs.map((log) => (
+                    <tr key={log.id} style={{ borderBottom: '1px solid #F3F4F6' }}>
+                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: '#6B7280' }}>{log.created_at ? String(log.created_at).replace('T', ' ').slice(0, 19) : '—'}</td>
+                      <td style={{ padding: '8px', fontWeight: 600 }}>{log.user_name || log.user_email || log.user_id || 'System'}</td>
+                      <td style={{ padding: '8px' }}><Badge variant="info">{log.action}</Badge></td>
+                      <td style={{ padding: '8px', fontFamily: 'monospace' }}>{log.entity_type || ''} #{log.entity_id || log.target_id || '—'}</td>
+                      <td style={{ padding: '8px', maxWidth: '340px', wordBreak: 'break-word', color: '#374151' }}>{log.details || log.metadata_json || '—'}</td>
+                    </tr>
+                  ))}
+                  {!loadingAuditLogs && auditLogs.length === 0 && (
+                    <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#6B7280' }}>No audit entries match filters.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </CardBody>
+          </Card>
         </div>
       )}
 

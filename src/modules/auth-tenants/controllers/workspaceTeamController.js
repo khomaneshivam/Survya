@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { db } from "../../../shared/index.js";
-import { isPlatformAdmin } from "../../../shared/index.js";
-import { resolvePermissionsForUser } from "../../../shared/index.js";
+import { db, isPlatformAdmin, resolvePermissionsForUser, writeAuditLog } from "../../../shared/index.js";
 
 const ALLOWED_WORKSPACE_ROLES = [
+  "TENANT_ADMIN",
+  "MANAGER",
+  "AGENT",
+  "OWNER",
   "ADMIN",
   "USER",
-  "AGENT",
   "STORE_MANAGER",
   "INVENTORY_MANAGER",
   "PURCHASING_MANAGER",
@@ -18,9 +19,41 @@ const ALLOWED_WORKSPACE_ROLES = [
   "READ_ONLY_VIEWER"
 ];
 
+const CUSTOMIZABLE_FLAG_KEYS = [
+  "manage_team",
+  "manage_forms",
+  "manage_workflows",
+  "manage_enquiries",
+  "view_audit_logs",
+  "send_broadcasts"
+];
+
+function parsePermissionOverrides(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (Array.isArray(parsed) || (parsed && typeof parsed === "object")) return parsed;
+  } catch (_) {}
+  return null;
+}
+
+function sanitizePermissionFlagsInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const clean = {};
+  let hasAny = false;
+  for (const key of CUSTOMIZABLE_FLAG_KEYS) {
+    if (input[key] !== undefined) {
+      clean[key] = Boolean(input[key]);
+      hasAny = true;
+    }
+  }
+  return hasAny ? clean : null;
+}
+
 function formatWorkspaceMember(row) {
   if (!row) return null;
   const wsRole = String(row.workspace_role || (row.role === "ADMIN" ? "OWNER" : "USER")).toUpperCase();
+  const permissionOverrides = parsePermissionOverrides(row.role_permissions_json);
   return {
     id: row.id,
     name: row.name,
@@ -28,7 +61,13 @@ function formatWorkspaceMember(row) {
     phone: row.phone,
     role: row.role,
     workspaceRole: wsRole,
-    permissions: resolvePermissionsForUser({ role: row.role, workspace_role: wsRole }),
+    workspace_role: wsRole,
+    permissionFlags: permissionOverrides && !Array.isArray(permissionOverrides) ? permissionOverrides : {},
+    permissions: resolvePermissionsForUser({
+      role: row.role,
+      workspace_role: wsRole,
+      overrides: permissionOverrides
+    }),
     status: row.status,
     assigned_phone_id: row.assigned_phone_id,
     tenant_id: Number(row.tenant_id || 1),
@@ -45,7 +84,8 @@ async function listWorkspaceUsers(req, res) {
     const tenantId = Number(req.user?.tenant_id || 1);
     const rows = db.prepare(`
       SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.assigned_phone_id, u.tenant_id, u.created_at, u.last_login_at,
-             COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role
+             COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role,
+             m.role_permissions_json
       FROM users u
       LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
       WHERE COALESCE(u.delete_status, 0) = 0
@@ -70,7 +110,7 @@ async function listWorkspaceUsers(req, res) {
 async function createWorkspaceUser(req, res) {
   try {
     const tenantId = Number(req.user?.tenant_id || 1);
-    const { name, email, phone, password, workspaceRole = "USER", role, assigned_phone_id } = req.body || {};
+    const { name, email, phone, password, workspaceRole = "AGENT", role, assigned_phone_id, permissionFlags } = req.body || {};
 
     if (!name || !String(name).trim() || !email || !String(email).trim() || !password || String(password).length < 8) {
       return res.status(400).json({
@@ -90,8 +130,9 @@ async function createWorkspaceUser(req, res) {
       });
     }
 
-    const requestedWsRole = String(workspaceRole || role || "USER").toUpperCase();
-    const safeWsRole = ALLOWED_WORKSPACE_ROLES.includes(requestedWsRole) ? requestedWsRole : "USER";
+    const requestedWsRole = String(workspaceRole || role || "AGENT").toUpperCase();
+    const safeWsRole = ALLOWED_WORKSPACE_ROLES.includes(requestedWsRole) ? requestedWsRole : "AGENT";
+    const safePermFlags = sanitizePermissionFlagsInput(permissionFlags);
 
     let verifiedPhoneId = null;
     if (assigned_phone_id) {
@@ -122,9 +163,9 @@ async function createWorkspaceUser(req, res) {
       `).run(newUserId, String(name).trim(), cleanEmail, phone ? String(phone).trim() : null, passwordHash, verifiedPhoneId, tenantId);
 
       db.prepare(`
-        INSERT INTO tenant_user_memberships (user_id, tenant_id, role)
-        VALUES (?, ?, ?)
-      `).run(newUserId, tenantId, safeWsRole);
+        INSERT INTO tenant_user_memberships (user_id, tenant_id, role, role_permissions_json)
+        VALUES (?, ?, ?, ?)
+      `).run(newUserId, tenantId, safeWsRole, safePermFlags ? JSON.stringify(safePermFlags) : null);
 
       if (phone && String(phone).replace(/\D/g, "").length >= 8) {
         const cleanStaffPhone = String(phone).replace(/\D/g, "");
@@ -140,12 +181,15 @@ async function createWorkspaceUser(req, res) {
         `).run(tenantId, newUserId, String(name).trim(), safeWsRole, cleanStaffPhone, cleanEmail);
       }
 
-      try {
-        db.prepare(`
-          INSERT INTO audit_logs (user_id, action, target_id, details, ip_address, created_at)
-          VALUES (?, 'WORKSPACE_CREATE_USER', ?, ?, ?, UTC_TIMESTAMP())
-        `).run(req.user.id, newUserId, `Workspace #${tenantId} member ${cleanEmail} (${safeWsRole})`, req.ip || null);
-      } catch (_) {}
+      writeAuditLog(db, {
+        tenantId,
+        actorUserId: req.user.id,
+        action: "WORKSPACE_CREATE_USER",
+        entityType: "USER",
+        entityId: newUserId,
+        metadata: { email: cleanEmail, workspaceRole: safeWsRole, permissionFlags: safePermFlags },
+        ipAddress: req.ip || null
+      });
 
       db.exec("COMMIT;");
     } catch (txErr) {
@@ -155,7 +199,7 @@ async function createWorkspaceUser(req, res) {
 
     const created = db.prepare(`
       SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.assigned_phone_id, u.tenant_id, u.created_at,
-             m.role AS workspace_role
+             m.role AS workspace_role, m.role_permissions_json
       FROM users u
       LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
       WHERE u.id = ?
@@ -173,13 +217,13 @@ async function createWorkspaceUser(req, res) {
 }
 
 /**
- * Update workspace team member's workspace role or status within caller's tenant.
+ * Update workspace team member's workspace role, permission flags, or status within caller's tenant.
  */
 async function updateWorkspaceUser(req, res) {
   try {
     const tenantId = Number(req.user?.tenant_id || 1);
     const { userId } = req.params;
-    const { name, phone, status, workspaceRole, role, assigned_phone_id } = req.body || {};
+    const { name, phone, status, workspaceRole, role, assigned_phone_id, permissionFlags } = req.body || {};
 
     const target = db.prepare(`
       SELECT u.*, m.role AS membership_role
@@ -257,17 +301,47 @@ async function updateWorkspaceUser(req, res) {
       userId
     );
 
-    if (nextWsRole) {
+    const hasPermOverrideUpdate = permissionFlags !== undefined;
+    const nextPermFlags = permissionFlags === null ? null : sanitizePermissionFlagsInput(permissionFlags);
+
+    if (nextWsRole || hasPermOverrideUpdate) {
       db.prepare(`
-        INSERT INTO tenant_user_memberships (user_id, tenant_id, role)
-        VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE role = VALUES(role), updated_at = CURRENT_TIMESTAMP
-      `).run(userId, tenantId, nextWsRole);
+        INSERT INTO tenant_user_memberships (user_id, tenant_id, role, role_permissions_json)
+        VALUES (?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          role = COALESCE(?, role),
+          role_permissions_json = CASE WHEN ? = 1 THEN ? ELSE role_permissions_json END,
+          updated_at = CURRENT_TIMESTAMP
+      `).run(
+        userId,
+        tenantId,
+        nextWsRole || target.membership_role || "AGENT",
+        nextPermFlags ? JSON.stringify(nextPermFlags) : null,
+        nextWsRole,
+        hasPermOverrideUpdate ? 1 : 0,
+        nextPermFlags ? JSON.stringify(nextPermFlags) : null
+      );
     }
+
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: req.user.id,
+      action: "WORKSPACE_UPDATE_USER",
+      entityType: "USER",
+      entityId: userId,
+      metadata: {
+        previousRole: target.membership_role,
+        nextRole: nextWsRole || target.membership_role,
+        status: status ? String(status).toUpperCase() : target.status,
+        permissionFlags: hasPermOverrideUpdate ? nextPermFlags : undefined
+      },
+      ipAddress: req.ip || null
+    });
 
     const updated = db.prepare(`
       SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.assigned_phone_id, u.tenant_id, u.created_at, u.last_login_at,
-             COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role
+             COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role,
+             m.role_permissions_json
       FROM users u
       LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
       WHERE u.id = ?
@@ -323,12 +397,121 @@ async function deleteWorkspaceUser(req, res) {
 
     db.prepare("DELETE FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?").run(userId, tenantId);
 
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: req.user.id,
+      action: "WORKSPACE_DELETE_USER",
+      entityType: "USER",
+      entityId: userId,
+      metadata: { email: target.email, name: target.name },
+      ipAddress: req.ip || null
+    });
+
     return res.status(200).json({
       success: true,
       message: `Team member '${target.name}' removed from workspace.`
     });
   } catch (err) {
     console.error("[WorkspaceTeam] deleteWorkspaceUser error:", err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function listTeamDirectory(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const rows = db.prepare(`
+      SELECT u.id, u.name, u.email, u.status,
+             COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'AGENT' END) AS workspace_role
+      FROM users u
+      LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
+      WHERE COALESCE(u.delete_status, 0) = 0
+        AND COALESCE(u.active_status, 1) = 1
+        AND u.status = 'ACTIVE'
+        AND (u.tenant_id = ? OR m.tenant_id = ?)
+      ORDER BY u.name ASC
+    `).all(tenantId, tenantId, tenantId);
+
+    return res.status(200).json({
+      success: true,
+      data: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        email: r.email,
+        workspaceRole: String(r.workspace_role || "AGENT").toUpperCase(),
+        status: r.status
+      }))
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function getWorkspaceAuditLogs(req, res) {
+  try {
+    const tenantId = Number(req.user?.tenant_id || 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit || "50", 10) || 50, 1), 200);
+    const offset = Math.max(parseInt(req.query.offset || "0", 10) || 0, 0);
+    const action = req.query.action ? String(req.query.action).trim() : "";
+    const userId = req.query.userId ? String(req.query.userId).trim() : "";
+    const entityType = req.query.entityType ? String(req.query.entityType).trim() : "";
+    const dateFrom = req.query.dateFrom ? String(req.query.dateFrom).trim() : "";
+    const dateTo = req.query.dateTo ? String(req.query.dateTo).trim() : "";
+    const search = req.query.search ? String(req.query.search).trim() : "";
+
+    const where = ["a.tenant_id = ?"];
+    const params = [tenantId];
+    if (action) {
+      where.push("a.action = ?");
+      params.push(action);
+    }
+    if (userId) {
+      where.push("a.user_id = ?");
+      params.push(userId);
+    }
+    if (entityType) {
+      where.push("a.entity_type = ?");
+      params.push(entityType);
+    }
+    if (dateFrom) {
+      where.push("a.created_at >= ?");
+      params.push(`${dateFrom} 00:00:00`);
+    }
+    if (dateTo) {
+      where.push("a.created_at <= ?");
+      params.push(`${dateTo} 23:59:59`);
+    }
+    if (search) {
+      where.push("(a.action LIKE ? OR a.entity_id LIKE ? OR a.target_id LIKE ? OR a.details LIKE ? OR u.name LIKE ? OR u.email LIKE ?)");
+      const like = `%${search}%`;
+      params.push(like, like, like, like, like, like);
+    }
+
+    const whereSql = where.join(" AND ");
+    const logs = db.prepare(`
+      SELECT a.*, u.name AS user_name, u.email AS user_email
+      FROM audit_logs a
+      LEFT JOIN users u ON a.user_id = u.id
+      WHERE ${whereSql}
+      ORDER BY a.created_at DESC
+      LIMIT ? OFFSET ?
+    `).all(...params, limit, offset);
+
+    const total = db.prepare(`
+      SELECT COUNT(*) AS count
+      FROM audit_logs a
+      LEFT JOIN users u ON a.user_id = u.id
+      WHERE ${whereSql}
+    `).get(...params)?.count || 0;
+
+    return res.status(200).json({
+      success: true,
+      data: logs,
+      total,
+      limit,
+      offset
+    });
+  } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
 }
@@ -376,18 +559,15 @@ async function updateWorkspaceSandboxMode(req, res) {
     }
 
     db.prepare("UPDATE tenants SET is_sandbox = ? WHERE id = ?").run(desiredSandbox ? 1 : 0, tenantId);
-    try {
-      db.prepare(`
-        INSERT INTO audit_logs (tenant_id, user_id, action, target_id, details, ip_address, created_at)
-        VALUES (?, ?, 'WORKSPACE_SANDBOX_MODE', ?, ?, ?, UTC_TIMESTAMP())
-      `).run(
-        tenantId,
-        req.user?.id || "system",
-        tenantId,
-        JSON.stringify({ isSandbox: desiredSandbox, mode: desiredSandbox ? "SANDBOX" : "LIVE" }),
-        req.ip || "127.0.0.1"
-      );
-    } catch (_) {}
+    writeAuditLog(db, {
+      tenantId,
+      actorUserId: req.user?.id || "system",
+      action: "WORKSPACE_SANDBOX_MODE",
+      entityType: "TENANT",
+      entityId: String(tenantId),
+      metadata: { isSandbox: desiredSandbox, mode: desiredSandbox ? "SANDBOX" : "LIVE" },
+      ipAddress: req.ip || "127.0.0.1"
+    });
     return res.json({
       success: true,
       tenantId,
@@ -404,6 +584,8 @@ export {
   createWorkspaceUser,
   updateWorkspaceUser,
   deleteWorkspaceUser,
+  listTeamDirectory,
+  getWorkspaceAuditLogs,
   getWorkspaceSandboxMode,
   updateWorkspaceSandboxMode
 };
@@ -413,6 +595,8 @@ export default {
   createWorkspaceUser,
   updateWorkspaceUser,
   deleteWorkspaceUser,
+  listTeamDirectory,
+  getWorkspaceAuditLogs,
   getWorkspaceSandboxMode,
   updateWorkspaceSandboxMode
 };

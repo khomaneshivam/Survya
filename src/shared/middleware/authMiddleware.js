@@ -55,7 +55,7 @@ function isWorkspaceAdmin(user) {
   if (!user) return false;
   if (isPlatformAdmin(user)) return true;
   const wsRole = String(user.workspace_role || "").toUpperCase();
-  if (["OWNER", "ADMIN", "AGENCY_ADMIN"].includes(wsRole)) return true;
+  if (["OWNER", "ADMIN", "TENANT_ADMIN", "AGENCY_ADMIN"].includes(wsRole)) return true;
   if (user.role === "ADMIN" && Number(user.tenant_id || 1) === Number(user.original_tenant_id || user.tenant_id || 1)) {
     return true;
   }
@@ -381,6 +381,47 @@ function optionalAuth(req, res, next) {
 }
 
 /**
+ * Enforces strict tenant isolation (prevents cross-tenant BOLA / IDOR via params, query, body, or headers)
+ * and attaches `req.tenantId = Number(req.user.tenant_id || 1)`.
+ */
+function requireTenantAccess(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication required."
+    });
+  }
+  const activeTenantId = Number(req.user.tenant_id || 1);
+  const candidates = [
+    req.headers?.["x-workspace-id"],
+    req.headers?.["x-tenant-id"],
+    req.params?.tenantId,
+    req.query?.tenantId,
+    req.query?.tenant_id,
+    req.body?.tenantId,
+    req.body?.tenant_id
+  ];
+
+  if (!isPlatformAdmin(req.user)) {
+    for (const raw of candidates) {
+      if (raw !== undefined && raw !== null && String(raw).trim() !== "") {
+        const requestedId = Number(raw);
+        if (!Number.isNaN(requestedId) && requestedId > 0 && requestedId !== activeTenantId) {
+          return res.status(403).json({
+            success: false,
+            code: "TENANT_ACCESS_DENIED",
+            message: "Forbidden: Cross-tenant access is not permitted."
+          });
+        }
+      }
+    }
+  }
+
+  req.tenantId = activeTenantId;
+  return next();
+}
+
+/**
  * Determines target User ID filter based on caller role:
  * - Admin can inspect any target user if specified or null (all users).
  * - Regular user is strictly restricted to their own user ID, ignoring client override attempts.
@@ -399,6 +440,7 @@ export {
   authenticateStreamToken,
   requireAdmin,
   requireWorkspaceAdmin,
+  requireTenantAccess,
   isPlatformAdmin,
   isWorkspaceAdmin,
   optionalAuth,
@@ -409,6 +451,7 @@ export default {
   authenticateStreamToken,
   requireAdmin,
   requireWorkspaceAdmin,
+  requireTenantAccess,
   isPlatformAdmin,
   isWorkspaceAdmin,
   optionalAuth,

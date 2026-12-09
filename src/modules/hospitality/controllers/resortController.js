@@ -1,5 +1,5 @@
 import inventoryService from "../services/inventoryService.js";
-import { enquiryService } from "../../crm-inbox/index.js";
+import { enquiryService, contactCrmService } from "../../crm-inbox/index.js";
 import quotationService from "../services/quotationService.js";
 import { db } from "../../../shared/index.js";
 import { isWorkspaceAdmin } from "../../../shared/index.js";
@@ -11,7 +11,10 @@ import { isWorkspaceAdmin } from "../../../shared/index.js";
 async function getDashboardSummary(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
-    const summary = enquiryService.getDashboardSummary(tenantId, req.user);
+    const summary = enquiryService.getDashboardSummary(tenantId, req.user, {
+      dateFrom: req.query?.dateFrom || null,
+      dateTo: req.query?.dateTo || null
+    });
     return res.json({ success: true, data: summary });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -236,8 +239,62 @@ async function sendQuote(req, res) {
     if (!isWorkspaceAdmin(req.user) && enquiry && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
       return res.status(403).json({ success: false, message: "Access denied to send this quotation." });
     }
-    const result = await quotationService.sendQuoteViaWhatsApp(tenantId, req.params.id, userId);
+    const result = await quotationService.sendQuoteViaWhatsApp(tenantId, req.params.id, userId, { isSimulation: Boolean(req.body?.isSimulation) });
     return res.json({ success: true, message: "Quotation sent successfully via WhatsApp.", data: result });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function listEnquiryNotes(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const enquiry = enquiryService.getEnquiryById(tenantId, req.params.id);
+    if (!enquiry) return res.status(404).json({ success: false, message: "Enquiry not found." });
+    const data = enquiryService.listEnquiryNotes(tenantId, req.params.id);
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function addEnquiryNote(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const enquiry = enquiryService.getEnquiryById(tenantId, req.params.id);
+    if (!enquiry) return res.status(404).json({ success: false, message: "Enquiry not found." });
+    const note = enquiryService.addEnquiryNote(tenantId, req.params.id, req.body?.note_text || req.body?.note || req.body?.text, req.user);
+    return res.status(201).json({ success: true, data: note });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function listEnquiryQuotes(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const data = quotationService.listQuotesForEnquiry(tenantId, req.params.id);
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+async function updateQuote(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const data = quotationService.updateQuote(tenantId, req.params.id, req.body || {}, req.user?.id || "system");
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
+async function reviseQuote(req, res) {
+  try {
+    const tenantId = req.user?.tenant_id || 1;
+    const data = quotationService.reviseQuote(tenantId, req.params.id, req.body || {}, req.user?.id || "system");
+    return res.status(201).json({ success: true, data });
   } catch (err) {
     return res.status(400).json({ success: false, message: err.message });
   }
@@ -273,7 +330,10 @@ async function searchContacts(req, res) {
       params.push(term, term, term);
     }
     sql += " ORDER BY c.updated_at DESC LIMIT 50";
-    const contacts = db.prepare(sql).all(...params);
+    const contacts = db.prepare(sql).all(...params).map((row) => ({
+      ...contactCrmService.hydrateContact(row),
+      enquiry_count: Number(row.enquiry_count || 0)
+    }));
     return res.json({ success: true, data: contacts });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
@@ -294,6 +354,11 @@ export {
   createQuote,
   getQuote,
   sendQuote,
+  listEnquiryNotes,
+  addEnquiryNote,
+  listEnquiryQuotes,
+  updateQuote,
+  reviseQuote,
   searchContacts
 };
 
@@ -311,5 +376,10 @@ export default {
   createQuote,
   getQuote,
   sendQuote,
+  listEnquiryNotes,
+  addEnquiryNote,
+  listEnquiryQuotes,
+  updateQuote,
+  reviseQuote,
   searchContacts
 };

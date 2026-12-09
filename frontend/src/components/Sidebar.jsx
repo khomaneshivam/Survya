@@ -80,6 +80,7 @@ export default function Sidebar({
       items: [
         { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
         { id: 'enquiries', label: 'CRM', icon: Users },
+        { id: 'forms', label: 'Forms & CTAs', icon: FileSpreadsheet },
         { id: 'flows', label: 'Flow Builder', icon: GitBranch, badge: 'Studio' },
         { id: 'inbox', label: 'Conversations', icon: MessageSquare },
         { id: 'broadcast', label: 'Campaigns', icon: Send },

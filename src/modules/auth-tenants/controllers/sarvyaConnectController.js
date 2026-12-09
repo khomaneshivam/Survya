@@ -1094,6 +1094,59 @@ async function getUsageAndBilling(req, res) {
     totals.estimatedSpend = parseFloat(totals.estimatedSpend.toFixed(4));
 
     const gstBreakdown = metaRateService.calculateGst(totals.estimatedSpend, baseRates.GST_PERCENT);
+
+    const dateFrom = req.query?.dateFrom ? String(req.query.dateFrom).trim() : "";
+    const dateTo = req.query?.dateTo ? String(req.query.dateTo).trim() : "";
+    const msgConds = [];
+    const msgParams = [];
+    if (!platformAdmin) {
+      msgConds.push("tenant_id = ?");
+      msgParams.push(tenantId);
+    }
+    if (!workspaceAdmin && req.user?.id) {
+      msgConds.push("user_id = ?");
+      msgParams.push(req.user.id);
+    }
+    if (dateFrom) {
+      msgConds.push("created_at >= ?");
+      msgParams.push(`${dateFrom} 00:00:00`);
+    }
+    if (dateTo) {
+      msgConds.push("created_at <= ?");
+      msgParams.push(`${dateTo} 23:59:59`);
+    }
+    const msgWhere = msgConds.length > 0 ? ` WHERE ${msgConds.join(" AND ")}` : "";
+
+    const msgByCategory = db.prepare(`
+      SELECT
+        UPPER(COALESCE(NULLIF(template_category, ''), CASE WHEN message_type = 'text' THEN 'SERVICE' ELSE 'UTILITY' END)) AS category,
+        COUNT(*) AS total,
+        SUM(CASE WHEN UPPER(status) IN ('SENT', 'DELIVERED', 'READ') THEN 1 ELSE 0 END) AS sent_count,
+        SUM(CASE WHEN UPPER(status) IN ('DELIVERED', 'READ') THEN 1 ELSE 0 END) AS delivered_count,
+        SUM(CASE WHEN UPPER(status) = 'READ' THEN 1 ELSE 0 END) AS read_count,
+        SUM(CASE WHEN UPPER(status) = 'FAILED' THEN 1 ELSE 0 END) AS failed_count,
+        COALESCE(SUM(estimated_cost), 0) AS total_cost
+      FROM whatsapp_messages
+      ${msgWhere}
+      GROUP BY UPPER(COALESCE(NULLIF(template_category, ''), CASE WHEN message_type = 'text' THEN 'SERVICE' ELSE 'UTILITY' END))
+    `).all(...msgParams);
+
+    const msgSummaryTotals = msgByCategory.reduce((acc, row) => {
+      acc.total += Number(row.total || 0);
+      acc.sent += Number(row.sent_count || 0);
+      acc.delivered += Number(row.delivered_count || 0);
+      acc.read += Number(row.read_count || 0);
+      acc.failed += Number(row.failed_count || 0);
+      return acc;
+    }, { total: 0, sent: 0, delivered: 0, read: 0, failed: 0 });
+    const deliveryRatePct = msgSummaryTotals.total > 0 ? Number(((msgSummaryTotals.delivered / msgSummaryTotals.total) * 100).toFixed(1)) : 0;
+    const readRatePct = msgSummaryTotals.total > 0 ? Number(((msgSummaryTotals.read / msgSummaryTotals.total) * 100).toFixed(1)) : 0;
+    const whatsappMessagesSummary = {
+      ...msgSummaryTotals,
+      deliveryRate: deliveryRatePct,
+      readRate: readRatePct,
+      byCategory: msgByCategory
+    };
     totals.subtotalInr = gstBreakdown.subtotalInr;
     totals.gstPercent = gstBreakdown.gstPercent;
     totals.gstInr = gstBreakdown.gstInr;
@@ -1111,6 +1164,7 @@ async function getUsageAndBilling(req, res) {
       gst: gstBreakdown,
       totals,
       byCategory,
+      whatsappMessagesSummary,
       ledger,
       recentMessages
     });

@@ -194,7 +194,7 @@ function resolveTriggerStartNode(nodes = [], triggerNodeId = null, triggerType =
     const byType = nodes.find((n) => String(n.type || "").toUpperCase() === String(triggerType).toUpperCase());
     if (byType) return byType;
   }
-  const triggerSet = new Set(["TRIGGER_WEBHOOK", "TRIGGER_EVENT", "TRIGGER_CRON", "TRIGGER_WHATSAPP", "START"]);
+  const triggerSet = new Set(["TRIGGER_WEBHOOK", "TRIGGER_EVENT", "TRIGGER_CRON", "TRIGGER_WHATSAPP", "FORM_SUBMITTED", "START"]);
   return nodes.find((n) => triggerSet.has(String(n.type || "").toUpperCase())) || nodes[0] || null;
 }
 

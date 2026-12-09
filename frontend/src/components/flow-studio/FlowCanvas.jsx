@@ -353,11 +353,11 @@ function FlowCanvasInner({
         e.preventDefault();
         handleRedo();
       }
-      // Delete selected node or edge
+      // Delete selected node or edge (triggers can also be deleted to switch trigger types)
       else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedNodeId) {
           const selectedNode = sarvyaNodes.find((n) => n.id === selectedNodeId);
-          if (selectedNode && !['START', 'TRIGGER_WHATSAPP', 'TRIGGER_WEBHOOK', 'TRIGGER_EVENT', 'TRIGGER_CRON'].includes(selectedNode.type)) {
+          if (selectedNode) {
             e.preventDefault();
             handleDeleteNode(selectedNodeId);
           }

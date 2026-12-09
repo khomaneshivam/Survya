@@ -1,7 +1,5 @@
 import XLSX from "xlsx";
-import { db } from "../../../shared/index.js";
-import { getScopedUserId, isPlatformAdmin, isWorkspaceAdmin } from "../../../shared/index.js";
-import { timeUtil } from "../../../shared/index.js";
+import { db, getScopedUserId, isPlatformAdmin, isWorkspaceAdmin, timeUtil, writeAuditLog } from "../../../shared/index.js";
 import billingService from "../services/billingService.js";
 
 /**
@@ -190,11 +188,30 @@ async function exportCampaignReport(req, res) {
     const filename = `whatsapp_broadcast_report_${campaignId || "all"}_${Date.now()}.${format === "csv" ? "csv" : "xlsx"}`;
 
     if (format === "csv") {
+      writeAuditLog(db, {
+        tenantId: Number(req.user?.tenant_id || 1),
+        actorUserId: req.user?.id || "system",
+        action: "CSV_EXPORT",
+        entityType: "CAMPAIGN_REPORT",
+        entityId: String(campaignId || "ALL"),
+        metadata: { format: "csv", rowCount: rows.length },
+        ipAddress: req.ip || null
+      });
       const csv = XLSX.utils.sheet_to_csv(worksheet);
       res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       return res.send(csv);
     }
+
+    writeAuditLog(db, {
+      tenantId: Number(req.user?.tenant_id || 1),
+      actorUserId: req.user?.id || "system",
+      action: "XLSX_EXPORT",
+      entityType: "CAMPAIGN_REPORT",
+      entityId: String(campaignId || "ALL"),
+      metadata: { format: "xlsx", rowCount: rows.length },
+      ipAddress: req.ip || null
+    });
 
     const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);

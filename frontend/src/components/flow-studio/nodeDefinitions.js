@@ -73,6 +73,25 @@ export const NODE_DEFINITIONS = [
       { id: 'default', label: 'On Event', type: 'source' }
     ]
   },
+  {
+    type: 'FORM_SUBMITTED',
+    label: 'Form Submitted Trigger',
+    category: 'TRIGGERS',
+    icon: FileSpreadsheet,
+    color: '#0D9488',
+    bg: '#CCFBF1',
+    badge: 'Form Trigger',
+    desc: 'Starts workflow when a hosted or embedded /f/:tenant/:slug form is submitted',
+    defaultConfig: {
+      formId: '*'
+    },
+    configFields: [
+      { key: 'formId', label: 'Form ID, Slug, or * for Any Form', type: 'text', placeholder: '* or 12 or resort-enquiry' }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'On Submit', type: 'source', color: '#0D9488' }
+    ]
+  },
 
   // 2. MESSAGING
   {
@@ -864,6 +883,129 @@ export const NODE_DEFINITIONS = [
     ],
     getOutputHandles: () => [
       { id: 'main', label: 'Dispatched', type: 'source', color: '#16A34A' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'CREATE_LEAD_OR_ENQUIRY',
+    label: 'Create Lead / Enquiry',
+    category: 'ACTIONS',
+    icon: Building,
+    color: '#0D9488',
+    bg: '#CCFBF1',
+    badge: 'Lead / Enquiry',
+    desc: 'Creates a Hospitality Enquiry or CRM Record from form submission or trigger data',
+    defaultConfig: {
+      entityMode: 'ENQUIRY',
+      status: 'NEW',
+      notes: 'Captured via {{ $trigger.formName || "Workflow" }}'
+    },
+    configFields: [
+      { key: 'entityMode', label: 'Record Type', type: 'select', options: [{ label: 'Enquiry', value: 'ENQUIRY' }, { label: 'CRM Deal', value: 'CRM_RECORD' }, { label: 'Both', value: 'BOTH' }] },
+      { key: 'status', label: 'Initial Status', type: 'select', options: ['NEW', 'CONTACTED', 'QUALIFIED', 'QUOTED'] },
+      { key: 'notes', label: 'Notes', type: 'textarea', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Created', type: 'source', color: '#0D9488' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'CREATE_TASK',
+    label: 'Create Team Task',
+    category: 'ACTIONS',
+    icon: CheckCircle2,
+    color: '#2563EB',
+    bg: '#DBEAFE',
+    badge: 'Task',
+    desc: 'Creates a follow-up task linked to the customer contact and enquiry',
+    defaultConfig: {
+      title: 'Follow up with {{ $trigger.contact.name || "Lead" }}',
+      priority: 'HIGH',
+      dueInMinutes: 60
+    },
+    configFields: [
+      { key: 'title', label: 'Task Title', type: 'text', expressionEnabled: true },
+      { key: 'description', label: 'Description', type: 'textarea', expressionEnabled: true },
+      { key: 'priority', label: 'Priority', type: 'select', options: ['LOW', 'NORMAL', 'HIGH', 'URGENT'] },
+      { key: 'dueInMinutes', label: 'Due In Minutes', type: 'number' }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Created', type: 'source', color: '#2563EB' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'ASSIGN_OWNER',
+    label: 'Assign Owner (Specific / Round-Robin)',
+    category: 'ACTIONS',
+    icon: UserCheck,
+    color: '#7C3AED',
+    bg: '#EDE9FE',
+    badge: 'Assign',
+    desc: 'Assigns enquiry/task/deal to a specific staff member or round-robin across AGENT/MANAGER roles',
+    defaultConfig: {
+      mode: 'ROUND_ROBIN',
+      userId: '',
+      roles: 'AGENT,MANAGER'
+    },
+    configFields: [
+      { key: 'mode', label: 'Mode', type: 'select', options: [{ label: 'Round-Robin', value: 'ROUND_ROBIN' }, { label: 'Specific User', value: 'SPECIFIC' }] },
+      { key: 'userId', label: 'User ID (for Specific)', type: 'text', expressionEnabled: true },
+      { key: 'roles', label: 'Eligible Roles (Round-Robin)', type: 'text', placeholder: 'AGENT,MANAGER' }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Assigned', type: 'source', color: '#7C3AED' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'NOTIFY_TEAM',
+    label: 'Notify Team',
+    category: 'ACTIONS',
+    icon: Zap,
+    color: '#D97706',
+    bg: '#FEF3C7',
+    badge: 'Notify',
+    desc: 'Creates an in-app notification alert and optional email notice for assigned staff',
+    defaultConfig: {
+      title: 'New Lead Ready',
+      message: 'New submission from {{ $trigger.contact.name || $trigger.phone }}',
+      sendEmail: false
+    },
+    configFields: [
+      { key: 'title', label: 'Alert Title', type: 'text', expressionEnabled: true },
+      { key: 'message', label: 'Alert Message', type: 'textarea', expressionEnabled: true },
+      { key: 'userId', label: 'Target User ID (Optional)', type: 'text', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Notified', type: 'source', color: '#D97706' },
+      { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
+    ]
+  },
+  {
+    type: 'SCHEDULE_FOLLOWUP',
+    label: 'Schedule Follow-Up',
+    category: 'TIMING',
+    icon: Clock,
+    color: '#0284C7',
+    bg: '#E0F2FE',
+    badge: 'Follow-Up',
+    desc: 'Queues delayed WhatsApp follow-up in sarvya-worker checking opt-in consent & 24h window',
+    defaultConfig: {
+      delayMinutes: 60,
+      to: '{{ $trigger.phone || $trigger.contact.phone_e164 }}',
+      templateName: '',
+      messageBody: 'Hi! Checking in regarding your enquiry.'
+    },
+    configFields: [
+      { key: 'delayMinutes', label: 'Delay (Minutes)', type: 'number' },
+      { key: 'to', label: 'Recipient Phone', type: 'text', expressionEnabled: true },
+      { key: 'templateName', label: 'Approved Template Name (if >24h)', type: 'text', expressionEnabled: true },
+      { key: 'messageBody', label: 'Message Body (within 24h)', type: 'textarea', expressionEnabled: true }
+    ],
+    getOutputHandles: () => [
+      { id: 'main', label: 'Scheduled', type: 'source', color: '#0284C7' },
       { id: 'error', label: 'Error', type: 'source', color: '#EA580C' }
     ]
   }
