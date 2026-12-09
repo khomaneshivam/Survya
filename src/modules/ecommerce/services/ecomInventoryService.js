@@ -419,11 +419,12 @@ async function reserveOrderItems(tenantId = 1, storeId, items = [], {
       });
 
       const variant = db.prepare("SELECT catalog_item_id FROM ecom_product_variants WHERE id = ?").get(variantId);
+      const sessionRef = String(referenceId || (cartId ? `ECART-${cartId}` : "") || holdToken);
       db.prepare(`
         INSERT INTO catalog_inventory_holds (
-          tenant_id, catalog_item_id, variant_id, warehouse_id, cart_id, hold_token, hold_type,
+          tenant_id, catalog_item_id, variant_id, warehouse_id, cart_id, hold_token, session_ref, hold_type,
           quantity, customer_phone, customer_name, status, expires_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'ITEM_STOCK', ?, ?, ?, 'ACTIVE', ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ITEM_STOCK', ?, ?, ?, 'ACTIVE', ?)
       `).run(
         numericTenantId,
         variant?.catalog_item_id || line.catalogItemId || 0,
@@ -431,6 +432,7 @@ async function reserveOrderItems(tenantId = 1, storeId, items = [], {
         wh.id,
         cartId || null,
         holdToken,
+        sessionRef,
         qty,
         customerPhone || null,
         customerName || null,
