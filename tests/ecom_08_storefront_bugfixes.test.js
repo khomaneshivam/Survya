@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { createEcomTestEnvironment } from "./helpers/ecomMockDb.js";
 import { ecomStoreService as storeService } from "../src/modules/ecommerce/index.js";
@@ -180,6 +180,9 @@ test("T74: Multi-SKU Manual Order checkout persists multiple line items and full
   assert.equal(result.items.length, 2);
   assert.ok(result.order.reference_code);
   assert.equal(result.order.delivery_type, "SHIPPING");
+  const holdRows = env.tables.catalog_inventory_holds.filter((h) => h.hold_token === result.hold.holdToken);
+  assert.equal(holdRows.length, 2);
+  assert.ok(holdRows.every((h) => typeof h.session_ref === "string" && h.session_ref.length > 0));
 });
 
 test("T75: Retail Demo chat bubble does not repeat selected product title on subsequent Qty/Address steps & enforces 6-digit PIN", () => {
