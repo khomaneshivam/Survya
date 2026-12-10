@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Card, CardBody, Button, Badge, Modal, SearchInput } from '../ui';
+import { Card, CardBody, Button, Badge, Modal, SearchInput, uiToast } from '../ui';
 import { useAuth } from '../../context/AuthContext';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import ConversationalRenderer from '../studio-chat/ConversationalRenderer';
@@ -57,10 +57,10 @@ export default function IndustryTemplatesTab({ token, onInstalled, toast }) {
         setDemoState(data.data);
         setDemoOpen(true);
       } else {
-        alert(data.message || 'Unable to start demo');
+        uiToast(data.message || 'Unable to start demo', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Demo startup error');
+      uiToast(err.message || 'Demo startup error', 'error');
     }
   };
 
@@ -87,12 +87,12 @@ export default function IndustryTemplatesTab({ token, onInstalled, toast }) {
           setDemoErrors(data.fieldErrors);
           return;
         }
-        alert(data.message || 'Demo step failed');
+        uiToast(data.message || 'Demo step failed', 'error');
         return;
       }
       setDemoState(data.data);
     } catch (err) {
-      alert(err.message || 'Network error in demo');
+      uiToast(err.message || 'Network error in demo', 'error');
     } finally {
       setDemoSubmitting(false);
     }
@@ -111,10 +111,10 @@ export default function IndustryTemplatesTab({ token, onInstalled, toast }) {
         if (toast) toast(`Installed "${bp.title}" into your Experiences!`);
         if (onInstalled) onInstalled(data.data);
       } else {
-        alert(data.message || 'Install failed');
+        uiToast(data.message || 'Install failed', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error installing template');
+      uiToast(err.message || 'Error installing template', 'error');
     } finally {
       setInstallingKey(null);
     }
@@ -132,11 +132,11 @@ export default function IndustryTemplatesTab({ token, onInstalled, toast }) {
   const filtered = blueprints.filter((bp) => {
     if (!isIndustryAllowed(bp.industry)) return false;
     if (industryFilter !== 'ALL' && bp.industry !== industryFilter) return false;
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      return bp.title.toLowerCase().includes(q)
-        || bp.description.toLowerCase().includes(q)
-        || bp.goalLabel.toLowerCase().includes(q);
+    const cleanSearch = String(search ?? '').trim().toLowerCase();
+    if (cleanSearch) {
+      return bp.title.toLowerCase().includes(cleanSearch)
+        || bp.description.toLowerCase().includes(cleanSearch)
+        || bp.goalLabel.toLowerCase().includes(cleanSearch);
     }
     return true;
   });
@@ -147,7 +147,7 @@ export default function IndustryTemplatesTab({ token, onInstalled, toast }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ minWidth: '260px', flex: 1, maxWidth: '420px' }}>
-          <SearchInput value={search} onChange={setSearch} placeholder="Search industry experiences..." />
+          <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search industry experiences..." />
         </div>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {allowedIndustryFilters.map((ind) => (

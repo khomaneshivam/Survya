@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Card, CardHeader, CardBody, Button, Badge, Modal } from '../ui';
+import { Card, CardHeader, CardBody, Button, Badge, Modal, uiToast, uiConfirm } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import {
   Plus,
@@ -211,17 +211,23 @@ export default function FormValidationBuilderTab({
         if (toast) toast(editingField ? 'Field updated' : 'Field added to form');
         if (onRefresh) onRefresh();
       } else {
-        alert(data.message || 'Failed to save field');
+        uiToast(data.message || 'Failed to save field', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error saving field');
+      uiToast(err.message || 'Error saving field', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleDeleteField = async (fieldId) => {
-    if (!window.confirm('Delete this form field?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Form Field?',
+      message: 'Delete this form field?',
+      confirmLabel: 'Delete',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/v1/inapp/fields/${fieldId}`, {
         method: 'DELETE',

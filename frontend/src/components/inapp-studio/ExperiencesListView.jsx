@@ -1,5 +1,13 @@
 import React, { useState, useMemo } from 'react';
-import { Card, CardBody, Button, Badge, SearchInput, Modal, DataTable } from '../ui';
+import { IconButton, Tooltip } from '@mui/material';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import QrCode2Icon from '@mui/icons-material/QrCode2';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import SmartphoneOutlinedIcon from '@mui/icons-material/SmartphoneOutlined';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import CheckIcon from '@mui/icons-material/Check';
+import { Card, CardBody, Button, Badge, SearchInput, Modal, DataTable, uiToast, uiConfirm } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import {
   Plus,
@@ -80,7 +88,13 @@ export default function ExperiencesListView({
   };
 
   const handleDelete = async (exp) => {
-    if (!window.confirm(`Are you sure you want to delete "${exp.name}"?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Experience?',
+      message: `Are you sure you want to delete "${exp.name}"?`,
+      confirmLabel: 'Delete',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/v1/inapp/experiences/${exp.id}`, {
         method: 'DELETE',
@@ -111,10 +125,10 @@ export default function ExperiencesListView({
         if (onRefresh) onRefresh();
         if (onSelectExperience) onSelectExperience(data.data);
       } else {
-        alert(data.message || 'Failed to create experience');
+        uiToast(data.message || 'Failed to create experience', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error creating experience');
+      uiToast(err.message || 'Error creating experience', 'error');
     } finally {
       setCreating(false);
     }
@@ -144,23 +158,23 @@ export default function ExperiencesListView({
       cell: (exp) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <code style={{ fontSize: '0.75rem', color: '#64748B' }}>/x/{exp.slug}</code>
-          <button
-            type="button"
-            onClick={() => handleCopyLink(exp)}
-            style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '2px', color: copiedId === exp.id ? '#16A34A' : '#94A3B8' }}
-            title="Copy URL"
-          >
-            {copiedId === exp.id ? <Check size={12} /> : <Copy size={12} />}
-          </button>
-          <a
-            href={`${window.location.origin}/x/${exp.slug}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: '#3B82F6', display: 'inline-flex' }}
-            title="Open in new tab"
-          >
-            <ExternalLink size={12} />
-          </a>
+          <Tooltip title={copiedId === exp.id ? 'Copied!' : 'Copy URL'}>
+            <IconButton size="small" onClick={() => handleCopyLink(exp)} color={copiedId === exp.id ? 'success' : 'default'}>
+              {copiedId === exp.id ? <CheckIcon fontSize="inherit" /> : <ContentCopyIcon fontSize="inherit" />}
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Open in new tab">
+            <IconButton
+              size="small"
+              component="a"
+              href={`${window.location.origin}/x/${exp.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              color="info"
+            >
+              <OpenInNewIcon fontSize="inherit" />
+            </IconButton>
+          </Tooltip>
         </div>
       )
     },
@@ -221,42 +235,38 @@ export default function ExperiencesListView({
       align: 'right',
       cell: (exp) => (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
-          <button
-            type="button"
-            onClick={() => setPreviewExp(exp)}
-            className="btn btn-secondary"
-            style={{ padding: '3px 7px', fontSize: '0.74rem' }}
-            title="Live Mobile Preview"
-          >
-            <Smartphone size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onOpenQr(exp)}
-            className="btn btn-secondary"
-            style={{ padding: '3px 7px', fontSize: '0.74rem' }}
-            title="View QR Code"
-          >
-            <QrCode size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectExperience(exp)}
-            className="btn btn-secondary"
-            style={{ padding: '3px 7px', fontSize: '0.74rem' }}
-            title="Edit Screens"
-          >
-            <Edit size={13} />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleDelete(exp)}
-            className="btn btn-secondary"
-            style={{ padding: '3px 7px', fontSize: '0.74rem', color: '#DC2626' }}
-            title="Delete Experience"
-          >
-            <Trash2 size={13} />
-          </button>
+          <Tooltip title="Live Mobile Preview">
+            <IconButton size="small" onClick={() => setPreviewExp(exp)} aria-label="Live Mobile Preview">
+              <SmartphoneOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="View QR Code">
+            <IconButton size="small" onClick={() => onOpenQr(exp)} aria-label="View QR Code">
+              <QrCode2Icon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Open Live Storefront">
+            <IconButton
+              size="small"
+              component="a"
+              href={`${window.location.origin}/x/${exp.slug}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Open Live Storefront"
+            >
+              <OpenInNewIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Edit Experience">
+            <IconButton size="small" onClick={() => onSelectExperience(exp)} aria-label={`Edit ${exp.name}`}>
+              <EditOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Delete Experience">
+            <IconButton size="small" color="error" onClick={() => handleDelete(exp)} aria-label={`Delete ${exp.name}`}>
+              <DeleteOutlineIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </div>
       )
     }

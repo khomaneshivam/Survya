@@ -145,9 +145,11 @@ function setTenantModuleEntitlement(tenantId, moduleCode, { isEnabled = true, qu
 
 function assertModuleEntitled(tenantId, moduleCode, options = {}) {
   const snapshot = getTenantEntitlements(tenantId, options);
-  const entry = snapshot.modules[moduleCode];
-  if (entry && !entry.enabled) {
-    const err = new Error(`Module '${moduleCode}' is not enabled for your current workspace plan (${snapshot.planCode}).`);
+  if (options?.isPlatformAdmin) return snapshot;
+  const cleanCode = String(moduleCode || "").trim();
+  const entry = snapshot.modules[cleanCode];
+  if (!entry || !entry.enabled) {
+    const err = new Error(`Module '${cleanCode || "unknown"}' is not enabled for your current workspace plan (${snapshot.planCode}).`);
     err.statusCode = 403;
     err.code = "MODULE_NOT_ENTITLED";
     throw err;

@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { db, isPlatformAdmin, resolvePermissionsForUser, writeAuditLog } from "../../../shared/index.js";
+import { db, isPlatformAdmin, resolvePermissionsForUser, normalizeAbacRole, normalizeSubjectAttributes, writeAuditLog } from "../../../shared/index.js";
 
 const ALLOWED_WORKSPACE_ROLES = [
   "TENANT_ADMIN",
   "MANAGER",
   "AGENT",
+  "VIEWER",
   "OWNER",
   "ADMIN",
   "USER",
@@ -54,6 +55,7 @@ function formatWorkspaceMember(row) {
   if (!row) return null;
   const wsRole = String(row.workspace_role || (row.role === "ADMIN" ? "OWNER" : "USER")).toUpperCase();
   const permissionOverrides = parsePermissionOverrides(row.role_permissions_json);
+  const attributes = normalizeSubjectAttributes(row, row.attributes_json);
   return {
     id: row.id,
     name: row.name,
@@ -62,12 +64,13 @@ function formatWorkspaceMember(row) {
     role: row.role,
     workspaceRole: wsRole,
     workspace_role: wsRole,
+    canonicalRole: normalizeAbacRole(wsRole, { role: row.role, workspace_role: wsRole, has_membership: true }),
+    attributes,
     permissionFlags: permissionOverrides && !Array.isArray(permissionOverrides) ? permissionOverrides : {},
     permissions: resolvePermissionsForUser({
       role: row.role,
-      workspace_role: wsRole,
-      overrides: permissionOverrides
-    }),
+      workspace_role: wsRole
+    }, permissionOverrides),
     status: row.status,
     assigned_phone_id: row.assigned_phone_id,
     tenant_id: Number(row.tenant_id || 1),
@@ -82,16 +85,31 @@ function formatWorkspaceMember(row) {
 async function listWorkspaceUsers(req, res) {
   try {
     const tenantId = Number(req.user?.tenant_id || 1);
-    const rows = db.prepare(`
-      SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.assigned_phone_id, u.tenant_id, u.created_at, u.last_login_at,
-             COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role,
-             m.role_permissions_json
-      FROM users u
-      LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
-      WHERE COALESCE(u.delete_status, 0) = 0
-        AND (u.tenant_id = ? OR m.tenant_id = ?)
-      ORDER BY u.created_at ASC
-    `).all(tenantId, tenantId, tenantId);
+    let rows = [];
+    try {
+      rows = db.prepare(`
+        SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.assigned_phone_id, u.tenant_id, u.created_at, u.last_login_at,
+               COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role,
+               m.role_permissions_json,
+               m.attributes_json
+        FROM users u
+        LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
+        WHERE COALESCE(u.delete_status, 0) = 0
+          AND (u.tenant_id = ? OR m.tenant_id = ?)
+        ORDER BY u.created_at ASC
+      `).all(tenantId, tenantId, tenantId);
+    } catch (_) {
+      rows = db.prepare(`
+        SELECT u.id, u.name, u.email, u.phone, u.role, u.status, u.assigned_phone_id, u.tenant_id, u.created_at, u.last_login_at,
+               COALESCE(m.role, CASE WHEN u.role = 'ADMIN' THEN 'OWNER' ELSE 'USER' END) AS workspace_role,
+               m.role_permissions_json
+        FROM users u
+        LEFT JOIN tenant_user_memberships m ON m.user_id = u.id AND m.tenant_id = ?
+        WHERE COALESCE(u.delete_status, 0) = 0
+          AND (u.tenant_id = ? OR m.tenant_id = ?)
+        ORDER BY u.created_at ASC
+      `).all(tenantId, tenantId, tenantId);
+    }
 
     return res.status(200).json({
       success: true,
@@ -385,25 +403,32 @@ async function deleteWorkspaceUser(req, res) {
       return res.status(403).json({ success: false, message: "Cannot delete workspace owner or platform administrator." });
     }
 
-    db.prepare(`
-      UPDATE users
-      SET active_status = 0,
-          delete_status = 1,
-          deleted_at = UTC_TIMESTAMP(),
-          deleted_by = ?,
-          updated_at = UTC_TIMESTAMP()
-      WHERE id = ?
-    `).run(req.user.id, userId);
-
     db.prepare("DELETE FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?").run(userId, tenantId);
+
+    const otherMemberships = db.prepare("SELECT COUNT(*) as c FROM tenant_user_memberships WHERE user_id = ?").get(userId)?.c || 0;
+    if (Number(target.tenant_id || 1) === tenantId && Number(otherMemberships) === 0) {
+      db.prepare(`
+        UPDATE users
+        SET active_status = 0,
+            delete_status = 1,
+            deleted_at = UTC_TIMESTAMP(),
+            deleted_by = ?,
+            updated_at = UTC_TIMESTAMP()
+        WHERE id = ?
+      `).run(req.user.id, userId);
+    }
 
     writeAuditLog(db, {
       tenantId,
       actorUserId: req.user.id,
       action: "WORKSPACE_DELETE_USER",
-      entityType: "USER",
+      entityType: "TEAM",
       entityId: userId,
-      metadata: { email: target.email, name: target.name },
+      resource: "team",
+      resourceId: userId,
+      decision: "ALLOW",
+      reason: `Removed user ${target.email || userId} from workspace`,
+      metadata: { email: target.email, name: target.name, multiWorkspacePreserved: Number(otherMemberships) > 0 },
       ipAddress: req.ip || null
     });
 

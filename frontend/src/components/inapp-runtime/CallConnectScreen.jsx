@@ -30,6 +30,7 @@ export default function CallConnectScreen({
   const [selectedSlot, setSelectedSlot] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedRequest, setSubmittedRequest] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
 
   // Fetch live IST availability
   useEffect(() => {
@@ -79,8 +80,9 @@ export default function CallConnectScreen({
 
   const handleSubmitCallback = async (e) => {
     e.preventDefault();
+    setErrorMsg('');
     if (!visitorPhone.trim()) {
-      alert('Please enter your phone number');
+      setErrorMsg('Please enter your phone number');
       return;
     }
 
@@ -102,10 +104,10 @@ export default function CallConnectScreen({
       if (data.success) {
         setSubmittedRequest(data.data);
       } else {
-        alert(data.message || 'Failed to submit callback request');
+        setErrorMsg(data.message || 'Failed to submit callback request');
       }
     } catch (err) {
-      alert(err.message || 'Network error requesting call');
+      setErrorMsg(err.message || 'Network error requesting call');
     } finally {
       setSubmitting(false);
     }
@@ -401,6 +403,12 @@ export default function CallConnectScreen({
                   <option key={idx} value={slot}>{slot}</option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', fontSize: '12px', fontWeight: 600 }}>
+              {errorMsg}
             </div>
           )}
 

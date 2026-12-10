@@ -18,7 +18,8 @@ function authorizeEntityAccess(req, res, entityId, fallbackTenantId = null) {
     res.status(403).json({ success: false, message: "Cross-tenant access denied." });
     return null;
   }
-  if (entity && !isWorkspaceAdmin(req.user) && entity.user_id && entity.user_id !== req.user?.id) {
+  const isAssignedManager = req.abacSubject?.role === "MANAGER" && (!req.abacSubject?.has_assigned_entities || (Array.isArray(req.abacSubject?.assigned_entity_ids) && req.abacSubject.assigned_entity_ids.includes(Number(entity?.id))));
+  if (entity && !isWorkspaceAdmin(req.user) && !isAssignedManager && entity.user_id && entity.user_id !== req.user?.id) {
     res.status(403).json({ success: false, message: "Access denied to this business entity." });
     return null;
   }

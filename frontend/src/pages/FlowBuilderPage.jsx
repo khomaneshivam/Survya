@@ -21,6 +21,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import DataTable from '../components/ui/DataTable';
+import { uiToast, uiConfirm } from '../components/ui';
 import FlowCanvas from '../components/flow-studio/FlowCanvas';
 import NodeInspectorDrawer from '../components/flow-studio/NodeInspectorDrawer';
 import { validateFlowGraph } from '../components/flow-studio/flowGraphValidator';
@@ -317,7 +318,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
         handleOpenFlowInCanvas(res.flow.id);
       }
     } catch (err) {
-      alert('Failed to create flow: ' + err.message);
+      uiToast('Failed to create flow: ' + err.message, 'error');
     }
   };
 
@@ -335,10 +336,10 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
         setBannerNotice({ type: 'success', text: 'Flow draft saved successfully.' });
         setTimeout(() => setBannerNotice(null), 3000);
       } else {
-        alert(res?.error || 'Failed to save draft');
+        uiToast(res?.error || 'Failed to save draft', 'error');
       }
     } catch (err) {
-      alert('Save draft error: ' + err.message);
+      uiToast('Save draft error: ' + err.message, 'error');
     } finally {
       setSavingDraft(false);
     }
@@ -350,7 +351,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
     // Pre-publish validation check
     const valReport = validateFlowGraph(canvasNodes, canvasTransitions);
     if (!valReport.isValid && valReport.errors?.length > 0) {
-      alert(`Cannot publish. Fix validation errors:\n• ${valReport.errors.map(e => e.message || e).join('\n• ')}`);
+      uiToast(`Cannot publish. Fix validation errors:\n• ${valReport.errors.map(e => e.message || e).join('\n• ')}`, 'error');
       return;
     }
 
@@ -371,10 +372,10 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
         const fRes = await automationApi.getFlow(selectedFlowId);
         if (fRes?.flow) setSelectedFlow(fRes.flow);
       } else {
-        alert(res?.error || 'Publish failed');
+        uiToast(res?.error || 'Publish failed', 'error');
       }
     } catch (err) {
-      alert('Publish error: ' + err.message);
+      uiToast('Publish error: ' + err.message, 'error');
     } finally {
       setPublishing(false);
     }
@@ -386,7 +387,13 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
     const targetId = flowObj?.id || selectedFlowId;
     if (!targetId) return;
     const flowLabel = flowObj?.name || `Flow #${targetId}`;
-    if (!window.confirm(`Unpublish "${flowLabel}"? It will revert to Draft and stop responding to triggers until republished.`)) {
+    const confirmed = await uiConfirm({
+      title: 'Unpublish Flow?',
+      message: `Unpublish "${flowLabel}"? It will revert to Draft and stop responding to triggers until republished.`,
+      confirmLabel: 'Unpublish',
+      tone: 'error'
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -401,10 +408,10 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
           setSelectedFlow(res.flow);
         }
       } else {
-        alert(res?.error || 'Unpublish failed');
+        uiToast(res?.error || 'Unpublish failed', 'error');
       }
     } catch (err) {
-      alert('Unpublish error: ' + err.message);
+      uiToast('Unpublish error: ' + err.message, 'error');
     } finally {
       setUnpublishing(false);
     }
@@ -423,7 +430,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
         setTimeout(() => setBannerNotice(null), 3000);
       }
     } catch (err) {
-      alert('Failed to save settings: ' + err.message);
+      uiToast('Failed to save settings: ' + err.message, 'error');
     } finally {
       setSavingSettings(false);
     }
@@ -439,7 +446,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
         setInspectSessionData(res);
       }
     } catch (err) {
-      alert('Failed to load session trace: ' + err.message);
+      uiToast('Failed to load session trace: ' + err.message, 'error');
     } finally {
       setLoadingTrace(false);
     }
@@ -447,7 +454,13 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
 
   // Handle Reset Session
   const handleResetSession = async (sessionId) => {
-    if (!window.confirm(`Reset and terminate session #${sessionId}? Contact will start fresh on their next message.`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Reset Flow Session?',
+      message: `Reset and terminate session #${sessionId}? Contact will start fresh on their next message.`,
+      confirmLabel: 'Reset Session',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       await automationApi.resetSession(sessionId);
       setInspectSessionData(prev => prev ? { ...prev, session: { ...prev.session, session_status: 'CANCELLED' } } : null);
@@ -455,7 +468,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
       setBannerNotice({ type: 'success', text: `Session #${sessionId} reset to CANCELLED.` });
       setTimeout(() => setBannerNotice(null), 3000);
     } catch (err) {
-      alert('Reset session error: ' + err.message);
+      uiToast('Reset session error: ' + err.message, 'error');
     }
   };
 
@@ -717,7 +730,12 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
             <button
               type="button"
               onClick={async () => {
-                if (!window.confirm(`Duplicate "${r.name}"?`)) return;
+                const ok = await uiConfirm({
+                  title: 'Duplicate Flow?',
+                  message: `Duplicate "${r.name}"?`,
+                  confirmLabel: 'Duplicate'
+                });
+                if (!ok) return;
                 await automationApi.duplicateFlow(r.id);
                 await loadFlows();
               }}
@@ -729,7 +747,13 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
             <button
               type="button"
               onClick={async () => {
-                if (!window.confirm(`Delete flow "${r.name}"?`)) return;
+                const ok = await uiConfirm({
+                  title: 'Delete Flow?',
+                  message: `Delete flow "${r.name}"?`,
+                  confirmLabel: 'Delete Flow',
+                  tone: 'error'
+                });
+                if (!ok) return;
                 await automationApi.deleteFlow(r.id);
                 await loadFlows();
               }}
@@ -1467,7 +1491,7 @@ export default function FlowBuilderPage({ initialTab = 'flows', initialFlowId = 
                   cursor: 'pointer'
                 }}
               >
-                DAG Executions (Visual Debugger)
+                Workflow runs
               </button>
               <button
                 type="button"

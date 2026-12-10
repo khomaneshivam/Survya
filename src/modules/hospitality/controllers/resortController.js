@@ -149,7 +149,7 @@ async function getEnquiry(req, res) {
     if (!enquiry) {
       return res.status(404).json({ success: false, message: "Enquiry not found." });
     }
-    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
       return res.status(403).json({ success: false, message: "Access denied. You are not assigned to this enquiry." });
     }
     return res.json({ success: true, data: enquiry });
@@ -170,7 +170,7 @@ async function updateEnquiry(req, res) {
     if (!existing) {
       return res.status(404).json({ success: false, message: "Enquiry not found." });
     }
-    if (!isWorkspaceAdmin(req.user) && existing.assigned_to !== req.user.id && existing.assigned_to !== req.user.name) {
+    if (!isWorkspaceAdmin(req.user) && existing.assigned_to && existing.assigned_to !== req.user.id && existing.assigned_to !== req.user.name) {
       return res.status(403).json({ success: false, message: "Access denied. You cannot modify enquiries assigned to another user." });
     }
     const updated = enquiryService.updateEnquiry(tenantId, req.params.id, req.body, userId);
@@ -192,7 +192,7 @@ async function createQuote(req, res) {
     if (!enquiry) {
       return res.status(404).json({ success: false, message: "Enquiry not found." });
     }
-    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
       return res.status(403).json({ success: false, message: "Access denied. You cannot quote enquiries assigned to another user." });
     }
     const quote = quotationService.createQuote(tenantId, req.params.id, req.body, userId);
@@ -251,6 +251,9 @@ async function listEnquiryNotes(req, res) {
     const tenantId = req.user?.tenant_id || 1;
     const enquiry = enquiryService.getEnquiryById(tenantId, req.params.id);
     if (!enquiry) return res.status(404).json({ success: false, message: "Enquiry not found." });
+    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+      return res.status(403).json({ success: false, message: "Access denied to view notes for this enquiry." });
+    }
     const data = enquiryService.listEnquiryNotes(tenantId, req.params.id);
     return res.json({ success: true, data });
   } catch (err) {
@@ -263,6 +266,9 @@ async function addEnquiryNote(req, res) {
     const tenantId = req.user?.tenant_id || 1;
     const enquiry = enquiryService.getEnquiryById(tenantId, req.params.id);
     if (!enquiry) return res.status(404).json({ success: false, message: "Enquiry not found." });
+    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+      return res.status(403).json({ success: false, message: "Access denied to add notes to this enquiry." });
+    }
     const note = enquiryService.addEnquiryNote(tenantId, req.params.id, req.body?.note_text || req.body?.note || req.body?.text, req.user);
     return res.status(201).json({ success: true, data: note });
   } catch (err) {
@@ -273,6 +279,11 @@ async function addEnquiryNote(req, res) {
 async function listEnquiryQuotes(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
+    const enquiry = enquiryService.getEnquiryById(tenantId, req.params.id);
+    if (!enquiry) return res.status(404).json({ success: false, message: "Enquiry not found." });
+    if (!isWorkspaceAdmin(req.user) && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+      return res.status(403).json({ success: false, message: "Access denied to view quotes for this enquiry." });
+    }
     const data = quotationService.listQuotesForEnquiry(tenantId, req.params.id);
     return res.json({ success: true, data });
   } catch (err) {
@@ -283,6 +294,12 @@ async function listEnquiryQuotes(req, res) {
 async function updateQuote(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
+    const existing = quotationService.getQuoteById(tenantId, req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Quotation not found." });
+    const enquiry = enquiryService.getEnquiryById(tenantId, existing.enquiry_id);
+    if (!isWorkspaceAdmin(req.user) && enquiry && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+      return res.status(403).json({ success: false, message: "Access denied to update this quotation." });
+    }
     const data = quotationService.updateQuote(tenantId, req.params.id, req.body || {}, req.user?.id || "system");
     return res.json({ success: true, data });
   } catch (err) {
@@ -293,6 +310,12 @@ async function updateQuote(req, res) {
 async function reviseQuote(req, res) {
   try {
     const tenantId = req.user?.tenant_id || 1;
+    const existing = quotationService.getQuoteById(tenantId, req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: "Quotation not found." });
+    const enquiry = enquiryService.getEnquiryById(tenantId, existing.enquiry_id);
+    if (!isWorkspaceAdmin(req.user) && enquiry && enquiry.assigned_to && enquiry.assigned_to !== req.user.id && enquiry.assigned_to !== req.user.name) {
+      return res.status(403).json({ success: false, message: "Access denied to revise this quotation." });
+    }
     const data = quotationService.reviseQuote(tenantId, req.params.id, req.body || {}, req.user?.id || "system");
     return res.status(201).json({ success: true, data });
   } catch (err) {

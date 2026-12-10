@@ -21,6 +21,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import {
   Badge,
   Button,
@@ -36,6 +37,7 @@ import {
   PageHeader,
   SearchInput
 } from '../components/ui';
+import { uiToast, uiConfirm } from '../components/ui';
 import PhoneMockup from '../components/PhoneMockup';
 
 const CATEGORIES = ['HOSPITALITY', 'SUPPORT', 'SALES', 'MARKETING', 'GENERAL'];
@@ -109,10 +111,7 @@ export default function ChatLinksPage({ onNavigate }) {
     const activeToken = token || (typeof window !== 'undefined' ? localStorage.getItem('token') : null);
     const res = await fetch(`/api${path}`, {
       method,
-      headers: {
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {})
-      },
+      headers: getAuthHeaders(activeToken, body ? { 'Content-Type': 'application/json' } : {}),
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     const data = await res.json();
@@ -334,17 +333,23 @@ export default function ChatLinksPage({ onNavigate }) {
       await apiCall('PATCH', `/v1/chat-links/${link.id}/status`);
       await loadLinks();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to toggle link status.');
+      uiToast(err.response?.data?.message || 'Failed to toggle link status.', 'error');
     }
   };
 
   const handleDelete = async (link) => {
-    if (!window.confirm(`Permanently delete chat link "${link.title}"?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Chat Link?',
+      message: `Permanently delete chat link "${link.title}"?`,
+      confirmLabel: 'Delete Link',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       await apiCall('DELETE', `/v1/chat-links/${link.id}`);
       await loadLinks();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete chat link.');
+      uiToast(err.response?.data?.message || 'Failed to delete chat link.', 'error');
     }
   };
 
@@ -356,7 +361,7 @@ export default function ChatLinksPage({ onNavigate }) {
       .filter(Boolean);
 
     if (items.length === 0) {
-      alert('Enter at least one item title.');
+      uiToast('Enter at least one item title.', 'warning');
       return;
     }
 
@@ -365,7 +370,7 @@ export default function ChatLinksPage({ onNavigate }) {
       const defaultPhone = phoneNumbers.find((p) => p.is_default === 1) || phoneNumbers[0] || null;
       const defaultPhoneNum = defaultPhone?.phone_number ? defaultPhone.phone_number.replace(/[^\d+]/g, '') : '';
       if (!defaultPhoneNum) {
-        alert('No connected WhatsApp sender account found. Please connect your WhatsApp Business line first in Settings.');
+        uiToast('No connected WhatsApp sender account found. Please connect your WhatsApp Business line first in Settings.', 'warning');
         setBulkGenerating(false);
         return;
       }
@@ -389,7 +394,7 @@ export default function ChatLinksPage({ onNavigate }) {
       setBulkDrawerOpen(false);
       await loadLinks();
     } catch (err) {
-      alert(err.response?.data?.message || 'Bulk generation failed.');
+      uiToast(err.response?.data?.message || 'Bulk generation failed.', 'error');
     } finally {
       setBulkGenerating(false);
     }
@@ -561,11 +566,17 @@ export default function ChatLinksPage({ onNavigate }) {
           <span style={{ color: 'var(--text-muted)' }}> clicks · </span>
           <span style={{ fontWeight: 600, color: 'var(--sarvya-blue)' }}>{r.conversations_count || 0}</span>
           <span style={{ color: 'var(--text-muted)' }}> convos</span>
-          {Number(r.clicks_count) > 0 && (
-            <span style={{ marginLeft: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
-              ({Math.round(((r.conversations_count || 0) / r.clicks_count) * 100)}%)
-            </span>
-          )}
+          {Number(r.clicks_count) > 0 && (() => {
+            const cCount = Number(r.conversations_count || 0);
+            const clCount = Number(r.clicks_count || 0);
+            const cappedPct = Math.min(100, Math.round((cCount / clCount) * 100));
+            const directExtra = Math.max(0, cCount - clCount);
+            return (
+              <span style={{ marginLeft: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                ({cappedPct}%{directExtra > 0 ? ` · +${directExtra} direct` : ''})
+              </span>
+            );
+          })()}
         </div>
       )
     },
@@ -739,9 +750,9 @@ export default function ChatLinksPage({ onNavigate }) {
       <FilterBar>
         <SearchInput
           value={search}
-          onChange={setSearch}
+          onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by title, slug, phone, or message..."
-          ariaLabel="Search Chat Links"
+          aria-label="Search Chat Links"
         />
         <select
           aria-label="Filter by status"
@@ -1273,7 +1284,8 @@ export default function ChatLinksPage({ onNavigate }) {
         isOpen={bulkDrawerOpen}
         open={bulkDrawerOpen}
         onClose={() => setBulkDrawerOpen(false)}
-        title="Automated Bulk Link Generator"
+        eyebrow="Chat links"
+        title="Generate chat links"
         subtitle="Generate multiple branded chat links programmatically for room types, offers, or marketing channels"
       >
         <form onSubmit={handleBulkGenerate} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>

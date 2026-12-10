@@ -697,17 +697,22 @@ class BroadcastEngine extends EventEmitter {
         const batch = fetchPendingBatch.all(campaignId);
 
         if (!batch || batch.length === 0) {
-          // All recipients processed!
-          db.prepare("UPDATE campaigns SET status = 'COMPLETED', completed_at = CURRENT_TIMESTAMP WHERE id = ?").run(campaignId);
+          // All recipients processed! Mark FAILED when zero messages succeeded and at least one failed.
           const finalCamp = db.prepare("SELECT sent_count, failed_count, valid_contacts, unknown_count FROM campaigns WHERE id = ?").get(campaignId);
+          const sentNum = Number(finalCamp?.sent_count || 0);
+          const failedNum = Number(finalCamp?.failed_count || 0);
+          const finalStatus = sentNum === 0 && failedNum > 0 ? "FAILED" : "COMPLETED";
+          db.prepare("UPDATE campaigns SET status = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?").run(finalStatus, campaignId);
           this.emit("campaign:status", {
             campaignId,
-            status: "COMPLETED",
-            sent: finalCamp?.sent_count || 0,
-            failed: finalCamp?.failed_count || 0,
+            status: finalStatus,
+            sent: sentNum,
+            failed: failedNum,
             unknown: finalCamp?.unknown_count || 0,
             total: finalCamp?.valid_contacts || campaign.valid_contacts,
-            message: `Campaign '${campaign.name}' finished broadcasting.`
+            message: finalStatus === "FAILED"
+              ? `Campaign '${campaign.name}' failed to deliver to any recipient (${failedNum} failed).`
+              : `Campaign '${campaign.name}' finished broadcasting.`
           });
           break;
         }

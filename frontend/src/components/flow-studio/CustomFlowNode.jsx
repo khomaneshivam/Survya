@@ -127,8 +127,8 @@ function CustomFlowNodeComponent({ id, data, selected }) {
     }
     if (type === 'OPEN_INAPP_EXPERIENCE' || type === 'INAPP_BRIDGE' || type === 'INTERACTIVE_APP') {
       return config.experienceSlug
-        ? `Opens Survya App: /x/${config.experienceSlug}`
-        : (config.buttonLabel || 'Opens interactive Survya web chat');
+        ? `Opens SARVYA App: /x/${config.experienceSlug}`
+        : (config.buttonLabel || 'Opens interactive SARVYA web chat');
     }
     if (type === 'CATALOG_BROWSER') {
       return `${config.title || 'Interactive Catalog'} (${config.inventoryMode || 'UNIT_STOCK'})`;

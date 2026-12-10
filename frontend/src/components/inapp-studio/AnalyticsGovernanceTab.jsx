@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Card, CardBody, Button, Badge } from '../ui';
+import { Card, CardBody, Button, Badge, DataTable, uiToast } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import { BarChart3, ShieldCheck, History, RotateCcw, CheckCircle2 } from 'lucide-react';
 
@@ -90,7 +90,7 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
         loadAnalyticsAndAudit();
         if (onRefreshExperiences) onRefreshExperiences();
       } else {
-        alert(data.message || 'Publish blocked');
+        uiToast(data.message || 'Publish blocked', 'error');
       }
     } finally {
       setBusy(false);
@@ -113,7 +113,7 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
         loadAnalyticsAndAudit();
         if (onRefreshExperiences) onRefreshExperiences();
       } else {
-        alert(data.message || 'Rollback failed');
+        uiToast(data.message || 'Rollback failed', 'error');
       }
     } finally {
       setBusy(false);
@@ -202,43 +202,32 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
             </div>
           )}
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                  <th style={{ padding: '8px' }}>Version</th>
-                  <th style={{ padding: '8px' }}>Status</th>
-                  <th style={{ padding: '8px' }}>Changelog</th>
-                  <th style={{ padding: '8px' }}>Published By</th>
-                  <th style={{ padding: '8px' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {versions.length === 0 ? (
-                  <tr><td colSpan={5} style={{ padding: '14px', color: '#64748B', textAlign: 'center' }}>No immutable versions published yet.</td></tr>
-                ) : versions.map((v) => (
-                  <tr key={v.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                    <td style={{ padding: '8px', fontWeight: 700 }}>v{v.version_number}</td>
-                    <td style={{ padding: '8px' }}><Badge variant={v.status === 'PUBLISHED' ? 'success' : 'secondary'}>{v.status}</Badge></td>
-                    <td style={{ padding: '8px' }}>{v.changelog}</td>
-                    <td style={{ padding: '8px' }}>{v.published_by || '—'}</td>
-                    <td style={{ padding: '8px' }}>
-                      {v.status !== 'PUBLISHED' && (
-                        <Button variant="secondary" disabled={busy} onClick={() => handleRollback(v.version_number)}>
-                          <RotateCcw size={12} /> Rollback
-                        </Button>
-                      )}
-                      {v.status === 'PUBLISHED' && (
-                        <span style={{ color: '#15803D', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                          <CheckCircle2 size={13} /> Active
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            density="compact"
+            data={versions}
+            columns={[
+              { key: 'version_number', header: 'Version', render: (v) => <strong>v{v}</strong> },
+              { key: 'status', header: 'Status', render: (v) => <Badge variant={v === 'PUBLISHED' ? 'success' : 'secondary'}>{v}</Badge> },
+              { key: 'changelog', header: 'Changelog' },
+              { key: 'published_by', header: 'Published By', render: (v) => v || '—' },
+              {
+                key: 'actions',
+                header: 'Action',
+                render: (_, v) => (
+                  v.status === 'PUBLISHED' ? (
+                    <span style={{ color: '#15803D', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <CheckCircle2 size={13} /> Active
+                    </span>
+                  ) : (
+                    <Button variant="secondary" disabled={busy} onClick={() => handleRollback(v.version_number)}>
+                      <RotateCcw size={12} /> Rollback
+                    </Button>
+                  )
+                )
+              }
+            ]}
+            emptyTitle="No immutable versions published yet."
+          />
         </CardBody>
       </Card>
 
@@ -248,30 +237,17 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
           <h3 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <History size={16} color="#2F5219" /> Governance Audit Log
           </h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-              <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                  <th style={{ padding: '7px' }}>Action</th>
-                  <th style={{ padding: '7px' }}>Actor</th>
-                  <th style={{ padding: '7px' }}>Experience ID</th>
-                  <th style={{ padding: '7px' }}>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditLogs.length === 0 ? (
-                  <tr><td colSpan={4} style={{ padding: '14px', textAlign: 'center', color: '#64748B' }}>No audit entries yet.</td></tr>
-                ) : auditLogs.map((a) => (
-                  <tr key={a.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                    <td style={{ padding: '7px', fontWeight: 600 }}>{a.action}</td>
-                    <td style={{ padding: '7px' }}>{a.actor_email || a.actor_id}</td>
-                    <td style={{ padding: '7px' }}>{a.experience_id || '—'}</td>
-                    <td style={{ padding: '7px', color: '#64748B' }}>{a.created_at}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            density="compact"
+            data={auditLogs}
+            columns={[
+              { key: 'action', header: 'Action', render: (v) => <strong>{v}</strong> },
+              { key: 'actor_email', header: 'Actor', render: (v, a) => v || a.actor_id },
+              { key: 'experience_id', header: 'Experience ID', render: (v) => v || '—' },
+              { key: 'created_at', header: 'Timestamp', render: (v) => <span style={{ color: '#64748B' }}>{v}</span> }
+            ]}
+            emptyTitle="No audit entries yet."
+          />
         </CardBody>
       </Card>
     </div>

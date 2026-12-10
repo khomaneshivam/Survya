@@ -16,6 +16,7 @@ import {
   Camera,
   X
 } from 'lucide-react';
+import { uiConfirm } from './ui';
 
 export default function HospitalityImageUploadModule({
   token,
@@ -265,7 +266,13 @@ export default function HospitalityImageUploadModule({
 
   // Delete Image
   const handleDeleteImage = async (imgId) => {
-    if (!window.confirm('Are you sure you want to delete this photo from hospitality assets?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Photo?',
+      message: 'Are you sure you want to delete this photo from hospitality assets?',
+      confirmLabel: 'Delete Photo',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       if (scope === 'rooms') {
         const res = await fetch(`/api/v1/hospitality/properties/${propertyId}/room-categories/${selectedRoomId}/images/${imgId}`, {

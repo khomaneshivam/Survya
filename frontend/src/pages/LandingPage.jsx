@@ -108,7 +108,7 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
         'Dynamic Multi-Screen Runtime (/x/:slug) with photo carousels & live quotes',
         'Automated stay lifecycle triggers: directions, welcome greeting, review requests'
       ],
-      sampleStat: '64% fewer OTA commissions on direct re-bookings'
+      sampleStat: 'Direct booking links & instant quote generation without third-party OTA commissions'
     },
     b2b: {
       id: 'b2b',
@@ -121,7 +121,7 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
         'Task-scoped AI copilot drafts replies for human sales agents',
         'Meta Marketing Cooldown & IST quiet hours shield for zero spam flags'
       ],
-      sampleStat: '3.8x faster sales follow-up response time'
+      sampleStat: 'Shared team inbox with instant automated lead assignment'
     },
     clinics: {
       id: 'clinics',
@@ -134,7 +134,7 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
         'DPDP Act 2023 compliance with encrypted patient phone records',
         'Voice note transcription in Hindi, Marathi, and Hinglish'
       ],
-      sampleStat: '42% reduction in appointment no-shows'
+      sampleStat: 'Automated 24h & 2h pre-appointment WhatsApp reminder workflows'
     },
     d2c: {
       id: 'd2c',
@@ -147,7 +147,7 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
         'RBI-compliant UPI dynamic payment link delivery',
         '0% per-message markup on mass broadcast promotional campaigns'
       ],
-      sampleStat: '₹14,500/mo saved on per-message BSP markups'
+      sampleStat: '0% per-message markup via direct Meta Cloud API billing'
     }
   };
 
@@ -210,7 +210,7 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
         'Master Admin RBAC & DPDP Compliance Desk',
         'Dynamic RSA-OAEP + AES-GCM Flow encryption',
         'Custom webhook routing & PMS sync',
-        'Dedicated account manager & 99.99% uptime SLA'
+        'Dedicated onboarding support & SLA monitoring'
       ]
     }
   ];
@@ -934,10 +934,10 @@ export default function LandingPage({ onGetStarted, onSignIn }) {
             <div>
               &copy; {new Date().getFullYear()} SARVYA Technologies Private Limited. All rights reserved.
             </div>
-            <div style={{ display: 'flex', gap: '16px' }}>
-              <span style={{ cursor: 'pointer' }} onClick={() => alert('SARVYA Privacy Policy: We comply with India DPDP Act 2023. Data is never shared or sold.')}>Privacy Policy</span>
-              <span style={{ cursor: 'pointer' }} onClick={() => alert('SARVYA Terms of Service: Direct Cloud API usage governed by Meta Platform Terms.')}>Terms of Service</span>
-              <span style={{ cursor: 'pointer' }} onClick={() => alert('SARVYA Refund Policy: 7-day trial with no credit card required.')}>Refund Policy</span>
+            <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <a href="/privacy" style={{ color: '#475569', textDecoration: 'none', fontWeight: 500 }}>Privacy Policy</a>
+              <a href="/terms" style={{ color: '#475569', textDecoration: 'none', fontWeight: 500 }}>Terms of Service</a>
+              <a href="/refund-policy" style={{ color: '#475569', textDecoration: 'none', fontWeight: 500 }}>Refund Policy</a>
             </div>
           </div>
         </div>

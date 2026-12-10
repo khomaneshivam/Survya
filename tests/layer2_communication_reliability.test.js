@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { app } from "../server.js";
@@ -42,7 +42,8 @@ describe("Layer 2: Communication Adapter, Channel Isolation, Durable Webhook & H
         name: "Layer2 Alpha Comm",
         email: `l2_alpha_${Date.now()}@sarvya.test`,
         phone: "919822001100",
-        password: "Password123!"
+        password: "Password123!",
+        acceptedTerms: true
       })
     });
     const jA = await regA.json();
@@ -57,7 +58,8 @@ describe("Layer 2: Communication Adapter, Channel Isolation, Durable Webhook & H
         name: "Layer2 Beta Comm",
         email: `l2_beta_${Date.now()}@sarvya.test`,
         phone: "919822002200",
-        password: "Password123!"
+        password: "Password123!",
+        acceptedTerms: true
       })
     });
     const jB = await regB.json();

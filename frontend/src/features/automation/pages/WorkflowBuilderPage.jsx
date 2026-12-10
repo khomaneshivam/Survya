@@ -15,6 +15,7 @@ import {
   EyeOff
 } from 'lucide-react';
 import { Button, Badge } from '../../../components/ui/Primitives';
+import { uiConfirm } from '../../../components/ui';
 import FlowCanvas from '../../../components/flow-studio/FlowCanvas';
 import NodeInspectorDrawer from '../../../components/flow-studio/NodeInspectorDrawer';
 import { SimulationPanel } from '../components/SimulationPanel';
@@ -133,7 +134,13 @@ export function WorkflowBuilderPage({ flowId, onBack, onSaved }) {
   };
 
   const handleUnpublish = async () => {
-    if (!window.confirm('Unpublish this workflow? It will move back to Draft and stop handling live triggers.')) return;
+    const confirmed = await uiConfirm({
+      title: 'Unpublish Workflow?',
+      message: 'Unpublish this workflow? It will move back to Draft and stop handling live triggers.',
+      confirmLabel: 'Unpublish',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     setUnpublishing(true);
     setStatusMsg(null);
     setErrorMsg(null);

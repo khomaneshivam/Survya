@@ -756,24 +756,30 @@ function enrichPublicExperienceExtras(exp, payload) {
   let storeConfig = null;
   if (["RETAIL_ECOM", "B2B_WHOLESALE", "RETAIL", "ECOMMERCE"].includes(domainUpper)) {
     try {
-      const storeRow = db.prepare(`
-        SELECT * FROM ecom_stores
-        WHERE tenant_id = ? AND (? IS NULL OR entity_id = ?)
-          AND COALESCE(delete_status, 0) = 0
-        ORDER BY id ASC LIMIT 1
-      `).get(tenantId, exp.business_entity_id || null, exp.business_entity_id || null)
+      const cleanExpSlug = String(exp.slug || "").trim().toLowerCase();
+      const baseExpSlug = cleanExpSlug.endsWith("-shop") ? cleanExpSlug.slice(0, -5) : cleanExpSlug;
+      const storeRow = (exp.business_entity_id
+        ? db.prepare(`
+            SELECT * FROM ecom_stores
+            WHERE tenant_id = ? AND entity_id = ?
+              AND COALESCE(delete_status, 0) = 0
+            ORDER BY id ASC LIMIT 1
+          `).get(tenantId, exp.business_entity_id)
+        : null)
         || db.prepare(`
           SELECT * FROM ecom_stores
-          WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+          WHERE tenant_id = ? AND LOWER(store_slug) IN (?, ?)
+            AND COALESCE(delete_status, 0) = 0
           ORDER BY id ASC LIMIT 1
-        `).get(tenantId);
+        `).get(tenantId, cleanExpSlug, baseExpSlug);
 
       if (storeRow) {
         let storeTheme = {};
         try { storeTheme = storeRow.storefront_theme_json ? JSON.parse(storeRow.storefront_theme_json) : {}; } catch (_) {}
-        const resolvedBrandColor = storeRow.brand_color || storeTheme.primaryColor || payload?.experience?.theme?.primaryColor || "#0F766E";
-        const resolvedLogoUrl = storeRow.logo_url || storeTheme.logoUrl || payload?.experience?.theme?.logoUrl || null;
-        const resolvedBannerUrl = storeRow.banner_url || storeTheme.coverImageUrl || payload?.experience?.theme?.coverImageUrl || null;
+        const expTheme = payload?.experience?.theme || {};
+        const resolvedBrandColor = expTheme.primaryColor || storeRow.brand_color || storeTheme.primaryColor || "#0F766E";
+        const resolvedLogoUrl = expTheme.logoUrl || storeRow.logo_url || storeTheme.logoUrl || null;
+        const resolvedBannerUrl = expTheme.coverImageUrl || storeRow.banner_url || storeTheme.coverImageUrl || null;
 
         storeConfig = {
           id: storeRow.id,
@@ -800,9 +806,12 @@ function enrichPublicExperienceExtras(exp, payload) {
         };
 
         if (payload?.experience) {
-          payload.experience.name = storeRow.store_name || payload.experience.name;
+          const curName = String(payload.experience.name || "").trim();
+          if (!curName || /^online store$/i.test(curName)) {
+            payload.experience.name = storeRow.store_name || payload.experience.name;
+          }
           payload.experience.theme = {
-            ...(payload.experience.theme || {}),
+            ...expTheme,
             primaryColor: resolvedBrandColor,
             ...(resolvedLogoUrl ? { logoUrl: resolvedLogoUrl } : {}),
             ...(resolvedBannerUrl ? { coverImageUrl: resolvedBannerUrl } : {})

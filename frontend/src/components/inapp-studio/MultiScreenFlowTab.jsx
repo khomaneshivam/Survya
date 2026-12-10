@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Card, CardHeader, CardBody, Button, Badge, Modal } from '../ui';
+import { Card, CardHeader, CardBody, Button, Badge, Modal, uiToast, uiConfirm } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import {
   Plus,
@@ -120,17 +120,23 @@ export default function MultiScreenFlowTab({
         if (toast) toast(editingScreen ? 'Screen updated successfully' : 'Screen created successfully');
         if (onRefresh) onRefresh();
       } else {
-        alert(data.message || 'Failed to save screen');
+        uiToast(data.message || 'Failed to save screen', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error saving screen');
+      uiToast(err.message || 'Error saving screen', 'error');
     } finally {
       setLoading(false);
     }
   };
 
   const handleDeleteScreen = async (screenId) => {
-    if (!window.confirm('Are you sure you want to delete this screen? All associated form fields will be removed.')) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Screen?',
+      message: 'Are you sure you want to delete this screen? All associated form fields will be removed.',
+      confirmLabel: 'Delete Screen',
+      tone: 'error'
+    });
+    if (!confirmed) return;
 
     try {
       const res = await fetch(`/api/v1/inapp/screens/${screenId}`, {
@@ -142,10 +148,10 @@ export default function MultiScreenFlowTab({
         if (toast) toast('Screen removed');
         if (onRefresh) onRefresh();
       } else {
-        alert(data.message || 'Failed to delete screen');
+        uiToast(data.message || 'Failed to delete screen', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error deleting screen');
+      uiToast(err.message || 'Error deleting screen', 'error');
     }
   };
 

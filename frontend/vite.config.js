@@ -12,22 +12,7 @@ const BACKEND_TARGET = `http://127.0.0.1:${BACKEND_PORT}`
 export default defineConfig({
   plugins: [react()],
   build: {
-    chunkSizeWarningLimit: 600,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
-            return 'vendor-react';
-          }
-          if (id.includes('node_modules/@xyflow') || id.includes('node_modules/reactflow')) {
-            return 'vendor-xyflow';
-          }
-          if (id.includes('node_modules/lucide-react')) {
-            return 'vendor-icons';
-          }
-        }
-      }
-    }
+    chunkSizeWarningLimit: 600
   },
   server: {
     port: 3000,

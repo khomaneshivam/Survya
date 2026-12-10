@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
+import apiClient from '../utils/apiClient';
+import { queryKeys } from '../state/queryKeys';
+import { useAppStore } from '../state/useAppStore';
+import { Can } from '../components/auth/Can';
 import {
   PageHeader,
   Tabs,
@@ -11,8 +16,7 @@ import {
   Badge,
   Button,
   Card,
-  CardBody,
-  KpiCard
+  CardBody
 } from '../components/ui';
 import {
   Calendar,
@@ -40,6 +44,7 @@ import {
 import { formatIndianDateTime } from '../utils/indianTime';
 import { getAuthHeaders } from '../utils/apiAuth';
 import CustomerTimelineAndCrmPanel from '../components/crm/CustomerTimelineAndCrmPanel';
+import { Chip as MuiChip } from '@mui/material';
 
 const STATUS_BADGE = {
   NEW: { label: 'New', tone: 'blue' },
@@ -54,13 +59,14 @@ const STATUS_BADGE = {
 };
 
 export default function EnquiriesPage() {
-  const { token, primaryDomain } = useAuth();
+  const { user, token, primaryDomain } = useAuth();
+  const queryClient = useQueryClient();
+  const openDrawer = useAppStore((s) => s.openDrawer);
+  const tenantId = user?.tenant_id || 1;
   const isHospitality = !primaryDomain || primaryDomain === 'HOSPITALITY';
   const [crmTab, setCrmTab] = useState('pipeline'); // 'pipeline' | 'contacts'
 
   // Leads / Enquiries state
-  const [enquiries, setEnquiries] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEnquiry, setSelectedEnquiry] = useState(null);
@@ -68,8 +74,6 @@ export default function EnquiriesPage() {
   const [staffUsers, setStaffUsers] = useState([]);
 
   // Contacts Directory state
-  const [contacts, setContacts] = useState([]);
-  const [contactsLoading, setContactsLoading] = useState(false);
   const [contactSearch, setContactSearch] = useState('');
 
   // Dynamic Multi-Industry CRM Pipelines & Records State
@@ -114,40 +118,41 @@ export default function EnquiriesPage() {
     return getAuthHeaders(token, { 'Content-Type': 'application/json' });
   }, [token]);
 
-  const loadEnquiries = useCallback(async () => {
-    setLoading(true);
-    try {
-      let url = `/api/v1/enquiries?status=${statusFilter}`;
-      if (searchQuery.trim()) {
-        url += `&search=${encodeURIComponent(searchQuery.trim())}`;
-      }
-      const res = await fetch(url, { headers: getHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setEnquiries(data.enquiries || []);
-      }
-    } catch (err) {
-      console.warn('Error loading enquiries:', err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, searchQuery, getHeaders]);
+  const {
+    data: enquiries = [],
+    isLoading: loading,
+    isError: enquiriesError,
+    error: enquiriesErrObj,
+    refetch: loadEnquiries
+  } = useQuery({
+    queryKey: queryKeys.enquiries(tenantId, { status: statusFilter, search: searchQuery.trim() }),
+    queryFn: async () => {
+      const json = await apiClient.get('/api/v1/enquiries', {
+        params: {
+          status: statusFilter,
+          search: searchQuery.trim() || undefined
+        }
+      });
+      return json.enquiries || [];
+    },
+    staleTime: 20_000
+  });
 
-  const loadContacts = useCallback(async () => {
-    setContactsLoading(true);
-    try {
-      const q = contactSearch.trim() ? `?search=${encodeURIComponent(contactSearch.trim())}` : '';
-      const res = await fetch(`/api/v1/contacts${q}`, { headers: getHeaders() });
-      const data = await res.json();
-      if (data.success) {
-        setContacts(data.contacts || data.data || []);
-      }
-    } catch (err) {
-      console.warn('Error loading contacts:', err.message);
-    } finally {
-      setContactsLoading(false);
-    }
-  }, [contactSearch, getHeaders]);
+  const {
+    data: contacts = [],
+    isLoading: contactsLoading,
+    refetch: loadContacts
+  } = useQuery({
+    queryKey: queryKeys.contacts(tenantId, { search: contactSearch.trim() }),
+    queryFn: async () => {
+      const json = await apiClient.get('/api/v1/contacts', {
+        params: { search: contactSearch.trim() || undefined }
+      });
+      return json.contacts || json.data || [];
+    },
+    enabled: crmTab === 'contacts',
+    staleTime: 20_000
+  });
 
   const [newNoteText, setNewNoteText] = useState('');
   const [savingNote, setSavingNote] = useState(false);
@@ -170,9 +175,8 @@ export default function EnquiriesPage() {
   }, [getHeaders]);
 
   useEffect(() => {
-    loadEnquiries();
     loadMetadata();
-  }, [loadEnquiries, loadMetadata]);
+  }, [loadMetadata]);
 
   const loadPipelines = useCallback(async () => {
     try {
@@ -250,11 +254,9 @@ export default function EnquiriesPage() {
     }
   };
 
-  useEffect(() => {
-    if (crmTab === 'contacts') {
-      loadContacts();
+      if (crmTab === 'contacts') {
+      // Query refreshes automatically via crmTab enabled flag
     }
-  }, [crmTab, loadContacts]);
 
   async function handleSelectEnquiry(enquiryId) {
     try {
@@ -340,8 +342,11 @@ export default function EnquiriesPage() {
           room_type_id: '',
           notes: ''
         });
-        loadEnquiries();
-        setSelectedEnquiry(data.data);
+        queryClient.invalidateQueries({ queryKey: ['survya', 'enquiries', String(tenantId)] });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(tenantId) });
+        if (data.data?.id) {
+          openDrawer({ type: 'enquiry', entityId: data.data.id, payload: { enquiry: data.data } });
+        }
         setActionNotice({ type: 'success', text: 'New booking enquiry created.' });
       } else {
         setActionNotice({ type: 'error', text: data.message || 'Failed to create enquiry.' });
@@ -445,8 +450,9 @@ export default function EnquiriesPage() {
   return (
     <div className="app-content-container" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <PageHeader
-        title="SARVYA CRM"
-        description="Manage guest contacts, booking lead pipelines, availability verification, and WhatsApp quotations."
+        eyebrow="Workspace"
+        title="CRM & leads"
+        description="Manage contacts, track enquiries, and follow up on quotes."
         actions={
           <>
             <Button
@@ -457,10 +463,12 @@ export default function EnquiriesPage() {
               <RefreshCw size={14} className={loading || contactsLoading ? 'spin-slow' : ''} />
               Refresh
             </Button>
-            <Button variant="primary" onClick={() => setShowNewModal(true)}>
-              <Plus size={14} />
-              New Enquiry
-            </Button>
+            <Can action="create" resource="enquiry">
+              <Button variant="primary" onClick={() => setShowNewModal(true)}>
+                <Plus size={14} />
+                New Enquiry
+              </Button>
+            </Can>
           </>
         }
       />
@@ -495,14 +503,6 @@ export default function EnquiriesPage() {
         </div>
       )}
 
-      {/* Summary KPIs */}
-      <div className="sarvya-kpi-grid">
-        <KpiCard label="Visible Enquiries" value={enquiries.length} meta="Active pipeline records" icon={Users} accentTone="blue" />
-        <KpiCard label="New Leads" value={countsByStatus.NEW} meta="Awaiting quotation" icon={Calendar} accentTone="blue" />
-        <KpiCard label="Quoted" value={countsByStatus.QUOTED} meta="Proposals sent" icon={FileText} accentTone="purple" />
-        <KpiCard label="Confirmed Won" value={(countsByStatus.WON || 0) + (countsByStatus.CONFIRMED || 0)} meta="Converted bookings" icon={CheckCircle2} accentTone="green" />
-      </div>
-
       {/* Horizontal CRM Module Tabs */}
       <Tabs
         activeTab={crmTab}
@@ -532,6 +532,7 @@ export default function EnquiriesPage() {
                       key={st}
                       type="button"
                       className={`filter-chip ${statusFilter === st ? 'active' : ''}`}
+                      aria-pressed={statusFilter === st}
                       onClick={() => setStatusFilter(st)}
                     >
                       {st === 'ALL' ? 'All Stages' : STATUS_BADGE[st].label}
@@ -545,9 +546,11 @@ export default function EnquiriesPage() {
           <DataTable
             density="compact"
             loading={loading}
-            data={enquiries}
+            error={enquiriesError ? (enquiriesErrObj?.message || 'Check your connection and try loading enquiries again.') : null}
+            onRetry={loadEnquiries}
+            data={enquiriesError ? [] : enquiries}
             selectedKey={selectedEnquiry?.id}
-            onRowClick={(row) => handleSelectEnquiry(row.id)}
+            onRowClick={(row) => openDrawer({ type: 'enquiry', entityId: row.id, payload: { enquiry: row } })}
             ariaLabel="Booking lead pipeline table"
             emptyTitle="No enquiries match these filters"
             emptyDescription="Create a new manual booking enquiry or clear the search filter."
@@ -576,8 +579,10 @@ export default function EnquiriesPage() {
                 label: 'Stay Window',
                 sortable: true,
                 render: (_, row) => (
-                  <span style={{ fontSize: '12.5px' }}>
-                    {row.check_in} → {row.check_out}
+                  <span className="enterprise-date-range" style={{ fontSize: '12.5px' }}>
+                    <time dateTime={row.check_in}>{row.check_in}</time>
+                    <span aria-hidden="true">→</span>
+                    <time dateTime={row.check_out}>{row.check_out}</time>
                   </span>
                 )
               },
@@ -599,7 +604,8 @@ export default function EnquiriesPage() {
                 sortable: true,
                 render: (_, row) => {
                   const meta = STATUS_BADGE[row.status] || { label: row.status, tone: 'neutral' };
-                  return <Badge tone={meta.tone} dot>{meta.label}</Badge>;
+                  const colorMap = { green: 'success', blue: 'info', purple: 'secondary', coral: 'error', neutral: 'default' };
+                  return <MuiChip label={meta.label} size="small" color={colorMap[meta.tone] || 'default'} />;
                 }
               },
               {
@@ -1061,6 +1067,7 @@ export default function EnquiriesPage() {
             density="compact"
             loading={contactsLoading}
             data={contacts}
+            onRowClick={(row) => openDrawer({ type: 'contact', entityId: row.id, payload: { contact: row } })}
             ariaLabel="CRM Contacts Directory"
             emptyTitle="No CRM contacts found"
             emptyDescription="Contacts captured via WhatsApp Flows, enquiries, and guest messaging appear here."
@@ -1102,6 +1109,7 @@ export default function EnquiriesPage() {
       <Drawer
         isOpen={Boolean(selectedEnquiry)}
         onClose={() => setSelectedEnquiry(null)}
+        eyebrow="Booking enquiry"
         title={selectedEnquiry ? selectedEnquiry.guest_name : ''}
         subtitle={selectedEnquiry ? `Enquiry #${selectedEnquiry.id} • ${selectedEnquiry.phone_e164}` : ''}
         width="520px"
@@ -1771,6 +1779,7 @@ export default function EnquiriesPage() {
       <Drawer
         isOpen={Boolean(selectedRecord)}
         onClose={() => setSelectedRecord(null)}
+        eyebrow="CRM record"
         title={selectedRecord?.title || 'CRM Record Details'}
         subtitle={selectedRecord ? `Phone: ${selectedRecord.contact_phone} • Pipeline #${selectedRecord.pipeline_id}` : ''}
         width="480px"

@@ -11,7 +11,7 @@ import {
   ArrowDown,
   X
 } from 'lucide-react';
-import { DataTable } from '../ui';
+import { DataTable, uiConfirm } from '../ui';
 
 export default function MasterCrudTable({
   masterType,
@@ -156,7 +156,13 @@ export default function MasterCrudTable({
   };
 
   const handleDelete = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to soft-delete "${name || 'this item'}"? It can be restored from the Recycle Bin.`)) {
+    const confirmed = await uiConfirm({
+      title: 'Move Item to Recycle Bin?',
+      message: `Are you sure you want to soft-delete "${name || 'this item'}"? It can be restored from the Recycle Bin.`,
+      confirmLabel: 'Move to Recycle Bin',
+      tone: 'error'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -328,7 +334,7 @@ export default function MasterCrudTable({
             {masterTitle}
           </h2>
           <p style={{ fontSize: '0.82rem', color: '#64748B', margin: '4px 0 0 0' }}>
-            ERP-grade master dictionary for WhatsApp flow nodes and in-app checkout screens.
+            Reference dictionary for WhatsApp flow nodes and interactive checkout screens.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>

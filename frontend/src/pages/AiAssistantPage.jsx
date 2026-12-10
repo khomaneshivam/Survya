@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import {
   PageHeader,
   KpiCard,
@@ -10,7 +11,8 @@ import {
   DataTable,
   Badge,
   Button,
-  EmptyState
+  EmptyState,
+  uiConfirm
 } from '../components/ui';
 import {
   Bot,
@@ -84,10 +86,7 @@ export default function AiAssistantPage() {
   const [logs, setLogs] = useState([]);
   const [logFilterHandoff, setLogFilterHandoff] = useState(false);
 
-  const authHeaders = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`
-  };
+  const authHeaders = getAuthHeaders(token, { 'Content-Type': 'application/json' });
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -198,7 +197,13 @@ export default function AiAssistantPage() {
   };
 
   const handleDeleteKnowledge = async (id, title) => {
-    if (!window.confirm(`Move knowledge item "${title}" to Recycle Bin?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Move Knowledge Item to Recycle Bin?',
+      message: `Move knowledge item "${title}" to Recycle Bin?`,
+      confirmLabel: 'Move to Recycle Bin',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/v1/ai/knowledge/${id}`, {
         method: 'DELETE',

@@ -151,7 +151,7 @@ export default function MetaEmbeddedSignupButton({ onSuccess, variant = 'primary
         }}
       >
         <Zap size={16} />
-        <span>Connect WhatsApp in 2 Mins</span>
+        <span>Connect WhatsApp</span>
         <span
           style={{
             background: 'rgba(255, 255, 255, 0.22)',

@@ -24,7 +24,8 @@ import {
   Button,
   Badge,
   Tabs,
-  DataTable
+  DataTable,
+  uiConfirm
 } from '../ui';
 import { formatIndianDate } from '../../utils/indianTime';
 
@@ -198,7 +199,13 @@ export default function AdminComplianceTab({
       if (flashError) flashError('Enter phone number for erasure.');
       return;
     }
-    if (!confirm(`Are you sure you want to proceed with DPDP Erasure/Anonymization for ${erasurePhone}?`)) {
+    const ok = await uiConfirm({
+      title: 'Confirm DPDP Erasure',
+      message: `Are you sure you want to proceed with DPDP Erasure/Anonymization for ${erasurePhone}?`,
+      confirmLabel: 'Proceed with Erasure',
+      tone: 'error'
+    });
+    if (!ok) {
       return;
     }
     setProcessingErasure(true);

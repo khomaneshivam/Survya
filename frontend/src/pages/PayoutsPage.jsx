@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { DataTable, HelpTip } from '../components/ui';
+import { getAuthHeaders } from '../utils/apiAuth';
+import { DataTable, HelpTip, uiToast } from '../components/ui';
 import {
   Landmark,
   Building,
@@ -133,15 +134,14 @@ export default function PayoutsPage() {
   });
 
   const showToast = (message, type = 'success') => {
-    setNotification({ message, type });
-    setTimeout(() => setNotification(null), 4000);
+    uiToast(message, type);
   };
 
   // 1. Fetch Entities
   const fetchEntities = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/entities', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && data.entities.length > 0) {
@@ -162,16 +162,16 @@ export default function PayoutsPage() {
     try {
       const [summaryRes, ledgerRes, benRes, configRes] = await Promise.all([
         fetch(`/api/v1/entities/${entityId}/payouts/summary`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeaders(token)
         }),
         fetch(`/api/v1/entities/${entityId}/payouts/ledger`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeaders(token)
         }),
         fetch(`/api/v1/entities/${entityId}/payouts/beneficiaries`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeaders(token)
         }),
         fetch(`/api/v1/entities/${entityId}/payment-config`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: getAuthHeaders(token)
         }).catch(() => null)
       ]);
 
@@ -210,10 +210,7 @@ export default function PayoutsPage() {
     try {
       const res = await fetch(`/api/v1/entities/${selectedEntityId}/payment-config`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ...(paymentConfig || {}),
           payment_mode: newMode
@@ -241,10 +238,7 @@ export default function PayoutsPage() {
     try {
       const res = await fetch(`/api/v1/entities/${selectedEntityId}/payouts/beneficiaries`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(bankForm)
       });
       const data = await res.json();
@@ -318,7 +312,7 @@ export default function PayoutsPage() {
               gap: '4px'
             }}>
               <CheckCircle2 size={12} />
-              Instant IMPS & UPI Dispatches
+              Direct Merchant Settlements
             </span>
           </div>
           <h1 className="sarvya-page-title">Merchant Payment & Settlement Ledger</h1>
@@ -388,7 +382,7 @@ export default function PayoutsPage() {
                   padding: '2px 8px',
                   borderRadius: '12px'
                 }}>
-                  Zero-Escrow TSP Mode
+                  Direct Settlement Mode (0% Escrow)
                 </span>
                 <HelpTip text="Under RBI circular RBI/DPSS/2019-20/174, SARVYA operates strictly as a Technology Service Provider (TSP). Customer payments from WhatsApp Flows, UPI QR, and payment links disburse directly to your merchant account without intermediary pooling or holding." />
               </div>

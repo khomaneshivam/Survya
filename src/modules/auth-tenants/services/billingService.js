@@ -409,15 +409,15 @@ function getInvoices(tenantId) {
 /**
  * Generate print-ready HTML GST Tax Invoice
  */
-function getInvoiceHtml(invoiceId, tenantId) {
+function getInvoiceHtml(invoiceId, tenantId, options = {}) {
   let sub = null;
   if (invoiceId) {
     sub = db.prepare(`
       SELECT s.*, t.name as tenant_name, t.gstin as tenant_gstin, t.billing_address as tenant_address
       FROM tenant_subscriptions s
       JOIN tenants t ON s.tenant_id = t.id
-      WHERE (s.id = ? OR s.invoice_number = ?) AND (s.tenant_id = ? OR ? = 1)
-    `).get(invoiceId, invoiceId, Number(tenantId), Number(tenantId));
+      WHERE (s.id = ? OR s.invoice_number = ?) AND (? = 1 OR s.tenant_id = ?)
+    `).get(invoiceId, invoiceId, options?.isPlatformAdmin ? 1 : 0, Number(tenantId));
   }
 
   if (!sub) {

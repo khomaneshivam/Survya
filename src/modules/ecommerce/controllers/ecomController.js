@@ -10,8 +10,7 @@ import returnsService from "../services/ecomReturnsService.js";
 import invoiceService from "../services/ecomInvoiceService.js";
 import analyticsService from "../services/ecomAnalyticsService.js";
 import blueprintService from "../services/ecomBlueprintService.js";
-import { entitlementService } from "../../../shared/index.js";
-import { listBusinessTypeCapabilities } from "../../../shared/index.js";
+import { db, isPlatformAdmin, entitlementService, listBusinessTypeCapabilities } from "../../../shared/index.js";
 
 function tenantIdFromReq(req) {
   return Number(req.user?.tenant_id || 1);
@@ -599,8 +598,16 @@ async function getAnalyticsDashboard(req, res) {
 
 async function seedDemoStore(req, res) {
   try {
-    // blueprintService imported at module top
-    const data = await blueprintService.seedDemoEcommerceSuite(tenantIdFromReq(req), req.body || {}, actorFromReq(req));
+    const tenantId = tenantIdFromReq(req);
+    const tenantRow = db.prepare("SELECT is_sandbox FROM tenants WHERE id = ? LIMIT 1").get(tenantId);
+    const isSandbox = Number(tenantRow?.is_sandbox || 0) === 1;
+    if (!isPlatformAdmin(req.user) && !isSandbox) {
+      return res.status(403).json({
+        success: false,
+        message: "Demo store seeding is restricted to sandbox environments or platform administrators."
+      });
+    }
+    const data = await blueprintService.seedDemoEcommerceSuite(tenantId, req.body || {}, actorFromReq(req));
     return res.status(201).json({ success: true, data });
   } catch (err) {
     return handleErr(res, err);

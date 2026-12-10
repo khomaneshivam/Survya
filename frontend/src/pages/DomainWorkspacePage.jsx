@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import { PageHeader, Card, CardHeader, CardBody, Badge, Button, KpiCard, EmptyState, Skeleton } from '../components/ui';
 import {
   BedDouble,
@@ -79,7 +80,7 @@ export default function DomainWorkspacePage({ onNavigate, setActiveTab }) {
     if (!token) return;
     setLoading(true);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
+      const headers = getAuthHeaders(token);
       const [accessRes, entRes, itemsRes, expRes] = await Promise.all([
         fetch('/api/v1/studio/domain-access', { headers }),
         fetch('/api/v1/entities', { headers }),
@@ -138,10 +139,7 @@ export default function DomainWorkspacePage({ onNavigate, setActiveTab }) {
     try {
       const res = await fetch('/api/v1/studio/domain-access/activate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ domain: domainCode, makePrimary })
       });
       const data = await res.json();
@@ -187,7 +185,7 @@ export default function DomainWorkspacePage({ onNavigate, setActiveTab }) {
             )}
             <Button variant="primary" onClick={() => navigateTo('inapp_studio')}>
               <Smartphone size={15} />
-              <span>Survya Studio</span>
+              <span>SARVYA Studio</span>
             </Button>
           </div>
         )}
@@ -233,7 +231,7 @@ export default function DomainWorkspacePage({ onNavigate, setActiveTab }) {
             <KpiCard
               label="Studio Experiences"
               value={experiences.length}
-              hint={primaryExp ? `Live: /x/${primaryExp.slug}` : 'Publish from Survya Studio'}
+              hint={primaryExp ? `Live: /x/${primaryExp.slug}` : 'Publish from SARVYA Studio'}
             />
             <KpiCard
               label="Plan Domain Quota"

@@ -1,19 +1,7 @@
 import crypto from "node:crypto";
 import webhookService from "../services/webhookService.js";
-import { getSetting, db, jobQueueService } from "../../../shared/index.js";
+import { getSetting, db, jobQueueService, isWorkspaceAdmin } from "../../../shared/index.js";
 import { config } from "../../../shared/index.js";
-
-function isWorkspaceAdmin(user) {
-  if (!user) return false;
-  if (user.role === "SUPER_ADMIN") return true;
-  const wsRole = String(user.workspace_role || "").toUpperCase();
-  if (["OWNER", "ADMIN", "AGENCY_ADMIN"].includes(wsRole)) return true;
-  if (user.role === "ADMIN") {
-    const homeTenant = Number(user.original_tenant_id || user.tenant_id || 1);
-    return homeTenant === 1 || Number(user.tenant_id || 1) === homeTenant;
-  }
-  return false;
-}
 
 // Legacy shared-bot settings and webhook secrets are not tenant-isolated.
 // Deny access to other workspaces until these settings have their own data model.

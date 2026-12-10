@@ -1,16 +1,16 @@
 import express from "express";
 const router = express.Router();
 import metaEmbeddedSignupService from "../services/metaEmbeddedSignupService.js";
-import { authenticateToken } from "../../../shared/index.js";
+import { authenticateToken, requireTenantAccess, authorize } from "../../../shared/index.js";
 
-// All embedded signup endpoints require authentication
-router.use(authenticateToken);
+// All embedded signup endpoints require authentication & tenant isolation
+router.use(authenticateToken, requireTenantAccess);
 
 /**
  * GET /config
  * Returns parameters for Meta FB SDK & Embedded Signup v4
  */
-router.get("/config", async (req, res) => {
+router.get("/config", authorize("read", "settings"), async (req, res) => {
   try {
     const config = metaEmbeddedSignupService.getConfig({ tenantId: req.user.tenant_id });
     return res.status(200).json({ success: true, data: config });
@@ -24,7 +24,7 @@ router.get("/config", async (req, res) => {
  * POST /exchange
  * Exchanges OAuth code, encrypts token, subscribes webhooks and registers line
  */
-router.post("/exchange", async (req, res) => {
+router.post("/exchange", authorize("manage", "settings"), async (req, res) => {
   try {
     const {
       code,

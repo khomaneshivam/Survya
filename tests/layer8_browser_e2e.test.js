@@ -45,6 +45,7 @@ async function launchBrowserCdp() {
     chromePath,
     [
       "--headless=new",
+      "--window-size=1440,900",
       "--disable-gpu",
       "--no-sandbox",
       "--disable-dev-shm-usage",
@@ -282,6 +283,7 @@ describe("Layer 8: Real Headless Browser E2E Verification", { concurrency: 1 }, 
     await browser.setInputValue("#regEmail", ownerEmail);
     await browser.setInputValue("#regPhone", "+919822334455");
     await browser.setInputValue("#regPwd", ownerPass);
+    await browser.evalJs(`const cb = document.querySelector('#regTerms'); if (cb && !cb.checked) cb.click();`);
     await browser.clickButtonByText("Create Workspace Account");
 
     await browser.waitForText("Team & Settings");
@@ -375,7 +377,7 @@ describe("Layer 8: Real Headless Browser E2E Verification", { concurrency: 1 }, 
     const empSidebarText = await browser.evalJs(`return document.querySelector('aside')?.innerText || document.body.innerText;`);
     assert.equal(empSidebarText.includes("System Admin Panel"), false, "Employee must not see System Admin Panel");
     assert.equal(empSidebarText.includes("Payouts & Settlements"), false, "Employee must not see Payouts & Settlements");
-    assert.equal(empSidebarText.includes("In-App Studio"), false, "Employee must not see Workspace Controls");
+    assert.equal(empSidebarText.includes("SARVYA Studio"), false, "Employee must not see Workspace Controls");
 
     await browser.clickButtonByText("My Account");
     await browser.waitForText("My Profile");

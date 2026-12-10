@@ -69,31 +69,41 @@ function resolveWorkspaceAccess(user, req) {
   user.is_platform_admin = isPlatformAdmin(user);
 
   let permOverrides = null;
+  let memberAttributes = null;
+  let hasMembership = false;
+  const parseAttrJson = (raw) => {
+    if (!raw) return null;
+    if (typeof raw === "object") return raw;
+    try { return JSON.parse(raw); } catch { return null; }
+  };
   const loadMembership = (uId, tId) => {
     try {
       return db.prepare(`
-        SELECT role, role_permissions_json FROM tenant_user_memberships
+        SELECT role, role_permissions_json, attributes_json FROM tenant_user_memberships
         WHERE user_id = ? AND tenant_id = ?
       `).get(uId, tId);
     } catch (_) {
-      return db.prepare(`
-        SELECT role FROM tenant_user_memberships
-        WHERE user_id = ? AND tenant_id = ?
-      `).get(uId, tId);
+      try {
+        return db.prepare(`
+          SELECT role, role_permissions_json FROM tenant_user_memberships
+          WHERE user_id = ? AND tenant_id = ?
+        `).get(uId, tId);
+      } catch (__) {
+        return db.prepare(`
+          SELECT role FROM tenant_user_memberships
+          WHERE user_id = ? AND tenant_id = ?
+        `).get(uId, tId);
+      }
     }
   };
 
   try {
     const homeMembership = loadMembership(user.id, user.tenant_id);
     if (homeMembership?.role) {
+      hasMembership = true;
       user.workspace_role = String(homeMembership.role).toUpperCase();
-      if (homeMembership.role_permissions_json) {
-        try {
-          permOverrides = typeof homeMembership.role_permissions_json === "string"
-            ? JSON.parse(homeMembership.role_permissions_json)
-            : homeMembership.role_permissions_json;
-        } catch (_) {}
-      }
+      permOverrides = parseAttrJson(homeMembership.role_permissions_json);
+      memberAttributes = parseAttrJson(homeMembership.attributes_json);
     } else if (user.is_platform_admin || user.role === "ADMIN") {
       user.workspace_role = "OWNER";
     } else {
@@ -116,22 +126,18 @@ function resolveWorkspaceAccess(user, req) {
           user.workspace_role = "OWNER";
           user.is_switched_workspace = true;
           permOverrides = null;
+          memberAttributes = null;
         }
       } else {
         const membership = loadMembership(user.id, targetTid);
 
         if (membership) {
+          hasMembership = true;
           user.tenant_id = targetTid;
           user.workspace_role = String(membership.role).toUpperCase();
           user.is_switched_workspace = true;
-          permOverrides = null;
-          if (membership.role_permissions_json) {
-            try {
-              permOverrides = typeof membership.role_permissions_json === "string"
-                ? JSON.parse(membership.role_permissions_json)
-                : membership.role_permissions_json;
-            } catch (_) {}
-          }
+          permOverrides = parseAttrJson(membership.role_permissions_json);
+          memberAttributes = parseAttrJson(membership.attributes_json);
         } else {
           const childTenant = db.prepare(`
             SELECT t.id, t.parent_agency_tenant_id
@@ -142,11 +148,13 @@ function resolveWorkspaceAccess(user, req) {
           if (childTenant && childTenant.parent_agency_tenant_id) {
             const agencyMembership = loadMembership(user.id, childTenant.parent_agency_tenant_id);
 
-            if (agencyMembership && ["OWNER", "ADMIN", "AGENCY_ADMIN"].includes(String(agencyMembership.role).toUpperCase())) {
+            if (agencyMembership && ["OWNER", "ADMIN", "TENANT_ADMIN", "AGENCY_ADMIN"].includes(String(agencyMembership.role).toUpperCase())) {
+              hasMembership = true;
               user.tenant_id = targetTid;
               user.workspace_role = "AGENCY_ADMIN";
               user.is_switched_workspace = true;
               permOverrides = null;
+              memberAttributes = parseAttrJson(agencyMembership.attributes_json);
             }
           }
         }
@@ -154,6 +162,8 @@ function resolveWorkspaceAccess(user, req) {
     }
   }
 
+  user.has_membership = hasMembership;
+  user.attributes = memberAttributes || {};
   user.is_workspace_admin = isWorkspaceAdmin(user);
   user.permissions = resolvePermissionsForUser(user, permOverrides);
   return user;

@@ -1,134 +1,185 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React from 'react';
+import { Tabs as MuiTabs, Tab, Box, Chip, useMediaQuery } from '@mui/material';
+import { useTheme } from '@mui/material/styles';
 
 /**
- * Compact horizontal page-level navigation tabs with non-color underline indicator,
- * overflow scrollability controls, and automatic active-tab reveal.
+ * Scrollable Material UI horizontal tabs preserving SARVYA props.
  */
-export default function Tabs({ tabs, activeTab, onChange, ariaLabel = 'Section navigation' }) {
-  const listRef = useRef(null);
-  const [scrollState, setScrollState] = useState({ canLeft: false, canRight: false });
-
-  const updateScrollHints = useCallback(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const canLeft = el.scrollLeft > 4;
-    const canRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
-    setScrollState((prev) =>
-      prev.canLeft === canLeft && prev.canRight === canRight ? prev : { canLeft, canRight }
-    );
-  }, []);
-
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    updateScrollHints();
-    el.addEventListener('scroll', updateScrollHints, { passive: true });
-    let ro = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(updateScrollHints);
-      ro.observe(el);
-    } else {
-      window.addEventListener('resize', updateScrollHints);
-    }
-    return () => {
-      el.removeEventListener('scroll', updateScrollHints);
-      if (ro) ro.disconnect();
-      else window.removeEventListener('resize', updateScrollHints);
-    };
-  }, [tabs, updateScrollHints]);
-
-  useEffect(() => {
-    const el = listRef.current;
-    if (!el) return;
-    const selectedBtn = el.querySelector('[aria-selected="true"]');
-    if (selectedBtn && typeof selectedBtn.scrollIntoView === 'function') {
-      selectedBtn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-    }
-    updateScrollHints();
-  }, [activeTab, updateScrollHints]);
-
-  function scrollByDirection(dir) {
-    const el = listRef.current;
-    if (!el) return;
-    const delta = Math.max(180, Math.round(el.clientWidth * 0.55));
-    el.scrollBy({ left: dir * delta, behavior: 'smooth' });
-  }
-
-  function handleKeyDown(e, index) {
-    if (!tabs || tabs.length === 0) return;
-    let nextIndex = null;
-    if (e.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length;
-    if (e.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length;
-    if (e.key === 'Home') nextIndex = 0;
-    if (e.key === 'End') nextIndex = tabs.length - 1;
-
-    if (nextIndex !== null) {
-      e.preventDefault();
-      const buttons = listRef.current?.querySelectorAll('[role="tab"]');
-      buttons?.[nextIndex]?.focus();
-      onChange(tabs[nextIndex].id);
-    }
-  }
+export default function Tabs({ tabs = [], activeTab, onChange, ariaLabel = 'Section navigation' }) {
+  const safeValue = tabs.some((t) => t.id === activeTab) ? activeTab : (tabs[0]?.id ?? false);
 
   return (
-    <div className="sarvya-tabs-shell">
-      {scrollState.canLeft && (
-        <button
-          type="button"
-          className="sarvya-tab-scroll-btn is-left"
-          onClick={() => scrollByDirection(-1)}
-          aria-label="Scroll tabs left"
-          title="Scroll tabs left"
-        >
-          <ChevronLeft size={15} />
-        </button>
-      )}
-      <div
-        ref={listRef}
-        role="tablist"
+    <Box sx={{ width: '100%', borderBottom: '1px solid #E2E8F0' }}>
+      <MuiTabs
+        value={safeValue}
+        onChange={(_, val) => {
+          if (typeof onChange === 'function') onChange(val);
+        }}
+        variant="scrollable"
+        scrollButtons="auto"
+        allowScrollButtonsMobile
         aria-label={ariaLabel}
-        focusgroup="tablist nomemory"
-        className={`sarvya-tablist${scrollState.canLeft ? ' has-more-start' : ''}${scrollState.canRight ? ' has-more-end' : ''}`}
+        sx={{
+          minHeight: 44,
+          borderBottom: 'none',
+          '& .MuiTabScrollButton-root': {
+            width: 32,
+            color: 'text.secondary'
+          }
+        }}
       >
-        {tabs.map((tab, index) => {
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           const selected = activeTab === tab.id;
+          const iconEl = Icon
+            ? (React.isValidElement(Icon)
+                ? Icon
+                : (typeof Icon === 'function' || typeof Icon === 'object')
+                  ? <Icon size={15} />
+                  : undefined)
+            : undefined;
+
           return (
-            <button
+            <Tab
               key={tab.id}
-              type="button"
-              role="tab"
               id={`tab-${tab.id}`}
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              className={`sarvya-tab ${selected ? 'is-active' : ''}`}
-              onClick={() => onChange(tab.id)}
-              onKeyDown={(e) => handleKeyDown(e, index)}
-            >
-              {Icon && (React.isValidElement(Icon) ? Icon : (typeof Icon === 'function' || typeof Icon === 'object') && Icon ? <Icon size={15} /> : null)}
-              <span>{tab.label}</span>
-              {tab.count !== undefined && tab.count !== null && (
-                <span className={selected ? 'sarvya-badge sarvya-badge-blue' : 'sarvya-badge sarvya-badge-neutral'}>
-                  {tab.count}
-                </span>
-              )}
-            </button>
+              value={tab.id}
+              icon={iconEl}
+              iconPosition="start"
+              label={
+                <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}>
+                  <span>{tab.label}</span>
+                  {tab.count !== undefined && tab.count !== null && (
+                    <Chip
+                      label={tab.count}
+                      size="small"
+                      color={selected ? 'info' : 'default'}
+                      sx={{ height: 18, fontSize: '11px', fontWeight: 700 }}
+                    />
+                  )}
+                </Box>
+              }
+              sx={{
+                minHeight: 44,
+                py: 1,
+                px: 1.75,
+                gap: 0.75,
+                fontSize: '13.5px',
+                fontWeight: selected ? 700 : 500
+              }}
+            />
           );
         })}
-      </div>
-      {scrollState.canRight && (
-        <button
-          type="button"
-          className="sarvya-tab-scroll-btn is-right"
-          onClick={() => scrollByDirection(1)}
-          aria-label="Scroll tabs right"
-          title="Scroll tabs right"
-        >
-          <ChevronRight size={15} />
-        </button>
-      )}
-    </div>
+      </MuiTabs>
+    </Box>
   );
 }
 
+/**
+ * Responsive vertical sub-navigation rail for multi-section admin/settings screens (6+ tabs).
+ * Renders a sticky left rail on desktop (md+) and scrollable horizontal tabs on mobile (<900px).
+ */
+export function VerticalTabsLayout({ tabs = [], activeTab, onChange, ariaLabel = 'Section navigation', children }) {
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
+  const safeValue = tabs.some((t) => t.id === activeTab) ? activeTab : (tabs[0]?.id ?? false);
+
+  return (
+    <Box
+      sx={{
+        display: isDesktop ? 'grid' : 'flex',
+        flexDirection: isDesktop ? undefined : 'column',
+        gridTemplateColumns: isDesktop ? '220px minmax(0, 1fr)' : undefined,
+        gap: 2.5,
+        alignItems: 'start'
+      }}
+    >
+      {!isDesktop ? (
+        <Box sx={{ width: '100%' }}>
+          <Tabs tabs={tabs} activeTab={safeValue} onChange={onChange} ariaLabel={ariaLabel} />
+        </Box>
+      ) : (
+        <Box
+          component="nav"
+          aria-label={ariaLabel}
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.5,
+            p: 1,
+            bgcolor: 'background.paper',
+            border: '1px solid #E2E8F0',
+            borderRadius: '10px',
+            position: 'sticky',
+            top: 68
+          }}
+        >
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const selected = safeValue === tab.id;
+          const iconEl = Icon
+            ? (React.isValidElement(Icon)
+                ? Icon
+                : (typeof Icon === 'function' || typeof Icon === 'object')
+                  ? <Icon size={15} />
+                  : null)
+            : null;
+          return (
+            <Box
+              key={tab.id}
+              component="button"
+              type="button"
+              id={`vtab-${tab.id}`}
+              aria-current={selected ? 'page' : undefined}
+              onClick={() => typeof onChange === 'function' && onChange(tab.id)}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 1,
+                width: '100%',
+                textAlign: 'left',
+                px: 1.5,
+                py: 1,
+                borderRadius: '8px',
+                border: selected ? '1px solid #C4DCF0' : '1px solid transparent',
+                bgcolor: selected ? '#EEF5FB' : 'transparent',
+                color: selected ? '#1F629C' : '#334155',
+                fontWeight: selected ? 700 : 500,
+                fontSize: '13px',
+                fontFamily: 'inherit',
+                cursor: 'pointer',
+                transition: 'background-color 120ms ease, color 120ms ease',
+                '&:hover': {
+                  bgcolor: selected ? '#E3EFF9' : '#F8FAFC',
+                  color: selected ? '#1F629C' : '#0F172A'
+                }
+              }}
+            >
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+                {iconEl && <Box sx={{ display: 'inline-flex', flexShrink: 0 }}>{iconEl}</Box>}
+                <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {tab.label}
+                </Box>
+              </Box>
+              {tab.count !== undefined && tab.count !== null && (
+                <Chip
+                  label={tab.count}
+                  size="small"
+                  color={selected ? 'info' : 'default'}
+                  sx={{ height: 18, fontSize: '11px', fontWeight: 700 }}
+                />
+              )}
+            </Box>
+          );
+        })}
+        </Box>
+      )}
+
+      {/* Main Content Area */}
+      <Box sx={{ minWidth: 0, width: '100%', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {children}
+      </Box>
+    </Box>
+  );
+}

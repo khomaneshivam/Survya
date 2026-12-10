@@ -1,9 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { ecomApi } from '../../utils/ecomApi';
 import { RefreshCw, Tag, RotateCcw, Receipt, Settings } from 'lucide-react';
+import { Tabs, Skeleton } from '../../components/ui';
 
 export default function EcomOperationsSuitePage({ defaultSection = 'promotions' }) {
   const [section, setSection] = useState(defaultSection);
+  const [loading, setLoading] = useState(true);
   const [returnsList, setReturnsList] = useState([]);
   const [promos, setPromos] = useState([]);
   const [expenses, setExpenses] = useState([]);
@@ -13,7 +15,7 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [promoForm, setPromoForm] = useState({ code: '', title: '', discount_type: 'PERCENTAGE', discount_value: '10', min_cart_amount: '500', max_discount_cap: '500' });
+  const [promoForm, setPromoForm] = useState({ code: '', title: '', discount_type: 'PERCENTAGE', discount_value: '10', min_cart_amount: '500', max_discount_cap: '500', usage_limit_total: '', starts_at: '', ends_at: '' });
   const [expForm, setExpForm] = useState({ category: 'MARKETING_ADS', title: '', amount: '', gst_input_amount: '0', vendor_name: '' });
   const [storeDraft, setStoreDraft] = useState(null);
 
@@ -22,6 +24,7 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
   }, [defaultSection]);
 
   const loadAll = useCallback(async () => {
+    setLoading(true);
     setError('');
     try {
       const [ret, pr, exp, cn, an, st] = await Promise.all([
@@ -41,6 +44,8 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
       setStoreDraft(st || null);
     } catch (e) {
       setError(e.message);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -56,10 +61,13 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
         ...promoForm,
         discount_value: Number(promoForm.discount_value || 0),
         min_cart_amount: Number(promoForm.min_cart_amount || 0),
-        max_discount_cap: promoForm.max_discount_cap ? Number(promoForm.max_discount_cap) : null
+        max_discount_cap: promoForm.max_discount_cap ? Number(promoForm.max_discount_cap) : null,
+        usage_limit_total: promoForm.usage_limit_total ? Number(promoForm.usage_limit_total) : null,
+        starts_at: promoForm.starts_at || null,
+        ends_at: promoForm.ends_at || null
       });
       setNotice(`Promo '${promoForm.code || promoForm.title}' created.`);
-      setPromoForm({ code: '', title: '', discount_type: 'PERCENTAGE', discount_value: '10', min_cart_amount: '500', max_discount_cap: '500' });
+      setPromoForm({ code: '', title: '', discount_type: 'PERCENTAGE', discount_value: '10', min_cart_amount: '500', max_discount_cap: '500', usage_limit_total: '', starts_at: '', ends_at: '' });
       await loadAll();
     } catch (err) {
       setError(err.message);
@@ -147,33 +155,38 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
   const gst = analytics?.gstSummary || {};
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 className="sarvya-page-title">{store?.store_name || 'Store'} — Commercial Operations</h1>
-          <p className="sarvya-page-subtitle">Promotions, RMA Returns &amp; Refunds, Expenses, GST Tax Register, and Storefront Policy Settings.</p>
+    <div className="app-content-container enterprise-store-page">
+      <div className="enterprise-page-header">
+        <div className="enterprise-page-copy">
+          <h1 className="sarvya-page-title">{store?.store_name || 'E-Commerce Store'} — Commercial Operations</h1>
+          <p className="sarvya-page-subtitle">Promotions, RMA returns, expenses, GST register, and storefront policies.</p>
         </div>
-        <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={loadAll}><RefreshCw size={14} /> Refresh</button>
+        <div className="enterprise-page-actions">
+          <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={loadAll}><RefreshCw size={14} /> Refresh</button>
+        </div>
       </div>
 
       {error && <div style={{ padding: '10px 14px', borderRadius: '8px', background: '#FEF2F2', color: '#991B1B', fontSize: '13px' }}>{error}</div>}
       {notice && <div style={{ padding: '10px 14px', borderRadius: '8px', background: '#ECFDF5', color: '#065F46', fontSize: '13px' }}>{notice}</div>}
 
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        {[
+      {loading && !store ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px' }}>
+          <Skeleton style={{ height: '240px', borderRadius: '10px' }} />
+          <Skeleton style={{ height: '240px', borderRadius: '10px' }} />
+        </div>
+      ) : null}
+
+      <Tabs
+        tabs={[
           { id: 'promotions', label: 'Coupons & Promos', icon: Tag },
           { id: 'returns', label: 'Returns & Refunds', icon: RotateCcw },
           { id: 'finance', label: 'Expenses & GST Register', icon: Receipt },
           { id: 'settings', label: 'Store Settings', icon: Settings }
-        ].map((t) => {
-          const Icon = t.icon;
-          return (
-            <button key={t.id} type="button" className={`sarvya-btn ${section === t.id ? 'sarvya-btn-primary' : 'sarvya-btn-secondary'}`} onClick={() => setSection(t.id)} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <Icon size={14} /> {t.label}
-            </button>
-          );
-        })}
-      </div>
+        ]}
+        activeTab={section}
+        onChange={setSection}
+        ariaLabel="Store operations tabs"
+      />
 
       {section === 'promotions' && (
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', alignItems: 'start' }}>
@@ -190,7 +203,7 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
                     {p.discount_type} ({p.discount_value}) · Min Cart ₹{p.min_cart_amount} · Redeemed: {p.used_count}
                   </div>
                 </div>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: p.is_active ? '#059669' : '#DC2626' }}>{p.is_active ? 'ACTIVE' : 'INACTIVE'}</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: p.is_active ? 'var(--status-success-text)' : '#DC2626' }}>{p.is_active ? 'ACTIVE' : 'INACTIVE'}</span>
               </div>
             ))}
           </div>
@@ -223,6 +236,20 @@ export default function EcomOperationsSuitePage({ defaultSection = 'promotions' 
             <div>
               <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Maximum Discount Cap ₹</label>
               <input className="sarvya-input" type="number" step="0.01" placeholder="Optional max cap ₹" value={promoForm.max_discount_cap} onChange={(e) => setPromoForm({ ...promoForm, max_discount_cap: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Usage Limit (Total Uses)</label>
+              <input className="sarvya-input" type="number" min="1" placeholder="Optional max redemptions" value={promoForm.usage_limit_total} onChange={(e) => setPromoForm({ ...promoForm, usage_limit_total: e.target.value })} style={{ width: '100%' }} />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Valid From</label>
+                <input className="sarvya-input" type="date" value={promoForm.starts_at} onChange={(e) => setPromoForm({ ...promoForm, starts_at: e.target.value })} style={{ width: '100%' }} />
+              </div>
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Valid Until</label>
+                <input className="sarvya-input" type="date" value={promoForm.ends_at} onChange={(e) => setPromoForm({ ...promoForm, ends_at: e.target.value })} style={{ width: '100%' }} />
+              </div>
             </div>
             <button type="submit" className="sarvya-btn sarvya-btn-primary">Create Promo</button>
           </form>

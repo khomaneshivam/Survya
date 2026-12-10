@@ -72,6 +72,7 @@ function createEcomTestEnvironment() {
     workflow_triggers: [],
     workflow_executions: [],
     workflow_node_runs: [],
+    abac_policies: [],
     audit_logs: [],
     team_members: [],
     users: []

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
+import { useAppStore } from '../state/useAppStore';
 import {
   PageHeader,
   Card,
@@ -9,10 +11,26 @@ import {
   Button,
   Modal,
   Drawer,
+  DataTable,
   EmptyState,
   KpiCard,
-  Tabs
+  Tabs,
+  uiConfirm,
+  uiToast
 } from '../components/ui';
+import {
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Typography as MuiTypography,
+  Table as MuiTable,
+  TableBody as MuiTableBody,
+  TableCell as MuiTableCell,
+  TableContainer as MuiTableContainer,
+  TableHead as MuiTableHead,
+  TableRow as MuiTableRow
+} from '@mui/material';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   Building2,
   BedDouble,
@@ -300,15 +318,11 @@ export default function InventoryCalendarPage() {
   // Authentication Headers
   const getHeaders = useCallback(() => {
     const t = token || localStorage.getItem('token');
-    return {
-      'Content-Type': 'application/json',
-      Authorization: t ? `Bearer ${t}` : ''
-    };
+    return getAuthHeaders(t, { 'Content-Type': 'application/json' });
   }, [token]);
 
   const showNotification = (message, type = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 4000);
+    uiToast(message, type);
   };
 
   // 1. Initial Data Fetch
@@ -556,7 +570,13 @@ export default function InventoryCalendarPage() {
 
   const handleArchiveProperty = async () => {
     if (!selectedPropertyId || !currentProperty) return;
-    if (!window.confirm(`Archive "${currentProperty.name}"? You can restore it later from the Recycle Bin.`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Archive Property?',
+      message: `Archive "${currentProperty.name}"? You can restore it later from the Recycle Bin.`,
+      confirmLabel: 'Archive',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/archive`, {
@@ -673,7 +693,13 @@ export default function InventoryCalendarPage() {
   };
 
   const handleArchiveRoom = async (roomId) => {
-    if (!confirm('Are you sure you want to archive this room category?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Archive Room Category?',
+      message: 'Are you sure you want to archive this room category?',
+      confirmLabel: 'Archive',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/room-categories/${roomId}`, {
         method: 'DELETE',
@@ -712,7 +738,7 @@ export default function InventoryCalendarPage() {
         const tokenVal = token || localStorage.getItem('token');
         res = await fetch(`/api/v1/hospitality/properties/${activePropId}/room-categories/${activeRoomId}/images`, {
           method: 'POST',
-          headers: { Authorization: tokenVal ? `Bearer ${tokenVal}` : '' },
+          headers: getAuthHeaders(tokenVal),
           body: formData
         });
       } else if (imageUploadUrl && imageUploadUrl.trim()) {
@@ -770,7 +796,13 @@ export default function InventoryCalendarPage() {
   };
 
   const handleDeleteImage = async (imgId) => {
-    if (!confirm('Are you sure you want to delete this photo?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Photo?',
+      message: 'Are you sure you want to delete this photo?',
+      confirmLabel: 'Delete Photo',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const activeRoomId = selectedRoomForImages || (roomCategories.length > 0 ? roomCategories[0].id : null);
       const activePropId = selectedPropertyId || (properties.length > 0 ? properties[0].id : 1);
@@ -808,7 +840,7 @@ export default function InventoryCalendarPage() {
         const tokenVal = token || localStorage.getItem('token');
         res = await fetch(`/api/v1/hospitality/properties/${activePropId}/gallery`, {
           method: 'POST',
-          headers: { Authorization: tokenVal ? `Bearer ${tokenVal}` : '' },
+          headers: getAuthHeaders(tokenVal),
           body: formData
         });
       } else if (imageUploadUrl && imageUploadUrl.trim()) {
@@ -864,7 +896,13 @@ export default function InventoryCalendarPage() {
   };
 
   const handleDeletePropertyImage = async (imgId) => {
-    if (!confirm('Are you sure you want to remove this photograph from property gallery?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Remove Property Photo?',
+      message: 'Are you sure you want to remove this photograph from property gallery?',
+      confirmLabel: 'Remove',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const activePropId = selectedPropertyId || (properties.length > 0 ? properties[0].id : 1);
       const res = await fetch(`/api/v1/hospitality/properties/${activePropId}/gallery/${imgId}`, {
@@ -922,7 +960,13 @@ export default function InventoryCalendarPage() {
   };
 
   const handleDeletePhysicalRoom = async (roomId, roomNumber) => {
-    if (!confirm(`Are you sure you want to delete Room Unit ${roomNumber}?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Room Unit?',
+      message: `Are you sure you want to delete Room Unit ${roomNumber}?`,
+      confirmLabel: 'Delete Room',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/v1/hospitality/properties/${selectedPropertyId}/physical-rooms/${roomId}`, {
         method: 'DELETE',
@@ -1314,35 +1358,12 @@ export default function InventoryCalendarPage() {
 
   return (
     <div className="page-content" style={{ padding: '1.5rem', maxWidth: '1440px', margin: '0 auto' }}>
-      {/* Toast Notification */}
-      {toast && (
-        <div style={{
-          position: 'fixed',
-          top: '1.5rem',
-          right: '1.5rem',
-          zIndex: 9999,
-          backgroundColor: toast.type === 'error' ? '#ef4444' : 'var(--sarvya-blue)',
-          color: '#ffffff',
-          padding: '0.75rem 1.25rem',
-          borderRadius: '0.5rem',
-          boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          fontWeight: 500,
-          fontSize: '0.875rem'
-        }}>
-          {toast.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
-          <span>{toast.message}</span>
-        </div>
-      )}
-
       {/* Page Header with Multi-Property Selector and Status Badge */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
             <h1 style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-              Hospitality Inventory & Rate Management
+              Hospitality Inventory
             </h1>
             {currentProperty?.publication_status === 'PUBLISHED' ? (
               <Badge variant="success" style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
@@ -1354,9 +1375,6 @@ export default function InventoryCalendarPage() {
               </Badge>
             )}
           </div>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
-            Authoritative source of truth for rooms, photo galleries, facilities, sellable inventory, pricing rules, and chat responses.
-          </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -2009,32 +2027,7 @@ export default function InventoryCalendarPage() {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => {
-                setEditingRoom(null);
-                setRoomForm({
-                  name: '',
-                  room_code: '',
-                  description: '',
-                  room_size: 350,
-                  size_unit: 'sq_ft',
-                  bed_type: '1 King Bed',
-                  bed_count: 1,
-                  standard_occupancy: 2,
-                  max_occupancy: 3,
-                  extra_adult_capacity: 1,
-                  extra_child_capacity: 1,
-                  extra_adult_price: 1200,
-                  extra_child_price: 600,
-                  bathroom_count: 1,
-                  view_type: 'Sea View',
-                  smoking_policy: 'NON_SMOKING',
-                  accessibility_info: '',
-                  amenities: ['Wi-Fi', 'Air Conditioning', 'En-suite Bathroom', 'Balcony / Patio'],
-                  base_rate: 4500,
-                  status: 'ACTIVE'
-                });
-                setShowRoomModal(true);
-              }}
+              onClick={() => useAppStore.getState().openDrawer({ type: 'room', mode: 'create', payload: { propertyId: selectedPropertyId } })}
             >
               <Plus size={16} /> Add Room Category
             </Button>
@@ -2085,8 +2078,11 @@ export default function InventoryCalendarPage() {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-color)' }}>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
-                      <Button variant="outline" size="sm" onClick={() => handleOpenEditRoom(cat)}>
-                        Edit Specs
+                      <Button variant="outline" size="sm" onClick={() => useAppStore.getState().openDrawer({ type: 'room', entityId: cat.id, payload: { propertyId: selectedPropertyId, room: cat } })}>
+                        Quick Edit
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => handleOpenEditRoom(cat)}>
+                        Specs
                       </Button>
                       <Button
                         variant="secondary"
@@ -2547,54 +2543,36 @@ export default function InventoryCalendarPage() {
               </Button>
             }
           />
-          <CardBody>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Track physical room door numbers, floors, and operational statuses (Maintenance, Out of Order, Operational).
-              </p>
-            </div>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-secondary)' }}>
-                    <th style={{ padding: '0.75rem' }}>Room Number</th>
-                    <th style={{ padding: '0.75rem' }}>Category</th>
-                    <th style={{ padding: '0.75rem' }}>Floor / Wing</th>
-                    <th style={{ padding: '0.75rem' }}>Status</th>
-                    <th style={{ padding: '0.75rem' }}>Notes</th>
-                    <th style={{ padding: '0.75rem', textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {physicalRooms.map(rm => (
-                    <tr key={rm.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '0.75rem', fontWeight: 600 }}>{rm.room_number}</td>
-                      <td style={{ padding: '0.75rem' }}>{rm.room_type_name || 'Category'}</td>
-                      <td style={{ padding: '0.75rem' }}>{rm.floor_or_building || rm.floor || 'Floor 1'}</td>
-                      <td style={{ padding: '0.75rem' }}>
-                        <Badge variant={rm.operational_status === 'OPERATIONAL' ? 'success' : rm.operational_status === 'MAINTENANCE' ? 'warning' : 'danger'}>
-                          {rm.operational_status}
-                        </Badge>
-                      </td>
-                      <td style={{ padding: '0.75rem', color: '#6b7280' }}>{rm.notes || '—'}</td>
-                      <td style={{ padding: '0.75rem', textAlign: 'right' }}>
-                        <Button variant="danger" size="sm" onClick={() => handleDeletePhysicalRoom(rm.id, rm.room_number)}>
-                          <Trash2 size={12} /> Delete
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                  {physicalRooms.length === 0 && (
-                    <tr>
-                      <td colSpan={6} style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>
-                        No individual physical room keys configured yet. Category-level pooled inventory is in effect.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <CardBody style={{ padding: 0 }}>
+            <DataTable
+              density="compact"
+              data={physicalRooms}
+              columns={[
+                { key: 'room_number', header: 'Room Number', render: (v) => <strong>{v}</strong> },
+                { key: 'room_type_name', header: 'Category', render: (v) => v || 'Category' },
+                { key: 'floor_or_building', header: 'Floor / Wing', render: (v, rm) => v || rm.floor || 'Floor 1' },
+                {
+                  key: 'operational_status',
+                  header: 'Status',
+                  render: (v) => (
+                    <Badge variant={v === 'OPERATIONAL' ? 'success' : v === 'MAINTENANCE' ? 'warning' : 'danger'}>
+                      {v}
+                    </Badge>
+                  )
+                },
+                {
+                  key: 'actions',
+                  header: '',
+                  align: 'right',
+                  render: (_, rm) => (
+                    <Button variant="danger" size="sm" onClick={() => handleDeletePhysicalRoom(rm.id, rm.room_number)}>
+                      <Trash2 size={12} /> Delete
+                    </Button>
+                  )
+                }
+              ]}
+              emptyTitle="No physical rooms configured yet"
+            />
           </CardBody>
         </Card>
       )}
@@ -2648,75 +2626,74 @@ export default function InventoryCalendarPage() {
           <Card>
             <CardHeader title="Authoritative Daily Availability Matrix" />
             <CardBody style={{ overflowX: 'auto', padding: '0', maxWidth: '100%' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                <thead>
-                  <tr style={{ backgroundColor: 'var(--bg-subtle, #f9fafb)', borderBottom: '1px solid var(--border-color)' }}>
-                    <th style={{ padding: '0.65rem 0.75rem', textAlign: 'left', minWidth: '140px', position: 'sticky', left: 0, backgroundColor: '#f9fafb', boxShadow: '2px 0 6px rgba(15,23,42,0.05)', zIndex: 10 }}>
-                      Category / Metric
-                    </th>
-                    {inventoryGrid?.dates?.map(d => (
-                      <th key={d} style={{ padding: '0.45rem 0.35rem', textAlign: 'center', minWidth: '58px', whiteSpace: 'nowrap' }}>
-                        <div>{new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short' })}</div>
-                        <div style={{ fontWeight: 700 }}>{d.slice(5)}</div>
-                      </th>
+              <MuiTableContainer>
+                <MuiTable size="small" aria-label="Daily Availability Matrix">
+                  <MuiTableHead>
+                    <MuiTableRow sx={{ backgroundColor: '#f9fafb' }}>
+                      <MuiTableCell sx={{ fontWeight: 700, minWidth: 140, position: 'sticky', left: 0, backgroundColor: '#f9fafb', boxShadow: '2px 0 6px rgba(15,23,42,0.05)', zIndex: 10 }}>
+                        Category / Metric
+                      </MuiTableCell>
+                      {inventoryGrid?.dates?.map(d => (
+                        <MuiTableCell key={d} align="center" sx={{ minWidth: 58, whiteSpace: 'nowrap', p: 0.75 }}>
+                          <div>{new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short' })}</div>
+                          <div style={{ fontWeight: 700 }}>{d.slice(5)}</div>
+                        </MuiTableCell>
+                      ))}
+                    </MuiTableRow>
+                  </MuiTableHead>
+                  <MuiTableBody>
+                    {inventoryGrid?.grid?.map(row => (
+                      <React.Fragment key={row.room_type_id}>
+                        <MuiTableRow sx={{ backgroundColor: '#f3f4f6' }}>
+                          <MuiTableCell colSpan={(inventoryGrid?.dates?.length || 0) + 1} sx={{ fontWeight: 700 }}>
+                            {row.room_type_name}
+                          </MuiTableCell>
+                        </MuiTableRow>
+                        <MuiTableRow>
+                          <MuiTableCell sx={{ fontWeight: 600, color: 'var(--sarvya-blue)', position: 'sticky', left: 0, backgroundColor: '#fff', zIndex: 9 }}>
+                            Sellable Rooms
+                          </MuiTableCell>
+                          {inventoryGrid?.dates?.map(d => {
+                            const cell = row.dates[d];
+                            const sellable = cell?.sellable || 0;
+                            return (
+                              <MuiTableCell key={d} align="center" sx={{ fontWeight: 700, backgroundColor: sellable === 0 ? '#fee2e2' : sellable <= 2 ? '#fef3c7' : '#ecfdf5', color: sellable === 0 ? '#b91c1c' : sellable <= 2 ? '#b45309' : '#047857' }}>
+                                {cell?.is_closed ? 'CLOSED' : sellable}
+                              </MuiTableCell>
+                            );
+                          })}
+                        </MuiTableRow>
+                        <MuiTableRow>
+                          <MuiTableCell sx={{ color: '#6b7280', position: 'sticky', left: 0, backgroundColor: '#fff', zIndex: 9 }}>
+                            Total / Blocked
+                          </MuiTableCell>
+                          {inventoryGrid?.dates?.map(d => {
+                            const cell = row.dates[d];
+                            return (
+                              <MuiTableCell key={d} align="center" sx={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                                {cell?.total || 5} / {cell?.blocked || 0}
+                              </MuiTableCell>
+                            );
+                          })}
+                        </MuiTableRow>
+                        <MuiTableRow>
+                          <MuiTableCell sx={{ color: '#4b5563', position: 'sticky', left: 0, backgroundColor: '#fff', zIndex: 9 }}>
+                            Daily Rate (₹)
+                          </MuiTableCell>
+                          {inventoryGrid?.dates?.map(d => {
+                            const cell = row.dates[d];
+                            return (
+                              <MuiTableCell key={d} align="center" sx={{ fontSize: '0.75rem', fontWeight: 600 }}>
+                                ₹{cell?.base_rate || row.base_rate}
+                              </MuiTableCell>
+                            );
+                          })}
+                        </MuiTableRow>
+                      </React.Fragment>
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {inventoryGrid?.grid?.map(row => (
-                    <React.Fragment key={row.room_type_id}>
-                      <tr style={{ backgroundColor: '#f3f4f6', fontWeight: 600, borderTop: '2px solid var(--border-color)' }}>
-                        <td colSpan={(inventoryGrid?.dates?.length || 0) + 1} style={{ padding: '0.5rem 0.75rem' }}>
-                          🛏️ {row.room_type_name}
-                        </td>
-                      </tr>
-                      {/* Sellable Inventory Row */}
-                      <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                        <td style={{ padding: '0.5rem 0.75rem', fontWeight: 600, color: 'var(--sarvya-blue)', position: 'sticky', left: 0, backgroundColor: '#fff', zIndex: 9 }}>
-                          Sellable Rooms
-                        </td>
-                        {inventoryGrid?.dates?.map(d => {
-                          const cell = row.dates[d];
-                          const sellable = cell?.sellable || 0;
-                          return (
-                            <td key={d} style={{ padding: '0.5rem', textAlign: 'center', fontWeight: 700, backgroundColor: sellable === 0 ? '#fee2e2' : sellable <= 2 ? '#fef3c7' : '#ecfdf5', color: sellable === 0 ? '#b91c1c' : sellable <= 2 ? '#b45309' : '#047857' }}>
-                              {cell?.is_closed ? 'CLOSED' : sellable}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                      {/* Total & Blocks */}
-                      <tr style={{ borderBottom: '1px solid #e5e7eb', color: '#6b7280' }}>
-                        <td style={{ padding: '0.4rem 0.75rem', position: 'sticky', left: 0, backgroundColor: '#fff', zIndex: 9 }}>
-                          Total / Blocked
-                        </td>
-                        {inventoryGrid?.dates?.map(d => {
-                          const cell = row.dates[d];
-                          return (
-                            <td key={d} style={{ padding: '0.4rem', textAlign: 'center', fontSize: '0.75rem' }}>
-                              {cell?.total || 5} / {cell?.blocked || 0}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                      {/* Base Rate */}
-                      <tr style={{ borderBottom: '1px solid #e5e7eb', color: '#4b5563' }}>
-                        <td style={{ padding: '0.4rem 0.75rem', position: 'sticky', left: 0, backgroundColor: '#fff', zIndex: 9 }}>
-                          Daily Rate (₹)
-                        </td>
-                        {inventoryGrid?.dates?.map(d => {
-                          const cell = row.dates[d];
-                          return (
-                            <td key={d} style={{ padding: '0.4rem', textAlign: 'center', fontSize: '0.75rem', fontWeight: 600 }}>
-                              ₹{cell?.base_rate || row.base_rate}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    </React.Fragment>
-                  ))}
-                </tbody>
-              </table>
+                  </MuiTableBody>
+                </MuiTable>
+              </MuiTableContainer>
             </CardBody>
           </Card>
 
@@ -2805,42 +2782,19 @@ export default function InventoryCalendarPage() {
               </Button>
             }
           />
-          <CardBody>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-secondary)' }}>
-                    <th style={{ padding: '0.75rem' }}>Season Name</th>
-                    <th style={{ padding: '0.75rem' }}>Room Category</th>
-                    <th style={{ padding: '0.75rem' }}>Start Date</th>
-                    <th style={{ padding: '0.75rem' }}>End Date</th>
-                    <th style={{ padding: '0.75rem' }}>Nightly Price</th>
-                    <th style={{ padding: '0.75rem' }}>Extra Adult</th>
-                    <th style={{ padding: '0.75rem' }}>Priority</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {seasonalRates.map(sr => (
-                    <tr key={sr.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '0.75rem', fontWeight: 600 }}>{sr.season_name}</td>
-                      <td style={{ padding: '0.75rem' }}>{sr.room_type_name || 'All Categories'}</td>
-                      <td style={{ padding: '0.75rem' }}>{sr.start_date}</td>
-                      <td style={{ padding: '0.75rem' }}>{sr.end_date}</td>
-                      <td style={{ padding: '0.75rem', fontWeight: 700, color: 'var(--sarvya-blue)' }}>₹{Number(sr.price).toLocaleString('en-IN')}</td>
-                      <td style={{ padding: '0.75rem' }}>₹{Number(sr.extra_adult_price || 0).toLocaleString('en-IN')}</td>
-                      <td style={{ padding: '0.75rem' }}><Badge variant="secondary">Priority {sr.priority}</Badge></td>
-                    </tr>
-                  ))}
-                  {seasonalRates.length === 0 && (
-                    <tr>
-                      <td colSpan={7} style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>
-                        No seasonal rates configured. Standard base rate pricing applies.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <CardBody style={{ padding: 0 }}>
+            <DataTable
+              density="compact"
+              data={seasonalRates}
+              columns={[
+                { key: 'season_name', header: 'Season Name', render: (v) => <strong>{v}</strong> },
+                { key: 'room_type_name', header: 'Room Category', render: (v) => v || 'All Categories' },
+                { key: 'start_date', header: 'Dates', render: (v, sr) => `${v} → ${sr.end_date}` },
+                { key: 'price', header: 'Nightly Price', align: 'right', render: (v) => <strong style={{ color: 'var(--sarvya-blue)' }}>₹{Number(v).toLocaleString('en-IN')}</strong> },
+                { key: 'priority', header: 'Priority', render: (v) => <Badge variant="secondary">P{v}</Badge> }
+              ]}
+              emptyTitle="No seasonal rates configured"
+            />
           </CardBody>
         </Card>
       )}
@@ -2858,36 +2812,18 @@ export default function InventoryCalendarPage() {
               </Button>
             }
           />
-          <CardBody>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-secondary)' }}>
-                    <th style={{ padding: '0.75rem' }}>Date</th>
-                    <th style={{ padding: '0.75rem' }}>Room Category</th>
-                    <th style={{ padding: '0.75rem' }}>Override Price</th>
-                    <th style={{ padding: '0.75rem' }}>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dailyRates.map(dr => (
-                    <tr key={dr.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                      <td style={{ padding: '0.75rem', fontWeight: 600 }}>{dr.rate_date}</td>
-                      <td style={{ padding: '0.75rem' }}>{dr.room_type_name}</td>
-                      <td style={{ padding: '0.75rem', fontWeight: 700, color: 'var(--sarvya-blue)' }}>₹{Number(dr.price).toLocaleString('en-IN')}</td>
-                      <td style={{ padding: '0.75rem', color: '#6b7280' }}>{dr.reason || 'Manual override'}</td>
-                    </tr>
-                  ))}
-                  {dailyRates.length === 0 && (
-                    <tr>
-                      <td colSpan={4} style={{ padding: '2rem', textAlign: 'center', color: '#9ca3af' }}>
-                        No daily rate overrides found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+          <CardBody style={{ padding: 0 }}>
+            <DataTable
+              density="compact"
+              data={dailyRates}
+              columns={[
+                { key: 'rate_date', header: 'Date', render: (v) => <strong>{v}</strong> },
+                { key: 'room_type_name', header: 'Room Category' },
+                { key: 'price', header: 'Override Price', align: 'right', render: (v) => <strong style={{ color: 'var(--sarvya-blue)' }}>₹{Number(v).toLocaleString('en-IN')}</strong> },
+                { key: 'reason', header: 'Reason', render: (v) => <span style={{ color: '#6b7280' }}>{v || 'Manual override'}</span> }
+              ]}
+              emptyTitle="No daily rate overrides found"
+            />
           </CardBody>
         </Card>
       )}
@@ -3346,32 +3282,26 @@ export default function InventoryCalendarPage() {
                   </Badge>
                 </div>
 
-                {/* Night-by-Night Breakdown Table */}
-                <div style={{ overflowX: 'auto', marginBottom: '1.25rem' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left', color: 'var(--text-secondary)' }}>
-                        <th style={{ padding: '0.5rem' }}>Date</th>
-                        <th style={{ padding: '0.5rem' }}>Rate Rule / Source</th>
-                        <th style={{ padding: '0.5rem' }}>Room Rate</th>
-                        <th style={{ padding: '0.5rem' }}>Extra Guests</th>
-                        <th style={{ padding: '0.5rem' }}>Nightly Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {simQuote.daily_breakdown.map(nbn => (
-                        <tr key={nbn.date} style={{ borderBottom: '1px solid #e5e7eb' }}>
-                          <td style={{ padding: '0.5rem', fontWeight: 600 }}>{nbn.date}</td>
-                          <td style={{ padding: '0.5rem', fontSize: '0.75rem' }}>
-                            <Badge variant="secondary">{nbn.resolution_source}</Badge> {nbn.rule_details}
-                          </td>
-                          <td style={{ padding: '0.5rem' }}>₹{Number(nbn.room_charge).toLocaleString('en-IN')}</td>
-                          <td style={{ padding: '0.5rem' }}>₹{Number(nbn.extra_adult_charge + nbn.extra_child_charge).toLocaleString('en-IN')}</td>
-                          <td style={{ padding: '0.5rem', fontWeight: 600 }}>₹{Number(nbn.nightly_subtotal).toLocaleString('en-IN')}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div style={{ marginBottom: '1.25rem' }}>
+                  <DataTable
+                    density="compact"
+                    data={simQuote.daily_breakdown || []}
+                    columns={[
+                      { key: 'date', header: 'Date', render: (v) => <strong>{v}</strong> },
+                      {
+                        key: 'resolution_source',
+                        header: 'Rate Rule',
+                        render: (v, nbn) => (
+                          <span style={{ fontSize: '0.75rem' }}>
+                            <Badge variant="secondary">{v}</Badge> {nbn.rule_details}
+                          </span>
+                        )
+                      },
+                      { key: 'room_charge', header: 'Room Rate', align: 'right', render: (v) => `₹${Number(v).toLocaleString('en-IN')}` },
+                      { key: 'extra_adult_charge', header: 'Extra', align: 'right', render: (v, nbn) => `₹${Number(v + nbn.extra_child_charge).toLocaleString('en-IN')}` },
+                      { key: 'nightly_subtotal', header: 'Nightly Total', align: 'right', render: (v) => <strong>₹{Number(v).toLocaleString('en-IN')}</strong> }
+                    ]}
+                  />
                 </div>
 
                 {/* Pricing Summary Box */}
@@ -3421,192 +3351,204 @@ export default function InventoryCalendarPage() {
       )}
 
       {/* ----------------------------------------------------------------- */}
-      {/* MODAL: ADD / EDIT ROOM CATEGORY */}
+      {/* SLIDE-OVER DRAWER: ADD / EDIT ROOM CATEGORY                       */}
       {/* ----------------------------------------------------------------- */}
-      {showRoomModal && (
-        <Modal
-          title={editingRoom ? 'Edit Room Category' : 'Create Room Category'}
-          isOpen={showRoomModal}
-          onClose={() => setShowRoomModal(false)}
-        >
-          <form onSubmit={handleSaveRoomCategory} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '0.75rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>Category Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={roomForm.name}
-                  onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })}
-                  placeholder="e.g. Deluxe Sea View Villa"
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>Room Code</label>
-                <input
-                  type="text"
-                  value={roomForm.room_code}
-                  onChange={(e) => setRoomForm({ ...roomForm, room_code: e.target.value })}
-                  placeholder="DSV"
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-            </div>
+      <Drawer
+        isOpen={showRoomModal}
+        onClose={() => setShowRoomModal(false)}
+        title={editingRoom ? `Edit Room — ${editingRoom.name}` : 'Create Room Category'}
+        subtitle="Hospitality unit configuration & rate guardrails"
+        width="540px"
+        footer={
+          <>
+            <Button variant="secondary" type="button" onClick={() => setShowRoomModal(false)}>Cancel</Button>
+            <Button variant="primary" type="submit" form="room-category-drawer-form" disabled={saving}>Save Room Category</Button>
+          </>
+        }
+      >
+        <form id="room-category-drawer-form" onSubmit={handleSaveRoomCategory} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          {/* Primary Fields Upfront */}
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>Category Name *</label>
+            <input
+              type="text"
+              required
+              value={roomForm.name}
+              onChange={(e) => setRoomForm({ ...roomForm, name: e.target.value })}
+              placeholder="e.g. Deluxe Sea View Villa"
+              style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
+            />
+          </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.6rem' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>Description</label>
-              <textarea
-                rows={2}
-                value={roomForm.description}
-                onChange={(e) => setRoomForm({ ...roomForm, description: e.target.value })}
-                placeholder="Spacious coastal villa with private sun deck..."
-                style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Base Price (₹) *</label>
+              <input
+                type="number"
+                required
+                value={roomForm.base_rate}
+                onChange={(e) => setRoomForm({ ...roomForm, base_rate: Number(e.target.value) })}
+                style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
               />
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.5rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Base Price (₹) *</label>
-                <input
-                  type="number"
-                  required
-                  value={roomForm.base_rate}
-                  onChange={(e) => setRoomForm({ ...roomForm, base_rate: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Size (sq ft)</label>
-                <input
-                  type="number"
-                  value={roomForm.room_size}
-                  onChange={(e) => setRoomForm({ ...roomForm, room_size: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Bedding</label>
-                <input
-                  type="text"
-                  value={roomForm.bed_type}
-                  onChange={(e) => setRoomForm({ ...roomForm, bed_type: e.target.value })}
-                  placeholder="1 King Bed"
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Max Guests</label>
+              <input
+                type="number"
+                min={1}
+                value={roomForm.max_occupancy}
+                onChange={(e) => setRoomForm({ ...roomForm, max_occupancy: Number(e.target.value) })}
+                style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
+              />
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Std Adults</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={roomForm.standard_occupancy}
-                  onChange={(e) => setRoomForm({ ...roomForm, standard_occupancy: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Max Guests</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={roomForm.max_occupancy}
-                  onChange={(e) => setRoomForm({ ...roomForm, max_occupancy: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Extra Adult (₹)</label>
-                <input
-                  type="number"
-                  value={roomForm.extra_adult_price}
-                  onChange={(e) => setRoomForm({ ...roomForm, extra_adult_price: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Extra Child (₹)</label>
-                <input
-                  type="number"
-                  value={roomForm.extra_child_price}
-                  onChange={(e) => setRoomForm({ ...roomForm, extra_child_price: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Bedding</label>
+              <input
+                type="text"
+                value={roomForm.bed_type}
+                onChange={(e) => setRoomForm({ ...roomForm, bed_type: e.target.value })}
+                placeholder="1 King Bed"
+                style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
+              />
             </div>
+          </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>View Type</label>
-                <input
-                  type="text"
-                  value={roomForm.view_type}
-                  onChange={(e) => setRoomForm({ ...roomForm, view_type: e.target.value })}
-                  placeholder="Sea View, Garden View..."
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Smoking Policy</label>
-                <select
-                  value={roomForm.smoking_policy}
-                  onChange={(e) => setRoomForm({ ...roomForm, smoking_policy: e.target.value })}
-                  style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
-                >
-                  <option value="NON_SMOKING">Non-Smoking</option>
-                  <option value="SMOKING">Smoking Allowed</option>
-                </select>
-              </div>
-            </div>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.2rem' }}>Description</label>
+            <textarea
+              rows={2}
+              value={roomForm.description}
+              onChange={(e) => setRoomForm({ ...roomForm, description: e.target.value })}
+              placeholder="Spacious coastal villa with private sun deck..."
+              style={{ width: '100%', padding: '0.45rem 0.6rem', borderRadius: '0.5rem', border: '1px solid var(--border-color)' }}
+            />
+          </div>
 
-            {/* Rate Discussion Guardrails */}
-            <div style={{ padding: '0.75rem', borderRadius: '0.5rem', background: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, color: '#0F172A' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(roomForm.allow_rate_discussion)}
-                  onChange={(e) => setRoomForm({ ...roomForm, allow_rate_discussion: e.target.checked ? 1 : 0 })}
-                />
-                <span>Allow Rate Discussion Guardrails (/x/:slug)</span>
-              </label>
-              {Boolean(roomForm.allow_rate_discussion) && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.2rem' }}>Minimum Floor Price (₹)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      value={roomForm.min_floor_price}
-                      onChange={(e) => setRoomForm({ ...roomForm, min_floor_price: e.target.value })}
-                      placeholder="Auto-approve above ₹"
-                      style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', background: '#FFFFFF' }}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.2rem' }}>Max Auto-Discount (%)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="80"
-                      value={roomForm.max_auto_discount_pct}
-                      onChange={(e) => setRoomForm({ ...roomForm, max_auto_discount_pct: e.target.value })}
-                      style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', background: '#FFFFFF' }}
-                    />
-                  </div>
+          {/* Advanced Options Accordion */}
+          <Accordion defaultExpanded={false}>
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <MuiTypography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '13px' }}>
+                Advanced Options (Room Code, Sizes, Extra Guests &amp; Rate Guardrails)
+              </MuiTypography>
+            </AccordionSummary>
+            <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, bgcolor: '#FFFFFF' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Room Code</label>
+                  <input
+                    type="text"
+                    value={roomForm.room_code}
+                    onChange={(e) => setRoomForm({ ...roomForm, room_code: e.target.value })}
+                    placeholder="DSV"
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
                 </div>
-              )}
-            </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Size (sq ft)</label>
+                  <input
+                    type="number"
+                    value={roomForm.room_size}
+                    onChange={(e) => setRoomForm({ ...roomForm, room_size: Number(e.target.value) })}
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Std Adults</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={roomForm.standard_occupancy}
+                    onChange={(e) => setRoomForm({ ...roomForm, standard_occupancy: Number(e.target.value) })}
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+              </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
-              <Button variant="outline" type="button" onClick={() => setShowRoomModal(false)}>Cancel</Button>
-              <Button variant="primary" type="submit" disabled={saving}>Save Room Category</Button>
-            </div>
-          </form>
-        </Modal>
-      )}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Extra Adult (₹)</label>
+                  <input
+                    type="number"
+                    value={roomForm.extra_adult_price}
+                    onChange={(e) => setRoomForm({ ...roomForm, extra_adult_price: Number(e.target.value) })}
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Extra Child (₹)</label>
+                  <input
+                    type="number"
+                    value={roomForm.extra_child_price}
+                    onChange={(e) => setRoomForm({ ...roomForm, extra_child_price: Number(e.target.value) })}
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>View Type</label>
+                  <input
+                    type="text"
+                    value={roomForm.view_type}
+                    onChange={(e) => setRoomForm({ ...roomForm, view_type: e.target.value })}
+                    placeholder="Sea View, Garden View..."
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 600, marginBottom: '0.2rem' }}>Smoking Policy</label>
+                  <select
+                    value={roomForm.smoking_policy}
+                    onChange={(e) => setRoomForm({ ...roomForm, smoking_policy: e.target.value })}
+                    style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)' }}
+                  >
+                    <option value="NON_SMOKING">Non-Smoking</option>
+                    <option value="SMOKING">Smoking Allowed</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ padding: '0.75rem', borderRadius: '0.5rem', background: '#F8FAFC', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700, color: '#0F172A' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(roomForm.allow_rate_discussion)}
+                    onChange={(e) => setRoomForm({ ...roomForm, allow_rate_discussion: e.target.checked ? 1 : 0 })}
+                  />
+                  <span>Allow Rate Discussion Guardrails (/x/:slug)</span>
+                </label>
+                {Boolean(roomForm.allow_rate_discussion) && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.2rem' }}>Minimum Floor Price (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={roomForm.min_floor_price}
+                        onChange={(e) => setRoomForm({ ...roomForm, min_floor_price: e.target.value })}
+                        placeholder="Auto-approve above ₹"
+                        style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', background: '#FFFFFF' }}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.72rem', fontWeight: 600, marginBottom: '0.2rem' }}>Max Auto-Discount (%)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="80"
+                        value={roomForm.max_auto_discount_pct}
+                        onChange={(e) => setRoomForm({ ...roomForm, max_auto_discount_pct: e.target.value })}
+                        style={{ width: '100%', padding: '0.4rem', borderRadius: '0.375rem', border: '1px solid var(--border-color)', background: '#FFFFFF' }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </AccordionDetails>
+          </Accordion>
+        </form>
+      </Drawer>
 
       {/* ----------------------------------------------------------------- */}
       {/* MODAL: IMAGE UPLOAD (PROPERTY & ROOM SCOPES) */}

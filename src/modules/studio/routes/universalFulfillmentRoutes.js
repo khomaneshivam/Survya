@@ -1,7 +1,7 @@
 import express from "express";
 import crypto from "node:crypto";
 const router = express.Router();
-import { authenticateToken, requireWorkspaceAdmin } from "../../../shared/index.js";
+import { authenticateToken, requireWorkspaceAdmin, requireTenantAccess, authorize } from "../../../shared/index.js";
 import universalFulfillmentService from "../services/universal/universalFulfillmentService.js";
 import { db } from "../../../shared/index.js";
 
@@ -28,7 +28,7 @@ function getTenantId(req) {
 /**
  * GET / - List transactions with filters and pagination
  */
-router.get("/", authenticateToken, async (req, res) => {
+router.get("/", authenticateToken, requireTenantAccess, authorize("read", "order"), async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const {
@@ -71,7 +71,7 @@ router.get("/", authenticateToken, async (req, res) => {
 /**
  * GET /drawer-context/:phone - Live Commerce Context for Inbox Drawer
  */
-router.get("/drawer-context/:phone", authenticateToken, async (req, res) => {
+router.get("/drawer-context/:phone", authenticateToken, requireTenantAccess, authorize("read", "order"), async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const phone = req.params.phone;
@@ -86,7 +86,7 @@ router.get("/drawer-context/:phone", authenticateToken, async (req, res) => {
 /**
  * GET /:id - Retrieve single transaction with items
  */
-router.get("/:id", authenticateToken, async (req, res) => {
+router.get("/:id", authenticateToken, requireTenantAccess, authorize("read", "order"), async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const id = req.params.id;
@@ -113,7 +113,7 @@ router.get("/:id", authenticateToken, async (req, res) => {
 /**
  * PATCH /:id/status - Update fulfillment status
  */
-router.patch("/:id/status", authenticateToken, requireWorkspaceAdmin, async (req, res) => {
+router.patch("/:id/status", authenticateToken, requireTenantAccess, authorize("update", "order"), requireWorkspaceAdmin, async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const id = Number(req.params.id);
@@ -141,7 +141,7 @@ router.patch("/:id/status", authenticateToken, requireWorkspaceAdmin, async (req
 /**
  * POST /:id/record-offline-payment - Record offline cash/UPI/POS payment
  */
-router.post("/:id/record-offline-payment", authenticateToken, requireWorkspaceAdmin, async (req, res) => {
+router.post("/:id/record-offline-payment", authenticateToken, requireTenantAccess, authorize("update", "order"), requireWorkspaceAdmin, async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const id = Number(req.params.id);
@@ -169,7 +169,7 @@ router.post("/:id/record-offline-payment", authenticateToken, requireWorkspaceAd
 /**
  * POST /:id/send-payment-link - Send/resend payment link to customer
  */
-router.post("/:id/send-payment-link", authenticateToken, async (req, res) => {
+router.post("/:id/send-payment-link", authenticateToken, requireTenantAccess, authorize("update", "order"), async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const id = Number(req.params.id);
@@ -198,7 +198,7 @@ router.post("/:id/send-payment-link", authenticateToken, async (req, res) => {
 /**
  * POST /quick-link - Generate a payment link on the fly from Inbox drawer
  */
-router.post("/quick-link", authenticateToken, async (req, res) => {
+router.post("/quick-link", authenticateToken, requireTenantAccess, authorize("create", "order"), async (req, res) => {
   try {
     const tenantId = getTenantId(req);
     const { customerPhone, customerName, itemId, quantity = 1, addOnIds = [], amount, title } = req.body;

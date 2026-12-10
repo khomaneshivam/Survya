@@ -81,7 +81,7 @@ export default function ConversationalRenderer({
   }, [transcript.length, activeScreen?.screenKey]);
 
   const primaryColor = experience.theme?.primaryColor || '#2F5219';
-  const businessName = experience.name || experience.title || 'Survya Assistant';
+  const businessName = experience.name || experience.title || 'SARVYA Assistant';
   const logoUrl = experience.theme?.logoUrl || experience.logoUrl || '';
   const [logoError, setLogoError] = useState(false);
 

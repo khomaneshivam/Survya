@@ -151,7 +151,8 @@ describe("Pre-Built Domain Registration & Plan-Scoped App Visibility", { concurr
         email: `bad_domain_${uniqueSuffix}@example.test`,
         phone: "+919876500001",
         password: "Password@123",
-        domain: "NON_EXISTENT_SECTOR"
+        domain: "NON_EXISTENT_SECTOR",
+        acceptedTerms: true
       }
     });
     assert.equal(res.status, 400);
@@ -166,7 +167,8 @@ describe("Pre-Built Domain Registration & Plan-Scoped App Visibility", { concurr
         domain: "CLINIC_HEALTH",
         email: clinicEmail,
         phone: "+919820011223",
-        password: "ClinicUser@2026"
+        password: "ClinicUser@2026",
+        acceptedTerms: true
       }
     });
 

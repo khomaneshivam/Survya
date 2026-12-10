@@ -585,16 +585,16 @@ export const NODE_DEFINITIONS = [
     desc: 'Transitions WhatsApp customer into a personalized In-App Experience with pre-populated variables, then resumes on completion',
     defaultConfig: {
       experienceSlug: '',
-      messageText: 'Tap the button below to view all options, compare features & complete your request in Survya:',
-      buttonLabel: 'Continue in Survya 📱',
+      messageText: 'Tap the button below to view all options, compare features & complete your request in SARVYA:',
+      buttonLabel: 'Continue in SARVYA 📱',
       waitForCompletion: true,
       carrySessionVars: ['selected_location_id', 'selected_category_id', 'guest_name', 'phone']
     },
     configFields: [
-      { key: 'experienceSlug', label: 'Target Survya Experience Slug (blank = auto-detect published)', type: 'text', placeholder: 'e.g. hospitality-resort-assistant' },
-      { key: 'buttonLabel', label: 'WhatsApp CTA Label', type: 'text', placeholder: 'Continue in Survya' },
+      { key: 'experienceSlug', label: 'Target SARVYA Experience Slug (blank = auto-detect published)', type: 'text', placeholder: 'e.g. hospitality-resort-assistant' },
+      { key: 'buttonLabel', label: 'WhatsApp CTA Label', type: 'text', placeholder: 'Continue in SARVYA' },
       { key: 'messageText', label: 'WhatsApp Invitation Message', type: 'textarea', maxLength: 1024 },
-      { key: 'waitForCompletion', label: 'Pause WhatsApp flow until Survya submission completes', type: 'boolean' }
+      { key: 'waitForCompletion', label: 'Pause WhatsApp flow until SARVYA submission completes', type: 'boolean' }
     ],
     getOutputHandles: () => [
       { id: 'completed', label: 'In-App Completed', type: 'source' },

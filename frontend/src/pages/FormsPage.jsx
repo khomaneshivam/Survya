@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import {
   PageHeader,
   Card,
@@ -7,8 +8,11 @@ import {
   CardBody,
   Button,
   Badge,
-  Modal
+  Modal,
+  DataTable,
+  uiConfirm
 } from '../components/ui';
+import { useAppStore } from '../state/useAppStore';
 import {
   Plus,
   Trash2,
@@ -97,7 +101,7 @@ export default function FormsPage() {
     if (!token) return;
     setLoading(true);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
+      const headers = getAuthHeaders(token);
       const [formsRes, subRes, expRes] = await Promise.all([
         fetch('/api/v1/forms', { headers }),
         fetch('/api/v1/forms/submissions', { headers }),
@@ -216,7 +220,7 @@ export default function FormsPage() {
       const method = isEdit ? 'PUT' : 'POST';
       const res = await fetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(draft)
       });
       const json = await res.json();
@@ -232,10 +236,16 @@ export default function FormsPage() {
   }
 
   async function handleDeleteForm(id) {
-    if (!window.confirm('Delete this form?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Form?',
+      message: 'Are you sure you want to delete this form?',
+      confirmLabel: 'Delete Form',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     const res = await fetch(`/api/v1/forms/${id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` }
+      headers: getAuthHeaders(token)
     });
     if (res.ok) {
       if (selectedFormId === id) startNewForm();
@@ -385,7 +395,7 @@ export default function FormsPage() {
               }
             />
             <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 180px 130px', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Form Title</label>
                   <input className="sarvya-input" style={{ width: '100%' }} value={draft.name} onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} />
@@ -575,43 +585,63 @@ export default function FormsPage() {
       {activeSubView === 'submissions' && (
         <Card>
           <CardHeader title="Recent Form Submissions & Attribution" />
-          <CardBody style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid #E5E7EB', color: '#6B7280', fontSize: '12px' }}>
-                  <th style={{ padding: '8px' }}>Form</th>
-                  <th style={{ padding: '8px' }}>Contact</th>
-                  <th style={{ padding: '8px' }}>Answers</th>
-                  <th style={{ padding: '8px' }}>UTM Source / Campaign</th>
-                  <th style={{ padding: '8px' }}>Submitted</th>
-                </tr>
-              </thead>
-              <tbody>
-                {submissions.map((s) => (
-                  <tr key={s.id} style={{ borderBottom: '1px solid #F3F4F6' }}>
-                    <td style={{ padding: '8px', fontWeight: 700 }}>{s.form_name || `#${s.form_id}`}</td>
-                    <td style={{ padding: '8px' }}>
-                      <div>{s.contact_name || 'Visitor'}</div>
-                      <div className="font-mono" style={{ fontSize: '11.5px', color: '#6B7280' }}>{s.contact_phone || s.contact_email}</div>
-                    </td>
-                    <td style={{ padding: '8px', fontSize: '12px', maxWidth: '300px' }}>
-                      {Object.entries(s.answers || {}).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join(' · ')}
-                    </td>
-                    <td style={{ padding: '8px', fontSize: '12px' }}>
-                      {s.utm_source ? <Badge tone="green">{s.utm_source}{s.utm_campaign ? ` / ${s.utm_campaign}` : ''}</Badge> : 'Direct'}
-                    </td>
-                    <td style={{ padding: '8px', fontSize: '12px', color: '#6B7280' }}>
-                      {s.created_at ? new Date(s.created_at).toLocaleString('en-IN') : '—'}
-                    </td>
-                  </tr>
-                ))}
-                {submissions.length === 0 && (
-                  <tr>
-                    <td colSpan={5} style={{ padding: '20px', textAlign: 'center', color: '#6B7280' }}>No form submissions yet.</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+          <CardBody style={{ padding: 0 }}>
+            <DataTable
+              density="compact"
+              data={submissions}
+              onRowClick={(s) => {
+                if (s.contact_id || s.contact_phone) {
+                  useAppStore.getState().openDrawer({
+                    type: 'contact',
+                    entityId: s.contact_id || null,
+                    payload: { phone: s.contact_phone }
+                  });
+                }
+              }}
+              columns={[
+                { key: 'form_name', header: 'Form', render: (v, s) => <strong>{v || `#${s.form_id}`}</strong> },
+                {
+                  key: 'contact_name',
+                  header: 'Contact',
+                  render: (v, s) => (
+                    <div>
+                      <div>{v || 'Visitor'}</div>
+                      <div className="font-mono" style={{ fontSize: '11.5px', color: '#6B7280' }}>{s.contact_phone || s.contact_email || '—'}</div>
+                    </div>
+                  )
+                },
+                {
+                  key: 'answers',
+                  header: 'Answers',
+                  render: (v) => (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      {Object.entries(v || {}).map(([k, val]) => {
+                        const label = String(k).replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                        const formatted = Array.isArray(val)
+                          ? val.join(', ')
+                          : (typeof val === 'boolean' ? (val ? 'Yes' : 'No') : (val && typeof val === 'object' ? Object.values(val).join(' — ') : String(val ?? '—')));
+                        return (
+                          <span key={k} style={{ fontSize: '11.5px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '6px', padding: '2px 7px', color: '#334155' }}>
+                            <strong>{label}:</strong> {formatted}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )
+                },
+                {
+                  key: 'utm_source',
+                  header: 'Source',
+                  render: (v, s) => (v ? <Badge tone="green">{v}{s.utm_campaign ? ` / ${s.utm_campaign}` : ''}</Badge> : 'Direct')
+                },
+                {
+                  key: 'created_at',
+                  header: 'Submitted',
+                  render: (v) => <span style={{ fontSize: '12px', color: '#6B7280' }}>{v ? new Date(v).toLocaleString('en-IN') : '—'}</span>
+                }
+              ]}
+              emptyTitle="No form submissions yet."
+            />
           </CardBody>
         </Card>
       )}
@@ -625,7 +655,7 @@ export default function FormsPage() {
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Destination Type</label>
                 <select className="sarvya-input" style={{ width: '100%' }} value={ctaForm.targetType} onChange={(e) => setCtaForm((p) => ({ ...p, targetType: e.target.value, targetSlug: '' }))}>
                   <option value="FORM">Hosted Form (/f/:tenant/:slug)</option>
-                  <option value="EXPERIENCE">Survya Experience (/x/:slug)</option>
+                  <option value="EXPERIENCE">SARVYA Experience (/x/:slug)</option>
                 </select>
               </div>
               <div>

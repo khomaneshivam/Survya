@@ -34,6 +34,7 @@ import metaWhatsAppService, {
   downloadAndSaveInboundMedia,
   uploadMedia,
   resolveCredentials,
+  resolveWorkspaceWabaState,
   resolveWabaId,
   getMetaBaseUrl,
   getMetaGraphVersion
@@ -82,6 +83,7 @@ export {
   downloadAndSaveInboundMedia,
   uploadMedia,
   resolveCredentials,
+  resolveWorkspaceWabaState,
   resolveWabaId,
   getMetaBaseUrl,
   getMetaGraphVersion,

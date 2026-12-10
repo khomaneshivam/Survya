@@ -358,8 +358,47 @@ function getPayoutSummary(entityId) {
     FROM unified_orders
     WHERE entity_id = ? AND payment_status IN ('PAID', 'SETTLED')
   `).get(entityId);
-  const totalRevenue = Number(revenueRow?.total_revenue || 0);
-  const paidCount = Number(revenueRow?.paid_count || 0);
+  let utxnPaid = { paid_count: 0, total_revenue: 0 };
+  let utxnPending = { pending_revenue: 0 };
+  try {
+    utxnPaid = db.prepare(`
+      SELECT COUNT(*) as paid_count,
+             COALESCE(SUM(GREATEST(COALESCE(ut.amount_paid, 0), CASE WHEN ut.payment_status IN ('PAID', 'SETTLED') THEN COALESCE(ut.grand_total, 0) ELSE 0 END)), 0) as total_revenue
+      FROM universal_transactions ut
+      WHERE COALESCE(ut.delete_status, 0) = 0
+        AND UPPER(COALESCE(ut.fulfillment_stage, '')) != 'CANCELLED'
+        AND ut.payment_status IN ('PAID', 'SETTLED', 'PARTIALLY_PAID')
+        AND ut.reference_code NOT IN (SELECT order_number FROM unified_orders WHERE entity_id = ?)
+        AND (
+          ut.store_id IN (SELECT id FROM ecom_stores WHERE entity_id = ?)
+          OR ut.inapp_session_id IN (
+            SELECT s.id FROM inapp_sessions s
+            JOIN inapp_experiences e ON e.id = s.experience_id
+            WHERE e.business_entity_id = ?
+          )
+        )
+    `).get(entityId, entityId, entityId) || utxnPaid;
+
+    utxnPending = db.prepare(`
+      SELECT COALESCE(SUM(COALESCE(ut.balance_due, ut.grand_total, 0)), 0) as pending_revenue
+      FROM universal_transactions ut
+      WHERE COALESCE(ut.delete_status, 0) = 0
+        AND UPPER(COALESCE(ut.fulfillment_stage, '')) != 'CANCELLED'
+        AND UPPER(COALESCE(ut.fulfillment_status, '')) != 'CANCELLED'
+        AND ut.payment_status IN ('UNPAID', 'PENDING', 'COD_PENDING', 'PARTIALLY_PAID')
+        AND ut.reference_code NOT IN (SELECT order_number FROM unified_orders WHERE entity_id = ?)
+        AND (
+          ut.store_id IN (SELECT id FROM ecom_stores WHERE entity_id = ?)
+          OR ut.inapp_session_id IN (
+            SELECT s.id FROM inapp_sessions s
+            JOIN inapp_experiences e ON e.id = s.experience_id
+            WHERE e.business_entity_id = ?
+          )
+        )
+    `).get(entityId, entityId, entityId) || utxnPending;
+  } catch (_) {}
+  const totalRevenue = Number(revenueRow?.total_revenue || 0) + Number(utxnPaid?.total_revenue || 0);
+  const paidCount = Number(revenueRow?.paid_count || 0) + Number(utxnPaid?.paid_count || 0);
 
   const pendingRow = db.prepare(`
     SELECT COALESCE(SUM(grand_total), 0) as pending_revenue
@@ -368,7 +407,7 @@ function getPayoutSummary(entityId) {
       AND payment_status IN ('UNPAID', 'PENDING', 'PARTIALLY_PAID')
       AND order_status != 'CANCELLED'
   `).get(entityId);
-  const pendingCollections = Number(pendingRow?.pending_revenue || 0);
+  const pendingCollections = Number(pendingRow?.pending_revenue || 0) + Number(utxnPending?.pending_revenue || 0);
 
   return {
     entityId,

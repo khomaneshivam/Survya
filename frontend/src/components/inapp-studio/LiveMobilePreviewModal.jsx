@@ -165,11 +165,12 @@ export default function LiveMobilePreviewModal({
               overflow: 'hidden',
               display: 'flex',
               flexDirection: 'column',
-              position: 'relative'
+              position: 'relative',
+              transform: 'translateZ(0)'
             }}
           >
             <div style={{ height: '24px', backgroundColor: '#ffffff', flexShrink: 0 }} />
-            <div style={{ flex: 1, overflowY: 'auto' }}>
+            <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', transform: 'translateZ(0)' }}>
               <PublicExperiencePage
                 key={reloadKey}
                 slug={experience.slug}

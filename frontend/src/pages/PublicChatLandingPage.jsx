@@ -934,7 +934,7 @@ export default function PublicChatLandingPage({ slug }) {
         }, 150);
       }
     } catch (err) {
-      alert(err.message || 'Error connecting to concierge.');
+      setError(err.message || 'Error connecting to concierge.');
     } finally {
       setSubmitting(false);
     }

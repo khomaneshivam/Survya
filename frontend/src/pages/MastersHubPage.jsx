@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { getAuthHeaders } from '../utils/apiAuth';
 import MasterCrudTable from '../components/masters/MasterCrudTable';
 import IndustryBlueprintsModal from '../components/catalog/IndustryBlueprintsModal';
 import {
@@ -56,10 +57,7 @@ export default function MastersHubPage() {
       const token = localStorage.getItem('token');
       const res = await fetch('/api/v1/masters/seed-sector', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ sector: selectedSector })
       });
       const data = await res.json();
@@ -90,7 +88,7 @@ export default function MastersHubPage() {
                 Universal Masters Hub
               </h1>
               <span style={{ fontSize: '0.84rem', color: '#64748B' }}>
-                ERP-grade business masters for multi-sector WhatsApp Flow nodes, dynamic checkout screens & billing.
+                Centralized reference lists for WhatsApp flow nodes, checkout screens, and tax rules.
               </span>
             </div>
           </div>
@@ -108,7 +106,7 @@ export default function MastersHubPage() {
               1-Click Industry Master Onboarding
             </div>
             <div style={{ fontSize: '0.8rem', color: '#047857' }}>
-              Instantly scaffold GST slabs, payment modes, categories, attributes, and resources tailored to your sector.
+              Load GST slabs, payment modes, categories, attributes, and resources tailored to your sector.
             </div>
           </div>
         </div>

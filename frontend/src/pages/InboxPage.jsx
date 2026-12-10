@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders, formatContactIdentifier } from '../utils/apiAuth';
 import { 
   MessageSquare, 
   Send, 
@@ -46,6 +47,7 @@ import {
 } from 'lucide-react';
 import { formatIndianTime } from '../utils/indianTime';
 import InboxCommerceDrawer from '../components/inbox/InboxCommerceDrawer';
+import { uiToast, uiConfirm } from '../components/ui';
 
 /**
  * Parses key-value responses from WhatsApp Flows or Booking Enquiries into structured fields
@@ -585,10 +587,7 @@ export default function InboxPage({ onNavigate }) {
     try {
       const res = await fetch('/api/v1/ai/copilot/draft-reply', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           phone: selectedConvo.phone,
           customerName: selectedConvo.name,
@@ -616,10 +615,7 @@ export default function InboxPage({ onNavigate }) {
 
       const res = await fetch('/api/v1/ai/copilot/translate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           text: textToTranslate,
           targetLanguage: targetLang
@@ -646,10 +642,7 @@ export default function InboxPage({ onNavigate }) {
     try {
       const res = await fetch('/api/v1/ai/copilot/summarize', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           phone: selectedConvo.phone,
           customerName: selectedConvo.name,
@@ -673,7 +666,7 @@ export default function InboxPage({ onNavigate }) {
     }
     try {
       const cleanPhone = normalizeInboxPhoneKey(phone);
-      const authHeader = token ? { Authorization: `Bearer ${token}` } : {};
+      const authHeader = getAuthHeaders(token);
       const callRes = await fetch(`/api/v1/inapp/calls?phone=${encodeURIComponent(cleanPhone)}&limit=5`, { headers: authHeader, credentials: 'include' });
       const callData = await callRes.json();
 
@@ -692,10 +685,7 @@ export default function InboxPage({ onNavigate }) {
       setInappActionLoading(true);
       const res = await fetch(`/api/v1/inapp/calls/${inappActiveCall.id}`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         credentials: 'include',
         body: JSON.stringify({ status, callNotes })
       });
@@ -705,10 +695,10 @@ export default function InboxPage({ onNavigate }) {
           fetchInappCommerceStatus(selectedConvo.phone);
         }
       } else {
-        alert(data.message || 'Status update failed');
+        uiToast(data.message || 'Status update failed', 'error');
       }
     } catch (e) {
-      alert(e.message || 'Call status error');
+      uiToast(e.message || 'Call status error', 'error');
     } finally {
       setInappActionLoading(false);
     }
@@ -716,7 +706,7 @@ export default function InboxPage({ onNavigate }) {
 
   async function handleOpenFlowModal() {
     try {
-      const res = await fetch('/api/flows', { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch('/api/flows', { headers: getAuthHeaders(token) });
       const data = await res.json();
       if (data.success) {
         const eligible = (data.data || []).filter(f => f.meta_flow_id);
@@ -737,10 +727,7 @@ export default function InboxPage({ onNavigate }) {
       const targetFlow = availableFlows.find(f => f.id === selectedFlowId);
       const res = await fetch(`/api/flows/${selectedFlowId}/send-test`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           to: selectedConvo.phone,
           bodyText: flowBodyText || `Please complete the form:`,
@@ -769,10 +756,10 @@ export default function InboxPage({ onNavigate }) {
         setConversations(prev => prev.map(c => (c.phone === selectedConvo.phone ? updatedConvo : c)));
         setShowFlowModal(false);
       } else {
-        alert(data.message || 'Failed to send Flow message.');
+        uiToast(data.message || 'Failed to send Flow message.', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error sending Flow message.');
+      uiToast(err.message || 'Error sending Flow message.', 'error');
     } finally {
       setSendingFlow(false);
     }
@@ -795,7 +782,7 @@ export default function InboxPage({ onNavigate }) {
     try {
       const targetKey = normalizeInboxPhoneKey(phone);
       const res = await fetch(`/api/inbox/conversation/${encodeURIComponent(targetKey)}?limit=100`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.messages)) {
@@ -864,7 +851,7 @@ export default function InboxPage({ onNavigate }) {
       }
 
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.messages) && data.messages.length > 0) {
@@ -1133,7 +1120,7 @@ export default function InboxPage({ onNavigate }) {
   const handleSaveDynamicOption = (e) => {
     if (e) e.preventDefault();
     if (!editingDynOption?.title?.trim()) {
-      alert('Please enter an Option Title.');
+      uiToast('Please enter an Option Title.', 'warning');
       return;
     }
     const currentList = Array.isArray(autoReplySettings.dynamicOptions) ? [...autoReplySettings.dynamicOptions] : [];
@@ -1158,8 +1145,14 @@ export default function InboxPage({ onNavigate }) {
     setEditingDynOption(null);
   };
 
-  const handleDeleteDynamicOption = (optId) => {
-    if (!window.confirm('Are you sure you want to delete this dynamic bot rule?')) return;
+  const handleDeleteDynamicOption = async (optId) => {
+    const confirmed = await uiConfirm({
+      title: 'Delete Bot Rule?',
+      message: 'Are you sure you want to delete this dynamic bot rule?',
+      confirmLabel: 'Delete Rule',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     const currentList = (autoReplySettings.dynamicOptions || []).filter(o => o.id !== optId);
     setAutoReplySettings({ ...autoReplySettings, dynamicOptions: currentList });
   };
@@ -1224,7 +1217,7 @@ export default function InboxPage({ onNavigate }) {
   async function handleCreateNewFlow(e) {
     if (e) e.preventDefault();
     if (!newFlowForm.name.trim()) {
-      alert('Please enter a Flow name.');
+      uiToast('Please enter a Flow name.', 'warning');
       return;
     }
     setCreatingFlow(true);
@@ -1355,19 +1348,25 @@ export default function InboxPage({ onNavigate }) {
         }));
         setIsCreateFlowModalOpen(false);
         setPreviewStage('flow');
-        alert(`✓ Flow "${newFlowForm.name}" created and linked to your concierge bot!`);
+        uiToast(`Flow "${newFlowForm.name}" created and linked to your concierge bot!`, 'success');
       } else {
-        alert(data.message || 'Failed to create flow.');
+        uiToast(data.message || 'Failed to create flow.', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error creating flow.');
+      uiToast(err.message || 'Error creating flow.', 'error');
     } finally {
       setCreatingFlow(false);
     }
   }
 
-  function handleResetAutoReplyDefaults() {
-    if (!window.confirm("Reset all bot messages and button labels to recommended hospitality defaults?")) return;
+  async function handleResetAutoReplyDefaults() {
+    const confirmed = await uiConfirm({
+      title: 'Reset Auto-Reply Defaults?',
+      message: 'Reset all bot messages and button labels to recommended hospitality defaults?',
+      confirmLabel: 'Reset Defaults',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     setAutoReplySettings(prev => ({
       ...prev,
       enabled: true,
@@ -1452,7 +1451,7 @@ export default function InboxPage({ onNavigate }) {
     if (!phone || !token) return;
     try {
       const res = await fetch(`/api/inbox/bot-status/${encodeURIComponent(phone)}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && data.data) {
@@ -1467,10 +1466,7 @@ export default function InboxPage({ onNavigate }) {
       setTogglingBot(true);
       const res = await fetch(`/api/inbox/bot-status/${encodeURIComponent(phone)}`, {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ paused: pause, durationMinutes: 60 })
       });
       const data = await res.json();
@@ -1495,7 +1491,7 @@ export default function InboxPage({ onNavigate }) {
     try {
       setLoadingAutoReply(true);
       const res = await fetch('/api/replies/auto-reply-settings', {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && data.data) {
@@ -1503,7 +1499,7 @@ export default function InboxPage({ onNavigate }) {
       }
       try {
         const flowsRes = await fetch('/api/flows?status=PUBLISHED', {
-          headers: { 'Authorization': `Bearer ${token}` }
+          headers: getAuthHeaders(token)
         });
         const flowsData = await flowsRes.json();
         if (flowsData.success && Array.isArray(flowsData.data)) {
@@ -1536,10 +1532,10 @@ export default function InboxPage({ onNavigate }) {
         setAutoReplySaveSuccess(true);
         setTimeout(() => setAutoReplySaveSuccess(false), 2500);
       } else {
-        alert(data.message || 'Failed to save auto-reply settings');
+        uiToast(data.message || 'Failed to save auto-reply settings', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error saving auto-reply settings');
+      uiToast(err.message || 'Error saving auto-reply settings', 'error');
     } finally {
       setSavingAutoReply(false);
     }
@@ -1576,7 +1572,7 @@ export default function InboxPage({ onNavigate }) {
     try {
       const repliesOnlyParam = filterMode === 'all' ? 'false' : 'true';
       const res = await fetch(`/api/inbox/replies?limit=1000&repliesOnly=${repliesOnlyParam}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       const rawList = data.replies || data.data || [];
@@ -1627,7 +1623,7 @@ export default function InboxPage({ onNavigate }) {
             // Auto mark-as-read since active conversation is open
             fetch(`/api/inbox/conversation/${encodeURIComponent(phoneKey)}/mark-read`, {
               method: 'POST',
-              headers: { Authorization: `Bearer ${token}` }
+              headers: getAuthHeaders(token)
             }).catch(() => {});
           }
 
@@ -1753,7 +1749,7 @@ export default function InboxPage({ onNavigate }) {
     // Mark as read in backend atomically for this phone
     fetch(`/api/inbox/conversation/${encodeURIComponent(targetKey)}/mark-read`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` }
+      headers: getAuthHeaders(token)
     }).catch(() => {});
 
     // Also mark individual unread message IDs as secondary fallback
@@ -1763,7 +1759,7 @@ export default function InboxPage({ onNavigate }) {
     unreadIds.forEach(id => {
       fetch(`/api/replies/${id}/mark-read`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       }).catch(() => {});
     });
 
@@ -1783,15 +1779,18 @@ export default function InboxPage({ onNavigate }) {
     if (!convo || !convo.phone) return;
     const displayName = convo.name || `+${convo.phone}`;
     const count = convo.messages?.length || 0;
-    const confirmed = window.confirm(
-      `Are you sure you want to delete the chat with ${displayName}?\n\nThis will permanently delete all ${count} message${count === 1 ? '' : 's'} in this conversation.`
-    );
+    const confirmed = await uiConfirm({
+      title: 'Delete Conversation?',
+      message: `Are you sure you want to delete the chat with ${displayName}?\n\nThis will permanently delete all ${count} message${count === 1 ? '' : 's'} in this conversation.`,
+      confirmLabel: 'Delete Chat',
+      tone: 'error'
+    });
     if (!confirmed) return;
 
     try {
       const res = await fetch(`/api/inbox/conversation/${encodeURIComponent(convo.phone)}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success) {
@@ -1803,22 +1802,27 @@ export default function InboxPage({ onNavigate }) {
           }
         } catch (e) {}
       } else {
-        alert(data.message || 'Failed to delete chat.');
+        uiToast(data.message || 'Failed to delete chat.', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error deleting chat.');
+      uiToast(err.message || 'Error deleting chat.', 'error');
     }
   }
 
   async function handleDeleteMessage(msgId) {
     if (!msgId || typeof msgId !== 'number') return;
-    const confirmed = window.confirm('Delete this message from chat history?');
+    const confirmed = await uiConfirm({
+      title: 'Delete Message?',
+      message: 'Delete this message from chat history?',
+      confirmLabel: 'Delete',
+      tone: 'error'
+    });
     if (!confirmed) return;
 
     try {
       const res = await fetch(`/api/replies/${msgId}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success) {
@@ -1845,10 +1849,10 @@ export default function InboxPage({ onNavigate }) {
           })
         );
       } else {
-        alert(data.message || 'Failed to delete message.');
+        uiToast(data.message || 'Failed to delete message.', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error deleting message.');
+      uiToast(err.message || 'Error deleting message.', 'error');
     }
   }
 
@@ -1860,12 +1864,12 @@ export default function InboxPage({ onNavigate }) {
     const isImage = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name);
 
     if (!isImage && !isVideo) {
-      alert('Please select a valid image (JPG, PNG, WEBP) or video (MP4, 3GP, MOV).');
+      uiToast('Please select a valid image (JPG, PNG, WEBP) or video (MP4, 3GP, MOV).', 'warning');
       return;
     }
 
     if (file.size > 28 * 1024 * 1024) {
-      alert('Selected file is larger than 28MB. Please select a smaller media file.');
+      uiToast('Selected file is larger than 28MB. Please select a smaller media file.', 'warning');
       return;
     }
 
@@ -1964,10 +1968,10 @@ export default function InboxPage({ onNavigate }) {
           textareaRef.current.style.height = '42px';
         }
       } else {
-        alert(data.message || 'Failed to send reply');
+        uiToast(data.message || 'Failed to send reply', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Failed to dispatch reply');
+      uiToast(err.message || 'Failed to dispatch reply', 'error');
     } finally {
       setSendingReply(false);
     }
@@ -2022,22 +2026,22 @@ export default function InboxPage({ onNavigate }) {
   });
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '24px 20px' }}>
+    <div className="app-content-container">
       {/* Page Header */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1 style={{ fontSize: '1.6rem', fontWeight: 800, color: '#171719', letterSpacing: '-0.02em', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span>2-Way Customer Inbox</span>
+            <span>Customer inbox</span>
             <span style={{ fontSize: '0.75rem', fontWeight: 600, background: '#EDF4E6', color: '#2F5219', padding: '3px 10px', borderRadius: '12px', border: '1px solid #C3D1AC' }}>
               Live Sync
             </span>
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '3px' }}>
-            Live WhatsApp customer conversations captured via Meta webhook. Read incoming guest messages and reply instantly.
+            Read, reply to, and organise customer conversations.
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div className="workspace-page-actions">
           {/* Auto-Reply Bot Settings Trigger Button */}
           <button
             type="button"
@@ -2419,7 +2423,7 @@ export default function InboxPage({ onNavigate }) {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '0.74rem', fontFamily: 'var(--font-mono)', color: '#67676B' }}>
-                          +{c.phone}
+                          {formatContactIdentifier(c.phone)}
                         </span>
                         {/* Channel Badge Pill */}
                         {(() => {
@@ -2579,7 +2583,7 @@ export default function InboxPage({ onNavigate }) {
                       {selectedConvo.name}
                     </h3>
                     <div style={{ fontSize: '0.74rem', color: '#67676B', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {/^inapp_/i.test(String(selectedConvo.phone || '')) ? selectedConvo.phone : `+${selectedConvo.phone}`}
+                      {formatContactIdentifier(selectedConvo.phone)}
                     </div>
                   </div>
                 </div>

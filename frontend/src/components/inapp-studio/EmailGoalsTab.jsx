@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Card, CardBody, Button, Badge } from '../ui';
+import { Card, CardBody, Button, Badge, DataTable, uiToast } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import { Mail, RefreshCw, AlertTriangle, CheckCircle2, Sparkles } from 'lucide-react';
 
@@ -55,13 +55,13 @@ export default function EmailGoalsTab({ token, toast }) {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        alert(data.message || 'Failed to update settings');
+        uiToast(data.message || 'Failed to update settings', 'error');
         return;
       }
       setSettings(data.data);
       if (toast) toast('Business email settings updated');
     } catch (err) {
-      alert(err.message || 'Error saving settings');
+      uiToast(err.message || 'Error saving settings', 'error');
     } finally {
       setSaving(false);
     }
@@ -78,7 +78,7 @@ export default function EmailGoalsTab({ token, toast }) {
         if (toast) toast('Email queued for retry');
         loadData();
       } else {
-        alert(data.message || 'Retry failed');
+        uiToast(data.message || 'Retry failed', 'error');
       }
     } catch (_) {}
   };
@@ -128,7 +128,7 @@ export default function EmailGoalsTab({ token, toast }) {
             </div>
             <div>
               <label style={lbl}>Sender Display Name</label>
-              <input type="text" placeholder="Survya Studio" value={fromName} onChange={(e) => setFromName(e.target.value)} style={inp} />
+              <input type="text" placeholder="SARVYA Studio" value={fromName} onChange={(e) => setFromName(e.target.value)} style={inp} />
             </div>
             <div>
               <label style={lbl}>Reply-To Email</label>
@@ -151,32 +151,18 @@ export default function EmailGoalsTab({ token, toast }) {
           <h3 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sparkles size={16} color="#2F5219" /> Recent Business Goal Outcomes
           </h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                  <th style={{ padding: '8px' }}>Event</th>
-                  <th style={{ padding: '8px' }}>Experience</th>
-                  <th style={{ padding: '8px' }}>Customer</th>
-                  <th style={{ padding: '8px' }}>Reference</th>
-                  <th style={{ padding: '8px' }}>Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {goals.length === 0 ? (
-                  <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#64748B' }}>No completed goals yet.</td></tr>
-                ) : goals.map((g) => (
-                  <tr key={g.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                    <td style={{ padding: '8px' }}><Badge variant="success">{g.event_name}</Badge></td>
-                    <td style={{ padding: '8px', fontWeight: 600 }}>{g.experience_name}</td>
-                    <td style={{ padding: '8px' }}>{g.customer_name || g.customer_phone || 'Customer'}</td>
-                    <td style={{ padding: '8px' }}><code>{g.reference_code}</code></td>
-                    <td style={{ padding: '8px' }}>{g.monetary_value > 0 ? `${g.currency} ${g.monetary_value}` : '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            density="compact"
+            data={goals}
+            columns={[
+              { key: 'event_name', header: 'Event', render: (v) => <Badge variant="success">{v}</Badge> },
+              { key: 'experience_name', header: 'Experience', render: (v) => <strong>{v}</strong> },
+              { key: 'customer_name', header: 'Customer', render: (v, g) => v || g.customer_phone || 'Customer' },
+              { key: 'reference_code', header: 'Reference', render: (v) => <code>{v}</code> },
+              { key: 'monetary_value', header: 'Amount', align: 'right', render: (v, g) => (v > 0 ? `${g.currency} ${v}` : '—') }
+            ]}
+            emptyTitle="No completed goals yet."
+          />
         </CardBody>
       </Card>
 
@@ -184,40 +170,32 @@ export default function EmailGoalsTab({ token, toast }) {
       <Card>
         <CardBody>
           <h3 style={{ margin: '0 0 10px 0', fontSize: '15px', fontWeight: 700 }}>Email Notification Delivery Log</h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                  <th style={{ padding: '8px' }}>Subject</th>
-                  <th style={{ padding: '8px' }}>Status</th>
-                  <th style={{ padding: '8px' }}>Attempts</th>
-                  <th style={{ padding: '8px' }}>Last Error</th>
-                  <th style={{ padding: '8px' }}>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.length === 0 ? (
-                  <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#64748B' }}>No email alerts logged yet.</td></tr>
-                ) : logs.map((l) => (
-                  <tr key={l.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                    <td style={{ padding: '8px', fontWeight: 500 }}>{l.subject}</td>
-                    <td style={{ padding: '8px' }}>
-                      <Badge variant={l.status === 'SENT' ? 'success' : l.status === 'DEAD_LETTER' ? 'danger' : 'warning'}>{l.status}</Badge>
-                    </td>
-                    <td style={{ padding: '8px' }}>{l.attempts} / {l.max_attempts}</td>
-                    <td style={{ padding: '8px', color: '#64748B', maxWidth: '300px' }}>{l.last_error || '—'}</td>
-                    <td style={{ padding: '8px' }}>
-                      {l.status !== 'SENT' && (
-                        <Button variant="secondary" onClick={() => handleRetry(l.id)}>
-                          <RefreshCw size={12} /> Retry
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            density="compact"
+            data={logs}
+            columns={[
+              { key: 'subject', header: 'Subject', render: (v) => <span style={{ fontWeight: 500 }}>{v}</span> },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (v) => <Badge variant={v === 'SENT' ? 'success' : v === 'DEAD_LETTER' ? 'danger' : 'warning'}>{v}</Badge>
+              },
+              { key: 'attempts', header: 'Attempts', render: (v, l) => `${v} / ${l.max_attempts}` },
+              { key: 'last_error', header: 'Last Error', render: (v) => <span style={{ color: '#64748B' }}>{v || '—'}</span> },
+              {
+                key: 'action',
+                header: 'Action',
+                render: (_, l) => (
+                  l.status !== 'SENT' ? (
+                    <Button variant="secondary" onClick={() => handleRetry(l.id)}>
+                      <RefreshCw size={12} /> Retry
+                    </Button>
+                  ) : null
+                )
+              }
+            ]}
+            emptyTitle="No email alerts logged yet."
+          />
         </CardBody>
       </Card>
     </div>

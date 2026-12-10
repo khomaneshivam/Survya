@@ -421,7 +421,23 @@ async function getOverviewAnalytics(req, res) {
     const replyStats = db.prepare(`
       SELECT 
         COUNT(*) as total_replies,
-        COUNT(DISTINCT from_phone) as unique_repliers
+        COUNT(DISTINCT from_phone) as unique_repliers,
+        COALESCE(SUM(CASE
+          WHEN (cr.campaign_id IS NOT NULL AND cr.campaign_id != '')
+            OR cr.context_message_id IN (
+              SELECT r2.meta_message_id FROM campaign_recipients r2
+              WHERE r2.meta_message_id IS NOT NULL AND r2.meta_message_id != ''
+            )
+          THEN 1 ELSE 0
+        END), 0) as attributed_replies,
+        COUNT(DISTINCT CASE
+          WHEN (cr.campaign_id IS NOT NULL AND cr.campaign_id != '')
+            OR cr.context_message_id IN (
+              SELECT r2.meta_message_id FROM campaign_recipients r2
+              WHERE r2.meta_message_id IS NOT NULL AND r2.meta_message_id != ''
+            )
+          THEN cr.from_phone ELSE NULL
+        END) as attributed_unique_repliers
       FROM customer_replies cr
       ${replyClause}
     `).get(...replyParams);
@@ -444,12 +460,14 @@ async function getOverviewAnalytics(req, res) {
     const trackedRecipientsTotal = Number(recipientStats.count_delivered || 0) + Number(recipientStats.count_sent || 0) + Number(recipientStats.count_failed || 0) + Number(recipientStats.count_pending || 0);
     const totalDelivered = trackedRecipientsTotal > 0 ? Number(recipientStats.count_delivered || 0) : totalSent;
     const totalRead = Number(recipientStats.count_read || 0);
-    const totalReplies = Number(replyStats.total_replies || 0);
+    const totalReplies = Number(replyStats.attributed_replies || 0);
+    const workspaceInboundMessages = Number(replyStats.total_replies || 0);
+    const attributedUniqueRepliers = Number(replyStats.attributed_unique_repliers || 0);
 
     const deliveryRate = totalSent > 0 ? ((totalDelivered / totalSent) * 100).toFixed(1) : "0.0";
     const readRate = totalDelivered > 0 ? ((totalRead / totalDelivered) * 100).toFixed(1) : "0.0";
     const failureRate = totalAttempted > 0 ? ((totalFailed / totalAttempted) * 100).toFixed(1) : "0.0";
-    const replyRate = totalDelivered > 0 ? (((replyStats.unique_repliers || 0) / totalDelivered) * 100).toFixed(1) : "0.0";
+    const replyRate = totalDelivered > 0 ? Math.min(100, (attributedUniqueRepliers / totalDelivered) * 100).toFixed(1) : "0.0";
 
     // Tenant-scoped real DB revenue & messaging/AI cost aggregation
     const requestedTenantId = req.query?.tenantId ? Number(req.query.tenantId) : null;
@@ -566,6 +584,7 @@ async function getOverviewAnalytics(req, res) {
         totalFailed: Number(totalFailed || 0),
         totalSent: Number(totalSent || 0),
         totalReplies: Number(totalReplies || 0),
+        workspaceInboundMessages: Number(workspaceInboundMessages || 0),
         deliveryRate: `${deliveryRate}%`,
         readRate: `${readRate}%`,
         replyRate: `${replyRate}%`,

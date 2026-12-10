@@ -180,7 +180,7 @@ async function impersonateUser(req, res) {
   try {
     const { userId } = req.params;
     const targetUser = db.prepare(`
-      SELECT id, name, email, phone, role, status, assigned_phone_id
+      SELECT id, name, email, phone, role, status, assigned_phone_id, tenant_id
       FROM users WHERE id = ?
     `).get(userId);
 
@@ -194,12 +194,28 @@ async function impersonateUser(req, res) {
         userId: targetUser.id,
         email: targetUser.email,
         role: targetUser.role,
+        tenantId: Number(targetUser.tenant_id || 1),
         isImpersonating: true,
         originalAdminId: req.user.id
       },
       config.JWT_SECRET,
       { expiresIn: "4h" }
     );
+
+    try {
+      db.prepare(`
+        INSERT INTO audit_logs (tenant_id, user_id, action, target_id, entity_type, entity_id, resource, resource_id, decision, reason, ip_address)
+        VALUES (?, ?, 'ADMIN_IMPERSONATE_USER', ?, 'USER', ?, 'impersonation', ?, 'ALLOW', ?, ?)
+      `).run(
+        Number(targetUser.tenant_id || 1),
+        req.user.id,
+        String(targetUser.id),
+        String(targetUser.id),
+        String(targetUser.id),
+        `Platform admin impersonated ${targetUser.email || targetUser.id}`,
+        req.ip || null
+      );
+    } catch (_) {}
 
     return res.status(200).json({
       success: true,
@@ -293,9 +309,20 @@ async function listPhoneNumbers(req, res) {
       };
     });
 
+    const wabaSummary = scopeTenantId ? metaWhatsAppService.resolveWorkspaceWabaState(scopeTenantId) : null;
+    const activeOnly = String(req.query?.activeOnly || "").toLowerCase() === "true";
+    const filteredNumbers = activeOnly ? numbers.filter((n) => n.is_active === 1) : numbers;
+
     return res.status(200).json({
       success: true,
-      data: numbers
+      data: filteredNumbers,
+      meta: wabaSummary ? {
+        tenantId: wabaSummary.tenantId,
+        connected: wabaSummary.connected,
+        mode: wabaSummary.mode,
+        activeLinesCount: wabaSummary.activeLinesCount,
+        registeredLinesCount: wabaSummary.registeredLinesCount
+      } : undefined
     });
   } catch (error) {
     console.error("Admin listPhoneNumbers error:", error);
