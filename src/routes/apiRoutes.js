@@ -11,6 +11,10 @@ import {
   requireTenantAccess,
   requireRole,
   requirePermission,
+  authorize,
+  evaluateAbac,
+  buildAbacSubject,
+  writeAuditLog,
   PERMISSIONS,
   authenticateStreamToken,
   optionalAuth,
@@ -35,6 +39,7 @@ import {
   adminController,
   settingsController,
   workspaceTeamController,
+  abacController,
   reportsController,
   sarvyaConnectController
 } from "../modules/auth-tenants/index.js";
@@ -103,6 +108,25 @@ router.post("/auth/reset-password", authLimiter, (req, res, next) => authControl
 router.post("/auth/change-password", authenticateToken, authLimiter, (req, res, next) => authController.changePassword(req, res, next));
 router.get("/auth/me", authenticateToken, (req, res, next) => authController.getMe(req, res, next));
 router.post("/auth/profile", authenticateToken, (req, res, next) => authController.updateProfile(req, res, next));
+router.get(["/v1/auth/permissions", "/auth/permissions"], authenticateToken, (req, res, next) => abacController.getCallerPermissions(req, res, next));
+
+// ABAC Policies, Member Attributes & Policy Simulator
+router.get("/v1/abac/policies", authenticateToken, requireTenantAccess, authorize("read", "abac_policy"), (req, res, next) => abacController.listPolicies(req, res, next));
+router.post("/v1/abac/policies", authenticateToken, requireTenantAccess, authorize("create", "abac_policy"), (req, res, next) => abacController.createPolicy(req, res, next));
+router.put("/v1/abac/policies/:id", authenticateToken, requireTenantAccess, authorize("update", "abac_policy"), (req, res, next) => abacController.updatePolicy(req, res, next));
+router.delete("/v1/abac/policies/:id", authenticateToken, requireTenantAccess, authorize("delete", "abac_policy"), (req, res, next) => abacController.deletePolicy(req, res, next));
+router.put("/v1/team/:userId/attributes", authenticateToken, requireTenantAccess, authorize("manage", "team"), (req, res, next) => abacController.updateMemberAttributes(req, res, next));
+router.post("/v1/abac/simulate", authenticateToken, requireTenantAccess, authorize("read", "abac_policy"), (req, res, next) => abacController.simulatePolicyDecision(req, res, next));
+router.post("/v1/discounts/approve", authenticateToken, requireTenantAccess, authorize("approve_discount", "discount"), (req, res) => {
+  return res.status(200).json({
+    success: true,
+    message: "Discount approval authorized by policy.",
+    data: {
+      discount_pct: Number(req.body?.discount_pct ?? req.body?.discountPct ?? 0),
+      decision: req.abacDecision?.decision || "ALLOW"
+    }
+  });
+});
 
 // =========================================================================
 // 2. MASTER ADMIN & USER/PHONE MANAGEMENT
@@ -126,12 +150,12 @@ router.post("/admin/backup", authenticateToken, requireAdmin, (req, res, next) =
 
 // Workspace Team Management (Tenant-Scoped Admin or manage_team permission)
 router.get("/v1/workspace/directory", authenticateToken, requireTenantAccess, (req, res, next) => workspaceTeamController.listTeamDirectory(req, res, next));
-router.get("/v1/workspace/audit-logs", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), (req, res, next) => workspaceTeamController.getWorkspaceAuditLogs(req, res, next));
-router.get("/v1/audit-logs", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), (req, res, next) => workspaceTeamController.getWorkspaceAuditLogs(req, res, next));
-router.get("/v1/workspace/users", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.listWorkspaceUsers(req, res, next));
-router.post("/v1/workspace/users", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.createWorkspaceUser(req, res, next));
-router.patch("/v1/workspace/users/:userId", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.updateWorkspaceUser(req, res, next));
-router.delete("/v1/workspace/users/:userId", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), (req, res, next) => workspaceTeamController.deleteWorkspaceUser(req, res, next));
+router.get("/v1/workspace/audit-logs", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), authorize("read", "audit_log"), (req, res, next) => workspaceTeamController.getWorkspaceAuditLogs(req, res, next));
+router.get("/v1/audit-logs", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.VIEW_AUDIT_LOGS), authorize("read", "audit_log"), (req, res, next) => workspaceTeamController.getWorkspaceAuditLogs(req, res, next));
+router.get("/v1/workspace/users", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), authorize("read", "team"), (req, res, next) => workspaceTeamController.listWorkspaceUsers(req, res, next));
+router.post("/v1/workspace/users", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), authorize("create", "team"), (req, res, next) => workspaceTeamController.createWorkspaceUser(req, res, next));
+router.patch("/v1/workspace/users/:userId", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), authorize("update", "team"), (req, res, next) => workspaceTeamController.updateWorkspaceUser(req, res, next));
+router.delete("/v1/workspace/users/:userId", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_TEAM), authorize("delete", "team"), (req, res, next) => workspaceTeamController.deleteWorkspaceUser(req, res, next));
 router.get("/v1/workspace/sandbox", authenticateToken, requireTenantAccess, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.getWorkspaceSandboxMode(req, res, next));
 router.put("/v1/workspace/sandbox", authenticateToken, requireTenantAccess, requireWorkspaceAdmin, (req, res, next) => workspaceTeamController.updateWorkspaceSandboxMode(req, res, next));
 
@@ -160,10 +184,10 @@ router.post("/phone-numbers/:id/test", authenticateToken, requireWorkspaceAdmin,
 // =========================================================================
 // 3. REPORTS & ANALYTICS (Protected & Scoped)
 // =========================================================================
-router.get("/reports/campaigns", authenticateToken, (req, res, next) => reportsController.getCampaignReports(req, res, next));
-router.get("/reports/campaigns/export", authenticateToken, (req, res, next) => reportsController.exportCampaignReport(req, res, next));
-router.get("/reports/automation", authenticateToken, (req, res, next) => reportsController.getAutomationReports(req, res, next));
-router.get("/reports/overview", authenticateToken, (req, res, next) => reportsController.getOverviewAnalytics(req, res, next));
+router.get("/reports/campaigns", authenticateToken, requireTenantAccess, authorize("read", "report"), (req, res, next) => reportsController.getCampaignReports(req, res, next));
+router.get("/reports/campaigns/export", authenticateToken, requireTenantAccess, authorize("export", "report"), (req, res, next) => reportsController.exportCampaignReport(req, res, next));
+router.get("/reports/automation", authenticateToken, requireTenantAccess, authorize("read", "report"), (req, res, next) => reportsController.getAutomationReports(req, res, next));
+router.get("/reports/overview", authenticateToken, requireTenantAccess, authorize("read", "report"), (req, res, next) => reportsController.getOverviewAnalytics(req, res, next));
 
 // Configure Multer for in-memory file uploads (supports .xlsx, .xls, .csv up to 25MB)
 const storage = multer.memoryStorage();
@@ -290,18 +314,18 @@ router.post("/upload/media", authenticateToken, uploadLimiter, mediaUpload.singl
 // =========================================================================
 // 4. CAMPAIGNS & BROADCAST (Protected & Scoped)
 // =========================================================================
-router.post("/campaigns", authenticateToken, broadcastLimiter, (req, res, next) => broadcastController.createCampaign(req, res, next));
-router.get("/campaigns", authenticateToken, (req, res, next) => campaignController.listCampaigns(req, res, next));
-router.get("/campaigns/:campaignId", authenticateToken, (req, res, next) => campaignController.getCampaignDetails(req, res, next));
-router.delete("/campaigns/:campaignId", authenticateToken, (req, res, next) => campaignController.deleteCampaign(req, res, next));
-router.get("/campaigns/:campaignId/export", authenticateToken, (req, res, next) => campaignController.exportCampaignReport(req, res, next));
+router.post("/campaigns", authenticateToken, requireTenantAccess, authorize("create", "campaign"), broadcastLimiter, (req, res, next) => broadcastController.createCampaign(req, res, next));
+router.get("/campaigns", authenticateToken, requireTenantAccess, authorize("read", "campaign"), (req, res, next) => campaignController.listCampaigns(req, res, next));
+router.get("/campaigns/:campaignId", authenticateToken, requireTenantAccess, authorize("read", "campaign"), (req, res, next) => campaignController.getCampaignDetails(req, res, next));
+router.delete("/campaigns/:campaignId", authenticateToken, requireTenantAccess, authorize("delete", "campaign"), (req, res, next) => campaignController.deleteCampaign(req, res, next));
+router.get("/campaigns/:campaignId/export", authenticateToken, requireTenantAccess, authorize("export", "campaign"), (req, res, next) => campaignController.exportCampaignReport(req, res, next));
 
 // Direct single-endpoint Broadcast launch helper
 // parseExcelBuffer imported at module top
 // getSetting, db imported at module top
 // cleanPhone imported at module top
 
-router.post("/broadcast/send", authenticateToken, broadcastLimiter, upload.single("file"), async (req, res) => {
+router.post("/broadcast/send", authenticateToken, requireTenantAccess, authorize("broadcast", "campaign"), broadcastLimiter, upload.single("file"), async (req, res) => {
   try {
     const { campaignName, templateName, templateLang, phoneColumn, nameColumn, variableMappings, headerMediaUrl, headerMediaId, scheduledTime, phoneId, delayMs, throttleDelay } = req.body || {};
     let contacts = [];
@@ -384,27 +408,27 @@ router.post("/broadcast/send", authenticateToken, broadcastLimiter, upload.singl
 });
 
 // Broadcast & Schedule Controls (Protected & Ownership-Checked)
-router.post("/campaigns/:campaignId/start", authenticateToken, (req, res, next) => broadcastController.startCampaign(req, res, next));
-router.post("/campaigns/:campaignId/pause", authenticateToken, (req, res, next) => broadcastController.pauseCampaign(req, res, next));
-router.post("/campaigns/:campaignId/resume", authenticateToken, (req, res, next) => broadcastController.resumeCampaign(req, res, next));
-router.post("/campaigns/:campaignId/cancel", authenticateToken, (req, res, next) => broadcastController.cancelCampaign(req, res, next));
-router.post("/campaigns/:campaignId/throttle", authenticateToken, (req, res, next) => broadcastController.updateThrottleDelay(req, res, next));
-router.patch("/campaigns/:campaignId/throttle", authenticateToken, (req, res, next) => broadcastController.updateThrottleDelay(req, res, next));
-router.post("/campaigns/:campaignId/reschedule", authenticateToken, (req, res, next) => broadcastController.rescheduleCampaign(req, res, next));
-router.post("/campaigns/:campaignId/run-now", authenticateToken, (req, res, next) => broadcastController.runScheduledNow(req, res, next));
-router.post("/broadcast/start", authenticateToken, (req, res) => {
+router.post("/campaigns/:campaignId/start", authenticateToken, requireTenantAccess, authorize("broadcast", "campaign"), (req, res, next) => broadcastController.startCampaign(req, res, next));
+router.post("/campaigns/:campaignId/pause", authenticateToken, requireTenantAccess, authorize("update", "campaign"), (req, res, next) => broadcastController.pauseCampaign(req, res, next));
+router.post("/campaigns/:campaignId/resume", authenticateToken, requireTenantAccess, authorize("update", "campaign"), (req, res, next) => broadcastController.resumeCampaign(req, res, next));
+router.post("/campaigns/:campaignId/cancel", authenticateToken, requireTenantAccess, authorize("update", "campaign"), (req, res, next) => broadcastController.cancelCampaign(req, res, next));
+router.post("/campaigns/:campaignId/throttle", authenticateToken, requireTenantAccess, authorize("update", "campaign"), (req, res, next) => broadcastController.updateThrottleDelay(req, res, next));
+router.patch("/campaigns/:campaignId/throttle", authenticateToken, requireTenantAccess, authorize("update", "campaign"), (req, res, next) => broadcastController.updateThrottleDelay(req, res, next));
+router.post("/campaigns/:campaignId/reschedule", authenticateToken, requireTenantAccess, authorize("update", "campaign"), (req, res, next) => broadcastController.rescheduleCampaign(req, res, next));
+router.post("/campaigns/:campaignId/run-now", authenticateToken, requireTenantAccess, authorize("broadcast", "campaign"), (req, res, next) => broadcastController.runScheduledNow(req, res, next));
+router.post("/broadcast/start", authenticateToken, requireTenantAccess, authorize("broadcast", "campaign"), (req, res) => {
   req.params.campaignId = req.body?.campaignId || req.query?.campaignId;
   return broadcastController.startCampaign(req, res);
 });
-router.post("/broadcast/test-send", authenticateToken, (req, res, next) => broadcastController.sendTestMessage(req, res, next));
+router.post("/broadcast/test-send", authenticateToken, requireTenantAccess, authorize("broadcast", "campaign"), (req, res, next) => broadcastController.sendTestMessage(req, res, next));
 
 // Short-Lived Stream Token Issuer for SSE
-router.post("/broadcast/stream-token", authenticateToken, (req, res, next) => broadcastController.getStreamToken(req, res, next));
+router.post("/broadcast/stream-token", authenticateToken, requireTenantAccess, authorize("read", "campaign"), (req, res, next) => broadcastController.getStreamToken(req, res, next));
 
 // =========================================================================
 // 5. SETTINGS & CONNECTION (Protected & Admin Only for mutations)
 // =========================================================================
-router.get("/settings", authenticateToken, (req, res, next) => settingsController.getSettings(req, res, next));
+router.get("/settings", authenticateToken, requireTenantAccess, authorize("read", "settings"), (req, res, next) => settingsController.getSettings(req, res, next));
 router.post("/settings", authenticateToken, requireAdmin, (req, res, next) => settingsController.updateSettings(req, res, next));
 router.post("/settings/test-connection", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.handleTestConnection(req, res, next));
 router.get("/settings/verify-meta", authenticateToken, (req, res, next) => settingsController.handleTestConnection(req, res, next));
@@ -512,25 +536,25 @@ router.post("/webhook/test-handshake", authenticateToken, requireAdmin, (req, re
 router.post("/webhook/tunnel/restart", authenticateToken, requireAdmin, (req, res, next) => webhookController.restartTunnel(req, res, next));
 
 // Customer Replies & Inbox (Protected & Scoped)
-router.get("/replies", authenticateToken, (req, res, next) => webhookController.listReplies(req, res, next));
-router.get("/inbox/replies", authenticateToken, (req, res, next) => webhookController.listReplies(req, res, next));
-router.get(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => webhookController.getAutoReplySettings(req, res, next));
-router.post(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireWorkspaceAdmin, (req, res, next) => webhookController.updateAutoReplySettings(req, res, next));
+router.get("/replies", authenticateToken, requireTenantAccess, authorize("read", "inbox"), (req, res, next) => webhookController.listReplies(req, res, next));
+router.get("/inbox/replies", authenticateToken, requireTenantAccess, authorize("read", "inbox"), (req, res, next) => webhookController.listReplies(req, res, next));
+router.get(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireTenantAccess, authorize("read", "settings"), requireWorkspaceAdmin, (req, res, next) => webhookController.getAutoReplySettings(req, res, next));
+router.post(["/replies/auto-reply-settings", "/settings/auto-reply"], authenticateToken, requireTenantAccess, authorize("update", "settings"), requireWorkspaceAdmin, (req, res, next) => webhookController.updateAutoReplySettings(req, res, next));
 router.get("/replies/dynamic-options", authenticateToken, requireAdmin, (req, res, next) => webhookController.getDynamicOptions(req, res, next));
 router.post("/replies/dynamic-options", authenticateToken, requireAdmin, (req, res, next) => webhookController.saveDynamicOptions(req, res, next));
-router.post("/replies/:id/reply", authenticateToken, (req, res, next) => webhookController.sendManualReply(req, res, next));
-router.post("/replies/:id/mark-read", authenticateToken, (req, res, next) => webhookController.markAsRead(req, res, next));
-router.post("/replies/mark-all-read", authenticateToken, (req, res, next) => webhookController.markAllAsRead(req, res, next));
-router.get("/inbox/conversation/:phone", authenticateToken, (req, res, next) => webhookController.getConversationMessages(req, res, next));
-router.post("/inbox/conversation/:phone/mark-read", authenticateToken, (req, res, next) => webhookController.markConversationAsRead(req, res, next));
-router.post("/replies/conversation/:phone/mark-read", authenticateToken, (req, res, next) => webhookController.markConversationAsRead(req, res, next));
-router.delete("/replies/:id", authenticateToken, (req, res, next) => webhookController.deleteReply(req, res, next));
-router.delete("/inbox/conversation/:phone", authenticateToken, (req, res, next) => webhookController.deleteConversation(req, res, next));
-router.delete("/inbox/conversation", authenticateToken, (req, res, next) => webhookController.deleteConversation(req, res, next));
-router.delete("/replies/conversation/:phone", authenticateToken, (req, res, next) => webhookController.deleteConversation(req, res, next));
+router.post("/replies/:id/reply", authenticateToken, requireTenantAccess, authorize("update", "inbox"), (req, res, next) => webhookController.sendManualReply(req, res, next));
+router.post("/replies/:id/mark-read", authenticateToken, requireTenantAccess, authorize("update", "inbox"), (req, res, next) => webhookController.markAsRead(req, res, next));
+router.post("/replies/mark-all-read", authenticateToken, requireTenantAccess, authorize("update", "inbox"), (req, res, next) => webhookController.markAllAsRead(req, res, next));
+router.get("/inbox/conversation/:phone", authenticateToken, requireTenantAccess, authorize("read", "inbox"), (req, res, next) => webhookController.getConversationMessages(req, res, next));
+router.post("/inbox/conversation/:phone/mark-read", authenticateToken, requireTenantAccess, authorize("update", "inbox"), (req, res, next) => webhookController.markConversationAsRead(req, res, next));
+router.post("/replies/conversation/:phone/mark-read", authenticateToken, requireTenantAccess, authorize("update", "inbox"), (req, res, next) => webhookController.markConversationAsRead(req, res, next));
+router.delete("/replies/:id", authenticateToken, requireTenantAccess, authorize("delete", "inbox"), (req, res, next) => webhookController.deleteReply(req, res, next));
+router.delete("/inbox/conversation/:phone", authenticateToken, requireTenantAccess, authorize("delete", "inbox"), (req, res, next) => webhookController.deleteConversation(req, res, next));
+router.delete("/inbox/conversation", authenticateToken, requireTenantAccess, authorize("delete", "inbox"), (req, res, next) => webhookController.deleteConversation(req, res, next));
+router.delete("/replies/conversation/:phone", authenticateToken, requireTenantAccess, authorize("delete", "inbox"), (req, res, next) => webhookController.deleteConversation(req, res, next));
 
 // Inbound Customer Media Streaming & Download Proxy with Path Traversal Protection
-router.get("/media/inbound/:mediaId", authenticateToken, async (req, res) => {
+router.get("/media/inbound/:mediaId", authenticateToken, requireTenantAccess, authorize("read", "inbox"), async (req, res) => {
   try {
     const { mediaId } = req.params;
     if (!mediaId || !/^[a-zA-Z0-9_.-]+$/.test(mediaId)) {
@@ -582,7 +606,7 @@ router.get("/media/inbound/:mediaId", authenticateToken, async (req, res) => {
 });
 
 // Direct inbox reply by phone/contact (Tenant-Scoped Channel Dispatch)
-router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async (req, res) => {
+router.post("/inbox/reply", authenticateToken, requireTenantAccess, authorize("update", "inbox"), mediaUpload.single("file"), async (req, res) => {
   try {
     const tenantId = Number(req.user?.tenant_id || 1);
     const { to, message, replyId, mediaUrl, mediaId, mediaType: clientMediaType, phoneNumberId: requestedPhoneId } = req.body || {};
@@ -812,7 +836,7 @@ router.post("/inbox/reply", authenticateToken, mediaUpload.single("file"), async
 });
 
 // Get Bot Pause / Takeover status for a contact (Tenant-Scoped)
-router.get(["/inbox/bot-status/:phone", "/replies/bot-status/:phone"], authenticateToken, (req, res) => {
+router.get(["/inbox/bot-status/:phone", "/replies/bot-status/:phone"], authenticateToken, requireTenantAccess, authorize("read", "inbox"), (req, res) => {
   try {
     const tenantId = Number(req.user?.tenant_id || 1);
     const phone = req.params.phone;
@@ -824,7 +848,7 @@ router.get(["/inbox/bot-status/:phone", "/replies/bot-status/:phone"], authentic
 });
 
 // Set Bot Pause / Resume status for a contact (Tenant-Scoped)
-router.post(["/inbox/bot-status/:phone", "/replies/bot-status/:phone", "/replies/bot-status"], authenticateToken, (req, res) => {
+router.post(["/inbox/bot-status/:phone", "/replies/bot-status/:phone", "/replies/bot-status"], authenticateToken, requireTenantAccess, authorize("update", "inbox"), (req, res) => {
   try {
     const tenantId = Number(req.user?.tenant_id || 1);
     const phone = req.params.phone || req.body?.phone;
@@ -850,17 +874,17 @@ router.post(["/inbox/bot-status/:phone", "/replies/bot-status/:phone", "/replies
 // 8. GOOGLE SHEETS & BOOKING AUTOMATION (Protected & Scoped)
 // =========================================================================
 // automationController imported at module top
-router.get("/automation/config", authenticateToken, (req, res, next) => automationController.getConfig(req, res, next));
-router.post("/automation/config", authenticateToken, (req, res, next) => automationController.updateConfig(req, res, next));
-router.get("/automation/preview", authenticateToken, (req, res, next) => automationController.previewSheet(req, res, next));
-router.post("/automation/preview", authenticateToken, (req, res, next) => automationController.previewSheet(req, res, next));
-router.post("/automation/run-now", authenticateToken, (req, res, next) => automationController.runNow(req, res, next));
-router.post("/automation/evaluate", authenticateToken, (req, res, next) => automationController.runNow(req, res, next));
-router.get("/automation/history", authenticateToken, (req, res, next) => automationController.getHistory(req, res, next));
-router.get("/automation/status", authenticateToken, (req, res, next) => automationController.getStatus(req, res, next));
-router.post("/automation/contacts", authenticateToken, (req, res, next) => automationController.saveContacts(req, res, next));
-router.get("/automation/contacts", authenticateToken, (req, res, next) => automationController.getContacts(req, res, next));
-router.delete("/automation/contacts", authenticateToken, (req, res, next) => automationController.clearContacts(req, res, next));
+router.get("/automation/config", authenticateToken, requireTenantAccess, authorize("read", "flow"), (req, res, next) => automationController.getConfig(req, res, next));
+router.post("/automation/config", authenticateToken, requireTenantAccess, authorize("update", "flow"), (req, res, next) => automationController.updateConfig(req, res, next));
+router.get("/automation/preview", authenticateToken, requireTenantAccess, authorize("read", "flow"), (req, res, next) => automationController.previewSheet(req, res, next));
+router.post("/automation/preview", authenticateToken, requireTenantAccess, authorize("read", "flow"), (req, res, next) => automationController.previewSheet(req, res, next));
+router.post("/automation/run-now", authenticateToken, requireTenantAccess, authorize("update", "flow"), (req, res, next) => automationController.runNow(req, res, next));
+router.post("/automation/evaluate", authenticateToken, requireTenantAccess, authorize("update", "flow"), (req, res, next) => automationController.runNow(req, res, next));
+router.get("/automation/history", authenticateToken, requireTenantAccess, authorize("read", "flow"), (req, res, next) => automationController.getHistory(req, res, next));
+router.get("/automation/status", authenticateToken, requireTenantAccess, authorize("read", "flow"), (req, res, next) => automationController.getStatus(req, res, next));
+router.post("/automation/contacts", authenticateToken, requireTenantAccess, authorize("update", "flow"), (req, res, next) => automationController.saveContacts(req, res, next));
+router.get("/automation/contacts", authenticateToken, requireTenantAccess, authorize("read", "flow"), (req, res, next) => automationController.getContacts(req, res, next));
+router.delete("/automation/contacts", authenticateToken, requireTenantAccess, authorize("delete", "flow"), (req, res, next) => automationController.clearContacts(req, res, next));
 
 // =========================================================================
 // 9. SERVER-SENT EVENTS (SSE) STREAM (Dedicated Stream Token Auth)
@@ -989,65 +1013,82 @@ router.get("/v1/dashboard/summary", authenticateToken, requireTenantAccess, (req
 router.get("/resort-dashboard/summary", authenticateToken, requireTenantAccess, (req, res, next) => resortController.getDashboardSummary(req, res, next));
 
 // Guest Contacts, Tags, Consents & Activity Timeline (PRD Section 8, PR-004 + MVP 6.1)
-router.get("/contacts", authenticateToken, requireTenantAccess, (req, res, next) => resortController.searchContacts(req, res, next));
-router.get("/v1/contacts", authenticateToken, requireTenantAccess, (req, res, next) => resortController.searchContacts(req, res, next));
-router.post("/v1/contacts", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.upsertCrmContact(req, res, next));
-router.get("/v1/contacts/by-phone/:phone", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getCrmContactByPhone(req, res, next));
-router.get("/v1/contacts/by-phone/:phone/timeline", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getContactTimeline(req, res, next));
-router.get("/v1/contacts/:id", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getCrmContact(req, res, next));
-router.patch("/v1/contacts/:id", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.updateCrmContact(req, res, next));
-router.get("/v1/contacts/:id/consents", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.listContactConsents(req, res, next));
-router.post("/v1/contacts/:id/consents", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.createContactConsent(req, res, next));
-router.get("/v1/contacts/:id/timeline", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.getContactTimeline(req, res, next));
+router.get("/contacts", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => resortController.searchContacts(req, res, next));
+router.get("/v1/contacts", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => resortController.searchContacts(req, res, next));
+router.post("/v1/contacts", authenticateToken, requireTenantAccess, authorize("create", "contact"), (req, res, next) => crmPipelineController.upsertCrmContact(req, res, next));
+router.get("/v1/contacts/by-phone/:phone", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => crmPipelineController.getCrmContactByPhone(req, res, next));
+router.get("/v1/contacts/by-phone/:phone/timeline", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => crmPipelineController.getContactTimeline(req, res, next));
+router.get("/v1/contacts/:id", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => crmPipelineController.getCrmContact(req, res, next));
+router.patch("/v1/contacts/:id", authenticateToken, requireTenantAccess, authorize("update", "contact"), (req, res, next) => crmPipelineController.updateCrmContact(req, res, next));
+router.get("/v1/contacts/:id/consents", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => crmPipelineController.listContactConsents(req, res, next));
+router.post("/v1/contacts/:id/consents", authenticateToken, requireTenantAccess, authorize("update", "contact"), (req, res, next) => crmPipelineController.createContactConsent(req, res, next));
+router.get("/v1/contacts/:id/timeline", authenticateToken, requireTenantAccess, authorize("read", "contact"), (req, res, next) => crmPipelineController.getContactTimeline(req, res, next));
 
 // CRM Tasks & Team Notifications
-router.get("/v1/tasks", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.listTasks(req, res, next));
-router.post("/v1/tasks", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.createTask(req, res, next));
-router.patch("/v1/tasks/:id", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.updateTask(req, res, next));
-router.get("/v1/notifications", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.listNotifications(req, res, next));
-router.post("/v1/notifications/:id/read", authenticateToken, requireTenantAccess, (req, res, next) => crmPipelineController.markNotificationRead(req, res, next));
+router.get("/v1/tasks", authenticateToken, requireTenantAccess, authorize("read", "task"), (req, res, next) => crmPipelineController.listTasks(req, res, next));
+router.post("/v1/tasks", authenticateToken, requireTenantAccess, authorize("create", "task"), (req, res, next) => crmPipelineController.createTask(req, res, next));
+router.patch("/v1/tasks/:id", authenticateToken, requireTenantAccess, authorize("update", "task"), (req, res, next) => crmPipelineController.updateTask(req, res, next));
+router.get("/v1/notifications", authenticateToken, requireTenantAccess, authorize("read", "enquiry"), (req, res, next) => crmPipelineController.listNotifications(req, res, next));
+router.post("/v1/notifications/:id/read", authenticateToken, requireTenantAccess, authorize("update", "enquiry"), (req, res, next) => crmPipelineController.markNotificationRead(req, res, next));
 
 // Room Types Management (PRD Section 8, E5)
-router.get("/room-types", authenticateToken, (req, res, next) => resortController.listRoomTypes(req, res, next));
-router.get("/v1/room-types", authenticateToken, (req, res, next) => resortController.listRoomTypes(req, res, next));
-router.post("/room-types", authenticateToken, (req, res, next) => resortController.createRoomType(req, res, next));
-router.post("/v1/room-types", authenticateToken, (req, res, next) => resortController.createRoomType(req, res, next));
-router.patch("/room-types/:id", authenticateToken, (req, res, next) => resortController.updateRoomType(req, res, next));
-router.patch("/v1/room-types/:id", authenticateToken, (req, res, next) => resortController.updateRoomType(req, res, next));
+router.get("/room-types", authenticateToken, requireTenantAccess, authorize("read", "room"), (req, res, next) => resortController.listRoomTypes(req, res, next));
+router.get("/v1/room-types", authenticateToken, requireTenantAccess, authorize("read", "room"), (req, res, next) => resortController.listRoomTypes(req, res, next));
+router.post("/room-types", authenticateToken, requireTenantAccess, authorize("create", "room"), (req, res, next) => resortController.createRoomType(req, res, next));
+router.post("/v1/room-types", authenticateToken, requireTenantAccess, authorize("create", "room"), (req, res, next) => resortController.createRoomType(req, res, next));
+router.patch("/room-types/:id", authenticateToken, requireTenantAccess, authorize("update", "room"), (req, res, next) => resortController.updateRoomType(req, res, next));
+router.patch("/v1/room-types/:id", authenticateToken, requireTenantAccess, authorize("update", "room"), (req, res, next) => resortController.updateRoomType(req, res, next));
 
 // Manual Room Availability & Daily Inventory (PRD Section 8, PR-011, PR-012)
-router.get("/inventory/availability", authenticateToken, (req, res, next) => resortController.getInventoryAvailability(req, res, next));
-router.get("/v1/inventory/availability", authenticateToken, (req, res, next) => resortController.getInventoryAvailability(req, res, next));
-router.put("/inventory/daily", authenticateToken, (req, res, next) => resortController.updateDailyInventory(req, res, next));
-router.put("/v1/inventory/daily", authenticateToken, (req, res, next) => resortController.updateDailyInventory(req, res, next));
+router.get("/inventory/availability", authenticateToken, requireTenantAccess, authorize("read", "room"), (req, res, next) => resortController.getInventoryAvailability(req, res, next));
+router.get("/v1/inventory/availability", authenticateToken, requireTenantAccess, authorize("read", "room"), (req, res, next) => resortController.getInventoryAvailability(req, res, next));
+router.put("/inventory/daily", authenticateToken, requireTenantAccess, authorize("update", "room"), (req, res, next) => resortController.updateDailyInventory(req, res, next));
+router.put("/v1/inventory/daily", authenticateToken, requireTenantAccess, authorize("update", "room"), (req, res, next) => resortController.updateDailyInventory(req, res, next));
+
+const loadEnquiryAbacCtx = (req) => {
+  const id = Number(req.params?.id);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  try {
+    const row = db.prepare("SELECT id, tenant_id, assigned_to, property_id FROM booking_enquiries WHERE id = ? LIMIT 1").get(id);
+    if (!row) return null;
+    return {
+      id: row.id,
+      tenant_id: row.tenant_id,
+      entity_id: row.property_id || undefined,
+      assigned_to: row.assigned_to || null
+    };
+  } catch {
+    return null;
+  }
+};
 
 // Booking Enquiries Pipeline (PRD Section 8, PR-007, PR-008, PR-014 + MVP 6.1)
-router.get("/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiries(req, res, next));
-router.get("/v1/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiries(req, res, next));
-router.post("/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createEnquiry(req, res, next));
-router.post("/v1/enquiries", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createEnquiry(req, res, next));
-router.get("/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getEnquiry(req, res, next));
-router.get("/v1/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getEnquiry(req, res, next));
-router.patch("/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateEnquiry(req, res, next));
-router.patch("/v1/enquiries/:id", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateEnquiry(req, res, next));
-router.get("/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryNotes(req, res, next));
-router.get("/v1/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryNotes(req, res, next));
-router.post("/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.addEnquiryNote(req, res, next));
-router.post("/v1/enquiries/:id/notes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.addEnquiryNote(req, res, next));
+router.get("/enquiries", authenticateToken, requireTenantAccess, authorize("read", "enquiry"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiries(req, res, next));
+router.get("/v1/enquiries", authenticateToken, requireTenantAccess, authorize("read", "enquiry"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiries(req, res, next));
+router.post("/enquiries", authenticateToken, requireTenantAccess, authorize("create", "enquiry"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createEnquiry(req, res, next));
+router.post("/v1/enquiries", authenticateToken, requireTenantAccess, authorize("create", "enquiry"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createEnquiry(req, res, next));
+router.get("/enquiries/:id", authenticateToken, requireTenantAccess, authorize("read", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getEnquiry(req, res, next));
+router.get("/v1/enquiries/:id", authenticateToken, requireTenantAccess, authorize("read", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getEnquiry(req, res, next));
+router.patch("/enquiries/:id", authenticateToken, requireTenantAccess, authorize("update", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateEnquiry(req, res, next));
+router.patch("/v1/enquiries/:id", authenticateToken, requireTenantAccess, authorize("update", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateEnquiry(req, res, next));
+router.get("/enquiries/:id/notes", authenticateToken, requireTenantAccess, authorize("read", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryNotes(req, res, next));
+router.get("/v1/enquiries/:id/notes", authenticateToken, requireTenantAccess, authorize("read", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryNotes(req, res, next));
+router.post("/enquiries/:id/notes", authenticateToken, requireTenantAccess, authorize("update", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.addEnquiryNote(req, res, next));
+router.post("/v1/enquiries/:id/notes", authenticateToken, requireTenantAccess, authorize("update", "enquiry", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.addEnquiryNote(req, res, next));
 
 // Quotation Builder & WhatsApp Dispatch (PRD Section 8, PR-013, PR-014 + MVP 6.1)
-router.get("/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryQuotes(req, res, next));
-router.get("/v1/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryQuotes(req, res, next));
-router.post("/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createQuote(req, res, next));
-router.post("/v1/enquiries/:id/quotes", authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createQuote(req, res, next));
-router.get(["/quotes/:id", "/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getQuote(req, res, next));
-router.get(["/v1/quotes/:id", "/v1/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getQuote(req, res, next));
-router.patch(["/quotes/:id", "/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateQuote(req, res, next));
-router.patch(["/v1/quotes/:id", "/v1/quotations/:id"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateQuote(req, res, next));
-router.post(["/quotes/:id/revise", "/quotations/:id/revise"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.reviseQuote(req, res, next));
-router.post(["/v1/quotes/:id/revise", "/v1/quotations/:id/revise"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.reviseQuote(req, res, next));
-router.post(["/quotes/:id/send", "/quotations/:id/send"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.sendQuote(req, res, next));
-router.post(["/v1/quotes/:id/send", "/v1/quotations/:id/send"], authenticateToken, requireTenantAccess, requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.sendQuote(req, res, next));
+router.get("/enquiries/:id/quotes", authenticateToken, requireTenantAccess, authorize("read", "quote", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryQuotes(req, res, next));
+router.get("/v1/enquiries/:id/quotes", authenticateToken, requireTenantAccess, authorize("read", "quote", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.listEnquiryQuotes(req, res, next));
+router.post("/enquiries/:id/quotes", authenticateToken, requireTenantAccess, authorize("create", "quote", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createQuote(req, res, next));
+router.post("/v1/enquiries/:id/quotes", authenticateToken, requireTenantAccess, authorize("create", "quote", loadEnquiryAbacCtx), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.createQuote(req, res, next));
+router.get(["/quotes/:id", "/quotations/:id"], authenticateToken, requireTenantAccess, authorize("read", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getQuote(req, res, next));
+router.get(["/v1/quotes/:id", "/v1/quotations/:id"], authenticateToken, requireTenantAccess, authorize("read", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.getQuote(req, res, next));
+router.patch(["/quotes/:id", "/quotations/:id"], authenticateToken, requireTenantAccess, authorize("update", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateQuote(req, res, next));
+router.patch(["/v1/quotes/:id", "/v1/quotations/:id"], authenticateToken, requireTenantAccess, authorize("update", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.updateQuote(req, res, next));
+router.post(["/quotes/:id/revise", "/quotations/:id/revise"], authenticateToken, requireTenantAccess, authorize("create", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.reviseQuote(req, res, next));
+router.post(["/v1/quotes/:id/revise", "/v1/quotations/:id/revise"], authenticateToken, requireTenantAccess, authorize("create", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.reviseQuote(req, res, next));
+router.post(["/quotes/:id/send", "/quotations/:id/send"], authenticateToken, requireTenantAccess, authorize("update", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.sendQuote(req, res, next));
+router.post(["/v1/quotes/:id/send", "/v1/quotations/:id/send"], authenticateToken, requireTenantAccess, authorize("update", "quote"), requirePermission(PERMISSIONS.MANAGE_ENQUIRIES), (req, res, next) => resortController.sendQuote(req, res, next));
 
 // Auth v1 alias (PRD Section 8)
 router.post("/v1/auth/login", authLimiter, (req, res, next) => authController.login(req, res, next));

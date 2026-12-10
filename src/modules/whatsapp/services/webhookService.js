@@ -1231,11 +1231,7 @@ class WebhookService {
         }
         // Increment conversations counter on chat_links with 24h deduplication per contact
         try {
-          if (chatLinkService && typeof chatLinkService.recordLinkConversation === "function") {
-            chatLinkService.recordLinkConversation(matchedLink.tenant_id || 1, matchedLink.id, cleanPhone);
-          } else {
-            db.prepare("UPDATE chat_links SET conversations_count = conversations_count + 1 WHERE id = ?").run(matchedLink.id);
-          }
+          chatLinkService.recordLinkConversation(matchedLink.tenant_id || 1, matchedLink.id, cleanPhone);
         } catch (e) {}
 
         // PRD: Upsert contact and capture consent for chat link lead

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Button, Card, CardBody, Modal } from '../ui';
+import { Button, Card, CardBody, Modal, uiToast } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import { Sparkles, MessageCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
 
@@ -41,7 +41,7 @@ export default function GuidedStudioWizard({ isOpen, onClose, token, onCreated, 
 
   const handleCreate = async () => {
     if (!form.businessName.trim()) {
-      alert('Please enter your business name');
+      uiToast('Please enter your business name', 'warning');
       return;
     }
     setSubmitting(true);
@@ -61,7 +61,7 @@ export default function GuidedStudioWizard({ isOpen, onClose, token, onCreated, 
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        alert(data.message || 'Unable to create guided experience');
+        uiToast(data.message || 'Unable to create guided experience', 'error');
         return;
       }
       if (toast) toast('Guided conversational experience & WhatsApp entry ready!');
@@ -69,14 +69,14 @@ export default function GuidedStudioWizard({ isOpen, onClose, token, onCreated, 
       setStep(1);
       onClose();
     } catch (err) {
-      alert(err.message || 'Error creating guided experience');
+      uiToast(err.message || 'Error creating guided experience', 'error');
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Mode A: Guided Business Setup">
+    <Modal isOpen={isOpen} onClose={onClose} title="Guided Business Setup">
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '4px 0' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#475569' }}>
           <Sparkles size={15} color="#2F5219" />

@@ -1,4 +1,4 @@
-﻿import { describe, test, before, after } from "node:test";
+import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
@@ -181,7 +181,7 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
     const regA = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Dr. Meera Clinic", email: ownerEmail, phone: "919910000001", password: "ClinicPassword!1" })
+      body: JSON.stringify({ name: "Dr. Meera Clinic", email: ownerEmail, phone: "919910000001", password: "ClinicPassword!1", acceptedTerms: true })
     });
     assert.equal(regA.status, 201);
     const bodyA = await regA.json();
@@ -195,7 +195,7 @@ describe("Layer 10: Customer Journeys A–J End-to-End Platform Verification", {
     const regB = await fetch(`${baseUrl}/api/auth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Other Retail Owner", email: otherEmail, phone: "919910000002", password: "RetailPassword!1" })
+      body: JSON.stringify({ name: "Other Retail Owner", email: otherEmail, phone: "919910000002", password: "RetailPassword!1", acceptedTerms: true })
     });
     assert.equal(regB.status, 201);
     const bodyB = await regB.json();

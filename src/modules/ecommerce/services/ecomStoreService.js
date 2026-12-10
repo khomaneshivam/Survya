@@ -2,12 +2,15 @@ import { db } from "../../../shared/index.js";
 import { assertModuleEntitled } from "../../../shared/index.js";
 
 function slugify(text) {
-  return String(text || "")
+  let clean = String(text || "")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
+  const doubled = clean.match(/^([a-z0-9]{5,})-?\1$/);
+  if (doubled) clean = doubled[1];
+  return clean;
 }
 
 function parseJsonSafe(raw, fallback = null) {
@@ -76,14 +79,6 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
         WHERE tenant_id = ? AND slug = ? AND COALESCE(delete_status, 0) = 0
         LIMIT 1
       `).get(numericTenantId, desiredSlug);
-    }
-    if (!existingExp) {
-      existingExp = db.prepare(`
-        SELECT * FROM inapp_experiences
-        WHERE tenant_id = ? AND UPPER(domain_type) IN ('RETAIL_ECOM', 'B2B_WHOLESALE', 'RETAIL', 'ECOMMERCE')
-          AND COALESCE(delete_status, 0) = 0
-        ORDER BY id ASC LIMIT 1
-      `).get(numericTenantId);
     }
 
     // Resolve slug conflict with another experience owned by someone else
@@ -166,7 +161,21 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
       String(actorUserId || "system"),
       String(actorUserId || "system")
     );
-    return db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(insExp.lastInsertRowid);
+    const createdExp = db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(insExp.lastInsertRowid);
+    if (createdExp?.id) {
+      try {
+        const scrCount = db.prepare("SELECT COUNT(*) as c FROM inapp_screens WHERE experience_id = ? AND delete_status = 0").get(createdExp.id)?.c || 0;
+        if (Number(scrCount) === 0) {
+          db.prepare(`
+            INSERT INTO inapp_screens (
+              tenant_id, experience_id, screen_key, title, subtitle, screen_type,
+              display_order, config_json, navigation_rules_json, active_status, delete_status, created_by, updated_by
+            ) VALUES (?, ?, 'explore', ?, 'Browse catalog & place your order', 'CATALOG_EXPLORER', 1, '{}', '{}', 1, 0, ?, ?)
+          `).run(numericTenantId, createdExp.id, hydrated.store_name || "Shop Catalog", String(actorUserId || "system"), String(actorUserId || "system"));
+        }
+      } catch (_) {}
+    }
+    return createdExp;
   } catch (_) {
     return null;
   }

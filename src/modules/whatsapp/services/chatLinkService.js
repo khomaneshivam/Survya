@@ -160,7 +160,9 @@ function listLinks({
 
   const totalClicks = Number(summary?.total_clicks || 0);
   const totalConvos = Number(summary?.total_conversations || 0);
-  const conversionRate = totalClicks > 0 ? parseFloat(((totalConvos / totalClicks) * 100).toFixed(1)) : 0.0;
+  const rawRate = totalClicks > 0 ? (totalConvos / totalClicks) * 100 : 0.0;
+  const conversionRate = parseFloat(Math.min(100, rawRate).toFixed(1));
+  const directWhatsappEntries = Math.max(0, totalConvos - totalClicks);
 
   const links = rows.map(r => {
     const urls = formatLinkUrls(r, baseUrl);
@@ -182,6 +184,7 @@ function listLinks({
       active: Number(summary?.active_links || 0),
       totalClicks,
       totalConversations: totalConvos,
+      directWhatsappEntries,
       conversionRate
     },
     links

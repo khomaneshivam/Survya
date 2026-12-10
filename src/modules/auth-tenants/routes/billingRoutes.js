@@ -1,7 +1,7 @@
 import express from "express";
 const router = express.Router();
 import billingService from "../services/billingService.js";
-import { authenticateToken, requireWorkspaceAdmin, optionalAuth } from "../../../shared/index.js";
+import { authenticateToken, requireWorkspaceAdmin, authorize, optionalAuth } from "../../../shared/index.js";
 import { db } from "../../../shared/index.js";
 
 /**
@@ -40,7 +40,7 @@ router.use(authenticateToken);
  * GET /subscription
  * Returns active subscription status, usage counters and quotas
  */
-router.get("/subscription", (req, res) => {
+router.get("/subscription", authorize("read", "billing"), (req, res) => {
   try {
     const tenantId = req.user.tenant_id;
     const snap = billingService.getTenantEntitlementSnapshot(tenantId);
@@ -108,7 +108,7 @@ router.post("/checkout", requireWorkspaceAdmin, (req, res) => {
  * POST /verify-payment
  * Verifies Razorpay Checkout signature on the server (HMAC-SHA256) and activates subscription
  */
-router.post("/verify-payment", requireWorkspaceAdmin, async (req, res) => {
+router.post("/verify-payment", authorize("update", "billing"), requireWorkspaceAdmin, async (req, res) => {
   try {
     const {
       planCode,
@@ -147,7 +147,7 @@ router.post("/verify-payment", requireWorkspaceAdmin, async (req, res) => {
  * GET /invoices
  * Lists past GST invoices for current tenant
  */
-router.get("/invoices", (req, res) => {
+router.get("/invoices", authorize("read", "billing"), (req, res) => {
   try {
     const invoices = billingService.getInvoices(req.user.tenant_id);
     return res.status(200).json({ success: true, data: invoices });
@@ -160,9 +160,11 @@ router.get("/invoices", (req, res) => {
  * GET /invoices/:id/html
  * Renders or downloads printable GST tax invoice
  */
-router.get("/invoices/:id/html", (req, res) => {
+router.get("/invoices/:id/html", authorize("read", "billing"), (req, res) => {
   try {
-    const html = billingService.getInvoiceHtml(req.params.id, req.user.tenant_id);
+    const html = billingService.getInvoiceHtml(req.params.id, req.user.tenant_id, {
+      isPlatformAdmin: Boolean(req.user?.is_platform_admin)
+    });
     res.setHeader("Content-Type", "text/html");
     return res.send(html);
   } catch (err) {

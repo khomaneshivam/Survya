@@ -18,6 +18,7 @@ import AiFlowBuilderSetupCard from '../components/admin/AiFlowBuilderSetupCard';
 import {
   PageHeader,
   Tabs,
+  VerticalTabsLayout,
   KpiCard,
   DataTable,
   Modal,
@@ -25,7 +26,8 @@ import {
   Button,
   Card,
   CardHeader,
-  CardBody
+  CardBody,
+  uiConfirm
 } from '../components/ui';
 import {
   ShieldCheck,
@@ -337,7 +339,12 @@ export default function SystemAdminPanel({ onNavigate }) {
   // Handle Toggle Role
   async function handleToggleRole(userId, currentRole) {
     const newRole = currentRole === 'ADMIN' ? 'USER' : 'ADMIN';
-    if (!confirm(`Are you sure you want to change this user's role to ${newRole}?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Change User Role?',
+      message: `Are you sure you want to change this user's role to ${newRole}?`,
+      confirmLabel: `Switch to ${newRole}`
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/admin/users/${userId}/role`, {
         method: 'POST',
@@ -393,7 +400,13 @@ export default function SystemAdminPanel({ onNavigate }) {
 
   // Handle Delete Phone
   async function handleDeletePhone(id, displayName) {
-    if (!confirm(`Remove '${displayName}' from registered WABA senders?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Remove WABA Sender?',
+      message: `Remove '${displayName}' from registered WABA senders?`,
+      confirmLabel: 'Remove Sender',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/admin/phone-numbers/${id}`, {
         method: 'DELETE',
@@ -846,8 +859,8 @@ export default function SystemAdminPanel({ onNavigate }) {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
+      {/* Vertical Navigation Rail + Active Panel */}
+      <VerticalTabsLayout tabs={tabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="System admin sections">
 
       {/* =========================================================================
           TAB 1: SYSTEM OVERVIEW & TELEMETRY
@@ -1672,6 +1685,7 @@ export default function SystemAdminPanel({ onNavigate }) {
           </CardBody>
         </Card>
       )}
+      </VerticalTabsLayout>
 
       {/* Add WABA Phone Modal */}
       <AddPhoneNumberModal

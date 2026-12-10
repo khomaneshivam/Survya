@@ -1,5 +1,9 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
+import apiClient from '../utils/apiClient';
+import { queryKeys } from '../state/queryKeys';
+import { Can } from '../components/auth/Can';
 import {
   PageHeader,
   KpiCard,
@@ -27,62 +31,51 @@ import {
 import { formatIndianDate } from '../utils/indianTime';
 
 export default function DashboardPage({ setActiveTab }) {
-  const { token, primaryDomain } = useAuth();
+  const { user, primaryDomain } = useAuth();
+  const tenantId = user?.tenant_id || 1;
   const isHospitality = !primaryDomain || primaryDomain === 'HOSPITALITY';
-  const [overview, setOverview] = useState(null);
-  const [campaigns, setCampaigns] = useState([]);
-  const [resortSummary, setResortSummary] = useState(null);
   const [dateWindow, setDateWindow] = useState('30d'); // '7d' | '30d' | 'all'
-  const [referenceTs, setReferenceTs] = useState(() => Date.now());
-  const [loading, setLoading] = useState(true);
 
-  const loadDashboardData = useCallback(async () => {
-    setLoading(true);
-    setReferenceTs(Date.now());
-    try {
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      let summaryQs = '';
+  const { data: dashData, isLoading: loading, refetch: loadDashboardData, dataUpdatedAt } = useQuery({
+    queryKey: queryKeys.dashboard(tenantId, { dateWindow }),
+    queryFn: async () => {
+      const params = {};
       if (dateWindow !== 'all') {
         const days = dateWindow === '7d' ? 7 : 30;
-        const fromDate = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-        const toDate = new Date().toISOString().slice(0, 10);
-        summaryQs = `?dateFrom=${fromDate}&dateTo=${toDate}`;
+        params.dateFrom = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+        params.dateTo = new Date().toISOString().slice(0, 10);
       }
-      const [overRes, campRes, resortRes] = await Promise.all([
-        fetch('/api/reports/overview', { headers }),
-        fetch('/api/campaigns', { headers }),
-        fetch(`/api/v1/dashboard/summary${summaryQs}`, { headers }).catch(() => ({ json: () => ({ success: false }) }))
+      const [overData, campData, resortData] = await Promise.all([
+        apiClient.get('/api/reports/overview').catch(() => null),
+        apiClient.get('/api/campaigns').catch(() => null),
+        apiClient.get('/api/v1/dashboard/summary', { params }).catch(() => null)
       ]);
+      const formattedCampaigns = Array.isArray(campData?.data)
+        ? campData.data.map((item) => ({
+            id: item.id,
+            name: item.name,
+            template: item.template_name || item.template || 'Template',
+            created_at: item.created_at,
+            status: item.status || 'COMPLETED',
+            recipients: item.valid_contacts || item.total_contacts || 0,
+            delivered: item.sent_count || 0,
+            failed: item.failed_count || 0
+          }))
+        : [];
+      return {
+        overview: overData?.success ? overData.data : null,
+        resortSummary: resortData?.success ? resortData.data : null,
+        campaigns: formattedCampaigns,
+        loadFailed: !overData?.success || !campData?.success
+      };
+    },
+    staleTime: 30_000
+  });
 
-      const overData = await overRes.json();
-      const campData = await campRes.json();
-      const resortData = await resortRes.json();
-
-      if (overData.success) setOverview(overData.data);
-      if (resortData.success) setResortSummary(resortData.data);
-      if (campData.success && Array.isArray(campData.data)) {
-        const formatted = campData.data.map((item) => ({
-          id: item.id,
-          name: item.name,
-          template: item.template_name || item.template || 'Template',
-          created_at: item.created_at,
-          status: item.status || 'COMPLETED',
-          recipients: item.valid_contacts || item.total_contacts || 0,
-          delivered: item.sent_count || 0,
-          failed: item.failed_count || 0
-        }));
-        setCampaigns(formatted);
-      }
-    } catch (err) {
-      console.error('Failed to load dashboard data:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, dateWindow]);
-
-  useEffect(() => {
-    loadDashboardData();
-  }, [loadDashboardData]);
+  const overview = dashData?.overview || null;
+  const resortSummary = dashData?.resortSummary || null;
+  const campaigns = dashData?.campaigns || [];
+  const referenceTs = dataUpdatedAt || Date.now();
 
   const filteredCampaigns = useMemo(() => {
     if (dateWindow === 'all') return campaigns;
@@ -126,32 +119,47 @@ export default function DashboardPage({ setActiveTab }) {
   return (
     <div className="app-content-container" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <PageHeader
-        title="Platform Overview"
-        description="Unified telemetry across WhatsApp messaging campaigns, CRM pipeline conversions, and room availability."
+        eyebrow="Workspace"
+        title="Workspace overview"
+        description="Track messages, follow up on leads, and review business activity."
         actions={
           <>
-            <Button variant="secondary" onClick={loadDashboardData} disabled={loading}>
+            <Button variant="secondary" onClick={() => loadDashboardData()} disabled={loading}>
               <RefreshCw size={14} className={loading ? 'spin-slow' : ''} />
               Refresh
             </Button>
-            <Button variant="secondary" onClick={() => setActiveTab('enquiries')}>
-              <Users size={14} />
-              Open CRM
-            </Button>
-            <Button variant="primary" onClick={() => setActiveTab('broadcast')}>
-              <Send size={14} />
-              New Campaign
-            </Button>
+            <Can action="read" resource="inbox">
+              <Button variant="secondary" onClick={() => setActiveTab('inbox')}>
+                Open inbox
+              </Button>
+            </Can>
+            <Can action="read" resource="enquiry">
+              <Button variant="secondary" onClick={() => setActiveTab('enquiries')}>
+                <Users size={14} />
+                Open CRM
+              </Button>
+            </Can>
+            <Can action="create" resource="campaign">
+              <Button variant="primary" onClick={() => setActiveTab('broadcast')}>
+                <Send size={14} />
+                Campaigns
+              </Button>
+            </Can>
           </>
         }
       />
+      {!loading && dashData?.loadFailed && (
+        <p role="status" className="overview-warning">
+          Some metrics couldn’t load. Select Refresh to try again.
+        </p>
+      )}
 
       {/* Filter Bar with Date Range Selector */}
       <FilterBar
         left={
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', marginInlineEnd: '4px' }}>
-              Campaign Window:
+              Campaign date range:
             </span>
             {[
               { id: '7d', label: 'Last 7 days' },
@@ -162,6 +170,7 @@ export default function DashboardPage({ setActiveTab }) {
                 key={opt.id}
                 type="button"
                 className={`filter-chip ${dateWindow === opt.id ? 'active' : ''}`}
+                aria-pressed={dateWindow === opt.id}
                 onClick={() => setDateWindow(opt.id)}
               >
                 {opt.label}
@@ -375,12 +384,17 @@ export default function DashboardPage({ setActiveTab }) {
               subtitle={`Conversion: ${resortSummary.conversion_rate ?? 0}% · FRT Avg: ${resortSummary.first_response_time?.avgMinutes ?? 0}m (Med: ${resortSummary.first_response_time?.medianMinutes ?? 0}m)`}
             />
             <CardBody style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {['NEW', 'CONTACTED', 'QUOTED', 'NEGOTIATING', 'CONFIRMED', 'LOST'].map((st) => (
-                <div key={st} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#FAFAFB', fontSize: '12px' }}>
-                  <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{st}: </span>
-                  <strong>{resortSummary.counts?.[st] ?? 0}</strong>
-                </div>
-              ))}
+              {['NEW', 'CONTACTED', 'QUOTED', 'NEGOTIATING', 'CONFIRMED', 'LOST'].map((st) => {
+                const countVal = st === 'CONFIRMED'
+                  ? (wonTotalCount ?? resortSummary.counts?.[st] ?? 0)
+                  : (resortSummary.counts?.[st] ?? 0);
+                return (
+                  <div key={st} style={{ padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#FAFAFB', fontSize: '12px' }}>
+                    <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{st === 'CONFIRMED' ? 'CONFIRMED / WON' : st}: </span>
+                    <strong>{countVal}</strong>
+                  </div>
+                );
+              })}
             </CardBody>
           </Card>
 

@@ -212,7 +212,8 @@ describe("Security, Multi-Tenant Isolation & WhatsApp Broadcast Reliability Test
             name: "Test Verification User",
             email,
             phone: "919999888877",
-            password: "SecurePassword123!"
+            password: "SecurePassword123!",
+            acceptedTerms: true
           })
         });
         assert.strictEqual(regRes.status, 201);

@@ -415,7 +415,7 @@ export default function AddPhoneNumberModal({ isOpen, onClose, onSuccess, onAdde
               id="lineDisplayName"
               type="text"
               className="sarvya-input"
-              placeholder="e.g. Sarvya Concierge"
+              placeholder="e.g. SARVYA Concierge"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
             />

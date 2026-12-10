@@ -1,9 +1,25 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import IndustryBlueprintsModal from '../components/catalog/IndustryBlueprintsModal';
 import UniversalAvailabilityTab from '../components/catalog/UniversalAvailabilityTab';
 import UniversalAddonsPricingTab from '../components/catalog/UniversalAddonsPricingTab';
-import { DataTable, HelpTip } from '../components/ui';
+import { DataTable, HelpTip, Drawer, Modal, uiConfirm, uiToast } from '../components/ui';
+import { useAppStore } from '../state/useAppStore';
+import {
+  IconButton,
+  Tooltip,
+  Button as MuiButton,
+  Accordion,
+  AccordionSummary,
+  AccordionDetails,
+  Typography,
+  Box
+} from '@mui/material';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   Store,
   Plus,
@@ -112,7 +128,6 @@ export default function CatalogInventoryPage() {
   const [inventoryItem, setInventoryItem] = useState(null);
   const [inventoryMatrix, setInventoryMatrix] = useState([]);
   const [actionLoading, setActionLoading] = useState(false);
-  const [notification, setNotification] = useState(null);
 
   // Form State
   const [uploadingItemImage, setUploadingItemImage] = useState(false);
@@ -149,9 +164,7 @@ export default function CatalogInventoryPage() {
       formData.append('file', file);
       const res = await fetch('/api/upload/media', {
         method: 'POST',
-        headers: {
-          Authorization: token ? `Bearer ${token}` : ''
-        },
+        headers: getAuthHeaders(token),
         body: formData
       });
       const data = await res.json();
@@ -189,8 +202,7 @@ export default function CatalogInventoryPage() {
   const [categoryName, setCategoryName] = useState('');
 
   const showToast = (message, type = 'success') => {
-    setNotification({ message, type });
-    setTimeout(() => setNotification(null), 4000);
+    uiToast(message, type);
   };
 
   // 1. Fetch Entities
@@ -199,12 +211,12 @@ export default function CatalogInventoryPage() {
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
       let res = await fetch('/api/v1/entities', {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(token),
         signal: controller.signal
       });
       if (!res.ok) {
         res = await fetch('/api/commerce/entities', {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: getAuthHeaders(token),
           signal: controller.signal
         });
       }
@@ -238,11 +250,11 @@ export default function CatalogInventoryPage() {
     try {
       const [catRes, itemRes] = await Promise.all([
         fetch(`/api/v1/entities/${entityId}/categories`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: getAuthHeaders(token),
           signal: controller.signal
         }),
         fetch(`/api/v1/entities/${entityId}/items`, {
-          headers: { Authorization: `Bearer ${token}` },
+          headers: getAuthHeaders(token),
           signal: controller.signal
         })
       ]);
@@ -283,23 +295,20 @@ export default function CatalogInventoryPage() {
     try {
       const res = await fetch(`/api/v1/items/${item.id}/86-toggle`, {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ isSoldOutToday: nextState })
       });
       const data = await res.json();
       if (!data.success) {
         // Rollback on error
         setItems(prev => prev.map(i => i.id === item.id ? { ...i, is_sold_out_today: item.is_sold_out_today } : i));
-        showToast('Failed to update 86 status', 'error');
+        showToast('Failed to update availability status', 'error');
       } else {
-        showToast(nextState ? `'${item.title}' is now marked 86'd (Sold Out)` : `'${item.title}' is back on sale`);
+        showToast(nextState ? `'${item.title}' marked out of stock` : `'${item.title}' is back on sale`);
       }
     } catch (err) {
       setItems(prev => prev.map(i => i.id === item.id ? { ...i, is_sold_out_today: item.is_sold_out_today } : i));
-      showToast('Network error updating 86 status', 'error');
+      showToast('Network error updating availability status', 'error');
     }
   };
 
@@ -309,10 +318,7 @@ export default function CatalogInventoryPage() {
     try {
       const res = await fetch(`/api/v1/entities/${selectedEntityId}/seed-starter`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ starterKit })
       });
       const data = await res.json();
@@ -339,10 +345,7 @@ export default function CatalogInventoryPage() {
     try {
       const res = await fetch(`/api/v1/entities/${selectedEntityId}/categories`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ name: categoryName.trim() })
       });
       const data = await res.json();
@@ -374,10 +377,7 @@ export default function CatalogInventoryPage() {
 
       const res = await fetch(url, {
         method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           ...itemForm,
           item_type: currentEntity?.domain === 'HOSPITALITY'
@@ -406,11 +406,17 @@ export default function CatalogInventoryPage() {
 
   // 7. Delete Item
   const handleDeleteItem = async (itemId) => {
-    if (!window.confirm('Are you sure you want to delete this catalog item?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Catalog Item?',
+      message: 'Are you sure you want to delete this catalog item?',
+      confirmLabel: 'Delete Item',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/v1/items/${itemId}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success) {
@@ -428,7 +434,7 @@ export default function CatalogInventoryPage() {
     setShowInventoryModal(true);
     try {
       const res = await fetch(`/api/v1/entities/${selectedEntityId}/items/${item.id}/inventory-matrix`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success) {
@@ -613,7 +619,7 @@ export default function CatalogInventoryPage() {
             title={isSoldOut ? "Item is marked SOLD OUT today. Click to mark available." : "Item is ACTIVE. Click to 86/sold out today."}
           >
             {isSoldOut ? <ToggleLeft size={18} /> : <ToggleRight size={18} />}
-            <span>{isSoldOut ? "86'd (Sold Out)" : "In Stock"}</span>
+            <span>{isSoldOut ? 'Out of stock' : 'In Stock'}</span>
           </button>
         );
       }
@@ -622,74 +628,43 @@ export default function CatalogInventoryPage() {
       header: 'Actions',
       align: 'right',
       cell: (item) => (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px' }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.5 }}>
           {item.item_type === 'ROOM' && (
-            <button
-              type="button"
-              className="sarvya-btn sarvya-btn-secondary"
-              onClick={() => handleOpenInventory(item)}
-              style={{ padding: '3px 7px', fontSize: '11px', gap: '3px' }}
-              title="Daily Rate & Block Calendar"
-            >
-              <Calendar size={12} />
-              <span>Rates</span>
-            </button>
+            <Tooltip title="Daily Rate & Block Calendar">
+              <MuiButton
+                variant="outlined"
+                color="inherit"
+                size="small"
+                startIcon={<CalendarMonthOutlinedIcon fontSize="small" />}
+                onClick={() => handleOpenInventory(item)}
+                sx={{ height: 30, px: 1, fontSize: '12px', borderColor: '#CBD5E1', color: '#334155' }}
+              >
+                Rates
+              </MuiButton>
+            </Tooltip>
           )}
-          <button
-            type="button"
-            className="sarvya-btn sarvya-btn-secondary"
-            onClick={() => handleEditItem(item)}
-            style={{
-              width: '30px',
-              height: '28px',
-              minWidth: '30px',
-              padding: 0,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: '6px',
-              background: '#FFFFFF',
-              border: '1px solid #CBD5E1',
-              color: '#334155',
-              flexShrink: 0
-            }}
-            title="Edit Item"
-            aria-label={`Edit ${item.title || 'item'}`}
-          >
-            <Edit2
-              size={14}
-              strokeWidth={2.2}
-              style={{ width: '14px', height: '14px', minWidth: '14px', flexShrink: 0, display: 'block', stroke: 'currentColor' }}
-            />
-          </button>
-          <button
-            type="button"
-            className="sarvya-btn sarvya-btn-danger"
-            onClick={() => handleDeleteItem(item.id)}
-            style={{
-              width: '30px',
-              height: '28px',
-              minWidth: '30px',
-              padding: 0,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: '6px',
-              background: '#FEF2F2',
-              border: '1px solid #FECACA',
-              color: '#DC2626',
-              flexShrink: 0
-            }}
-            title="Delete Item"
-            aria-label={`Delete ${item.title || 'item'}`}
-          >
-            <Trash2
-              size={14}
-              strokeWidth={2.2}
-              style={{ width: '14px', height: '14px', minWidth: '14px', flexShrink: 0, display: 'block', stroke: 'currentColor' }}
-            />
-          </button>
-        </div>
+          <Tooltip title="Edit Item">
+            <IconButton
+              size="small"
+              onClick={() => handleEditItem(item)}
+              aria-label={`Edit ${item.title || 'item'}`}
+              sx={{ border: '1px solid #CBD5E1', bgcolor: '#FFFFFF', color: '#334155', width: 30, height: 30 }}
+            >
+              <EditOutlinedIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Delete Item">
+            <IconButton
+              size="small"
+              color="error"
+              onClick={() => handleDeleteItem(item.id)}
+              aria-label={`Delete ${item.title || 'item'}`}
+              sx={{ border: '1px solid #FECACA', bgcolor: '#FEF2F2', width: 30, height: 30 }}
+            >
+              <DeleteOutlineIcon sx={{ fontSize: 16 }} />
+            </IconButton>
+          </Tooltip>
+        </Box>
       )
     }
   ], [handleToggle86, handleOpenInventory, handleDeleteItem]);
@@ -747,47 +722,10 @@ export default function CatalogInventoryPage() {
 
   return (
     <div className="app-content-container">
-      {/* Toast Notification */}
-      {notification && (
-        <div style={{
-          position: 'fixed',
-          top: '20px',
-          right: '20px',
-          zIndex: 1000,
-          background: notification.type === 'error' ? 'var(--status-error-bg)' : 'var(--status-success-bg)',
-          color: notification.type === 'error' ? 'var(--status-error-text)' : 'var(--status-success-text)',
-          border: `1px solid ${notification.type === 'error' ? 'var(--status-error-border)' : 'var(--status-success-border)'}`,
-          padding: '10px 16px',
-          borderRadius: 'var(--radius-md)',
-          boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-          fontSize: '13.5px',
-          fontWeight: 600,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px'
-        }}>
-          {notification.type === 'error' ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}
-          <span>{notification.message}</span>
-        </div>
-      )}
-
       {/* Header Bar */}
       <div className="sarvya-page-header">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <span style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              textTransform: 'uppercase',
-              letterSpacing: '0.06em',
-              background: 'var(--bg-app)',
-              border: '1px solid var(--border-color)',
-              padding: '2px 8px',
-              borderRadius: 'var(--radius-sm)',
-              color: 'var(--text-secondary)'
-            }}>
-              Polymorphic Catalog Engine
-            </span>
             {currentEntity && (
               <span style={{
                 fontSize: '11px',
@@ -806,10 +744,7 @@ export default function CatalogInventoryPage() {
               </span>
             )}
           </div>
-          <h1 className="sarvya-page-title">Catalog, Menu & Inventory</h1>
-          <p className="sarvya-page-subtitle">
-            Manage your items, tariffs, instant 86 out-of-stock switches, and daily availability matrix across all channels.
-          </p>
+          <h1 className="sarvya-page-title">Catalog &amp; Inventory</h1>
         </div>
 
         {/* Domain & Outlet Switcher + Actions */}
@@ -844,7 +779,7 @@ export default function CatalogInventoryPage() {
             style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
             <Sparkles size={15} color="var(--sarvya-blue)" />
-            <span>3-Min Starter Pack</span>
+            <span>Import Starter Template</span>
           </button>
 
           <button
@@ -894,11 +829,11 @@ export default function CatalogInventoryPage() {
         </div>
 
         <div className="sarvya-kpi-card">
-          <div className="sarvya-kpi-label">Sold Out / 86'd Today</div>
+          <div className="sarvya-kpi-label">Out of Stock Today</div>
           <div className="sarvya-kpi-value" style={{ color: items.some(i => i.is_sold_out_today) ? '#B45309' : 'var(--text-primary)' }}>
             {items.filter(i => i.is_sold_out_today).length}
           </div>
-          <div className="sarvya-kpi-subtext">Instant customer order suppression</div>
+          <div className="sarvya-kpi-subtext">Hidden from customer checkout</div>
         </div>
 
         <div className="sarvya-kpi-card">
@@ -1156,6 +1091,7 @@ export default function CatalogInventoryPage() {
             data={filteredItems}
             rows={filteredItems}
             loading={loading}
+            onRowClick={(item) => openDrawer({ type: 'product', entityId: item.id, payload: { catalogType: 'universal', entityId: selectedEntityId, item } })}
             emptyTitle="No items match your filter"
             emptyMessage="Add your first room, dish, or SKU, or launch a starter pack in 3 minutes."
             emptyAction={
@@ -1202,216 +1138,214 @@ export default function CatalogInventoryPage() {
       )}
 
       {/* MODAL 1: Starter Pack Seeding */}
-      {showStarterModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.4)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1100,
-          padding: '20px'
-        }}>
-          <div className="sarvya-card" style={{ maxWidth: '620px', width: '100%', padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Sparkles size={20} color="var(--sarvya-blue)" />
-                <h3 style={{ fontSize: '17px', fontWeight: 700 }}>3-Minute Domain Starter Packs</h3>
+      <Modal
+        isOpen={showStarterModal}
+        onClose={() => setShowStarterModal(false)}
+        title="3-Minute Domain Starter Packs"
+        size="md"
+      >
+        <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
+          {isPlatformAdmin
+            ? 'Choose a starter kit tailored to your business model. This provisions sample categories and items immediately.'
+            : `Showing starter kits enabled for your active plan (${domainAccess?.policyLabel || 'Plan-scoped'}).`}
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '16px' }}>
+          {STARTER_PACK_OPTIONS.filter((pack) => {
+            if (isPlatformAdmin || !Array.isArray(allowedDomains) || allowedDomains.length === 0) return true;
+            if (pack.code === 'SALON_CLINIC_V1') {
+              return allowedDomains.includes('CLINIC_HEALTH') || allowedDomains.includes('SALON_WELLNESS');
+            }
+            return allowedDomains.includes(pack.domainCode);
+          }).map((pack) => {
+            const PackIcon = pack.icon;
+            return (
+              <div
+                key={pack.code}
+                onClick={() => handleSeedStarter(pack.code)}
+                style={{
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '14px',
+                  cursor: 'pointer',
+                  background: 'var(--bg-app)'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                  <PackIcon size={18} color="var(--sarvya-blue)" />
+                  <span style={{ fontWeight: 700, fontSize: '14px' }}>{pack.title}</span>
+                </div>
+                <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>{pack.description}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowStarterModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '20px', lineHeight: 1.5 }}>
-              {isPlatformAdmin
-                ? 'Choose a starter kit tailored to your business model. This immediately provisions realistic categories, sample items with tariffs, and domain tags so you can start selling in 180 seconds.'
-                : `Showing starter kits enabled for your active plan (${domainAccess?.policyLabel || 'Plan-scoped'}). Upgrade your plan in Domain Workspace or Billing to unlock additional verticals.`}
-            </p>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '20px' }}>
-              {STARTER_PACK_OPTIONS.filter((pack) => {
-                if (isPlatformAdmin || !Array.isArray(allowedDomains) || allowedDomains.length === 0) return true;
-                if (pack.code === 'SALON_CLINIC_V1') {
-                  return allowedDomains.includes('CLINIC_HEALTH') || allowedDomains.includes('SALON_WELLNESS');
-                }
-                return allowedDomains.includes(pack.domainCode);
-              }).map((pack) => {
-                const PackIcon = pack.icon;
-                return (
-                  <div
-                    key={pack.code}
-                    onClick={() => handleSeedStarter(pack.code)}
-                    style={{
-                      border: '1px solid var(--border-color)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '16px',
-                      cursor: 'pointer',
-                      background: 'var(--bg-app)',
-                      transition: 'border-color 0.15s ease'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                      <PackIcon size={18} color="var(--sarvya-blue)" />
-                      <span style={{ fontWeight: 700, fontSize: '14px' }}>{pack.title}</span>
-                    </div>
-                    <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
-                      {pack.description}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="sarvya-btn sarvya-btn-secondary"
-                onClick={() => setShowStarterModal(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
+            );
+          })}
         </div>
-      )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={() => setShowStarterModal(false)}>Cancel</button>
+        </div>
+      </Modal>
 
       {/* MODAL 2: Add Category */}
-      {showCategoryModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.4)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1100,
-          padding: '20px'
-        }}>
-          <div className="sarvya-card" style={{ maxWidth: '420px', width: '100%', padding: '20px' }}>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '14px' }}>Add Menu Category</h3>
-            <form onSubmit={handleSaveCategory}>
-              <div style={{ marginBottom: '16px' }}>
-                <label className="sarvya-field-label">Category Name</label>
+      <Modal
+        isOpen={showCategoryModal}
+        onClose={() => setShowCategoryModal(false)}
+        title="Add Menu Category"
+        size="sm"
+      >
+        <form onSubmit={handleSaveCategory}>
+          <div style={{ marginBottom: '16px' }}>
+            <label className="sarvya-field-label">Category Name</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Starters, Pool Villas, Apparel..."
+              value={categoryName}
+              onChange={(e) => setCategoryName(e.target.value)}
+              className="sarvya-input"
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={() => setShowCategoryModal(false)}>Cancel</button>
+            <button type="submit" disabled={actionLoading} className="sarvya-btn sarvya-btn-primary">
+              {actionLoading ? 'Creating...' : 'Create Category'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* SLIDE-OVER DRAWER: Add / Edit Item (Domain-Adaptive with Accordion Advanced Options) */}
+      <Drawer
+        isOpen={showItemModal}
+        onClose={() => setShowItemModal(false)}
+        title={editingItem ? `Edit Item — ${editingItem.title}` : 'Add New Catalog Item'}
+        subtitle={DOMAIN_LABELS[currentEntity?.domain] || 'Catalog Item'}
+        width="540px"
+        footer={
+          <>
+            <button
+              type="button"
+              className="sarvya-btn sarvya-btn-secondary"
+              onClick={() => setShowItemModal(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="catalog-item-drawer-form"
+              disabled={actionLoading}
+              className="sarvya-btn sarvya-btn-primary"
+            >
+              {actionLoading ? 'Saving...' : editingItem ? 'Update Item' : 'Save Item'}
+            </button>
+          </>
+        }
+      >
+        <form id="catalog-item-drawer-form" onSubmit={handleSaveItem} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* Primary Fields (4-6 Key Inputs Upfront) */}
+          <div>
+            <label className="sarvya-field-label">Title / Name *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Deluxe Sea Villa, Surmai Thali..."
+              value={itemForm.title}
+              onChange={(e) => setItemForm({ ...itemForm, title: e.target.value })}
+              className="sarvya-input"
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div>
+              <label className="sarvya-field-label">Category</label>
+              <select
+                className="sarvya-select"
+                value={itemForm.category_id}
+                onChange={(e) => setItemForm({ ...itemForm, category_id: e.target.value })}
+                style={{ width: '100%' }}
+              >
+                <option value="">(Select Category)</option>
+                {categories.map(c => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="sarvya-field-label">Base Price (₹) *</label>
+              <input
+                type="number"
+                required
+                step="0.01"
+                placeholder="e.g. 4500"
+                value={itemForm.base_price}
+                onChange={(e) => setItemForm({ ...itemForm, base_price: e.target.value })}
+                className="sarvya-input"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          {['RETAIL', 'RETAIL_ECOM'].includes(currentEntity?.domain) && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label className="sarvya-field-label">Stock Quantity</label>
+                <input
+                  type="number"
+                  value={itemForm.stock_quantity}
+                  onChange={(e) => setItemForm({ ...itemForm, stock_quantity: e.target.value })}
+                  className="sarvya-input"
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div>
+                <label className="sarvya-field-label">Tax Rate (%)</label>
+                <input
+                  type="number"
+                  value={itemForm.tax_rate}
+                  onChange={(e) => setItemForm({ ...itemForm, tax_rate: e.target.value })}
+                  className="sarvya-input"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label className="sarvya-field-label">Short Description</label>
+            <textarea
+              rows={2}
+              placeholder="Highlights visible to guest on WhatsApp card and digital menu..."
+              value={itemForm.short_description}
+              onChange={(e) => setItemForm({ ...itemForm, short_description: e.target.value })}
+              className="sarvya-textarea"
+            />
+          </div>
+
+          {/* Advanced Options Accordion */}
+          <Accordion defaultExpanded={false}>
+            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, fontSize: '13px' }}>
+                Advanced Options (SKU, Domain Attributes, Pricing &amp; Gallery)
+              </Typography>
+            </AccordionSummary>
+            <AccordionDetails sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, bgcolor: '#FFFFFF' }}>
+              <div>
+                <label className="sarvya-field-label">SKU / Code</label>
                 <input
                   type="text"
-                  required
-                  placeholder="e.g. Starters, Pool Villas, Apparel..."
-                  value={categoryName}
-                  onChange={(e) => setCategoryName(e.target.value)}
+                  placeholder="e.g. VILLA-01"
+                  value={itemForm.sku}
+                  onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })}
                   className="sarvya-input"
+                  style={{ width: '100%' }}
                 />
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="sarvya-btn sarvya-btn-secondary"
-                  onClick={() => setShowCategoryModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="sarvya-btn sarvya-btn-primary"
-                >
-                  {actionLoading ? 'Creating...' : 'Create Category'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 3: Add / Edit Item (Domain-Adaptive) */}
-      {showItemModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.4)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1100,
-          padding: '20px'
-        }}>
-          <div className="sarvya-card" style={{ maxWidth: '600px', width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '17px', fontWeight: 700 }}>
-                {editingItem ? 'Edit Item' : 'Add New Item'} ({DOMAIN_LABELS[currentEntity?.domain]})
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowItemModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveItem}>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                <div>
-                  <label className="sarvya-field-label">Title / Name *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Deluxe Sea Villa, Surmai Thali..."
-                    value={itemForm.title}
-                    onChange={(e) => setItemForm({ ...itemForm, title: e.target.value })}
-                    className="sarvya-input"
-                  />
-                </div>
-                <div>
-                  <label className="sarvya-field-label">SKU / Code</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. VILLA-01"
-                    value={itemForm.sku}
-                    onChange={(e) => setItemForm({ ...itemForm, sku: e.target.value })}
-                    className="sarvya-input"
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                <div>
-                  <label className="sarvya-field-label">Category</label>
-                  <select
-                    className="sarvya-select"
-                    value={itemForm.category_id}
-                    onChange={(e) => setItemForm({ ...itemForm, category_id: e.target.value })}
-                  >
-                    <option value="">(Select Category)</option>
-                    {categories.map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="sarvya-field-label">Base Price (₹) *</label>
-                  <input
-                    type="number"
-                    required
-                    step="0.01"
-                    placeholder="e.g. 4500"
-                    value={itemForm.base_price}
-                    onChange={(e) => setItemForm({ ...itemForm, base_price: e.target.value })}
-                    className="sarvya-input"
-                  />
-                </div>
-              </div>
-
-              {/* Domain Specific Fields */}
               {currentEntity?.domain === 'HOSPITALITY' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
                   <div>
                     <label className="sarvya-field-label">Max Adults</label>
                     <input
@@ -1444,7 +1378,7 @@ export default function CatalogInventoryPage() {
               )}
 
               {['DINING', 'RESTAURANT_FOOD'].includes(currentEntity?.domain) && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
                   <div>
                     <label className="sarvya-field-label">Dietary Flag</label>
                     <select
@@ -1482,31 +1416,8 @@ export default function CatalogInventoryPage() {
                 </div>
               )}
 
-              {['RETAIL', 'RETAIL_ECOM'].includes(currentEntity?.domain) && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                  <div>
-                    <label className="sarvya-field-label">Stock Quantity</label>
-                    <input
-                      type="number"
-                      value={itemForm.stock_quantity}
-                      onChange={(e) => setItemForm({ ...itemForm, stock_quantity: e.target.value })}
-                      className="sarvya-input"
-                    />
-                  </div>
-                  <div>
-                    <label className="sarvya-field-label">Tax Rate (%)</label>
-                    <input
-                      type="number"
-                      value={itemForm.tax_rate}
-                      onChange={(e) => setItemForm({ ...itemForm, tax_rate: e.target.value })}
-                      className="sarvya-input"
-                    />
-                  </div>
-                </div>
-              )}
-
               {currentEntity?.domain === 'SERVICES' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
                     <label className="sarvya-field-label">Duration (Minutes)</label>
                     <input
@@ -1528,52 +1439,48 @@ export default function CatalogInventoryPage() {
                 </div>
               )}
 
-              {/* Dynamic Pricing Mode Settings */}
-              <div style={{ marginBottom: '12px', padding: '10px 12px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 'var(--radius-md)' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
-                  <div>
-                    <label className="sarvya-field-label">Pricing Mode</label>
-                    <select
-                      className="sarvya-select"
-                      value={itemForm.pricing_mode || 'PER_UNIT_MOQ'}
-                      onChange={(e) => setItemForm({ ...itemForm, pricing_mode: e.target.value })}
-                    >
-                      <option value="PER_NIGHT">Per Night (Stays)</option>
-                      <option value="PER_SEAT">Per Seat (Classes/Tours)</option>
-                      <option value="PER_SLOT">Per Slot (Appointments)</option>
-                      <option value="PER_UNIT_MOQ">Per Unit / MOQ (Retail/B2B)</option>
-                      <option value="CUSTOM_QUOTE">Custom Quote (Events)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="sarvya-field-label">Unit Label</label>
-                    <input
-                      type="text"
-                      placeholder="night, seat, kg, box..."
-                      value={itemForm.unit_label || ''}
-                      onChange={(e) => setItemForm({ ...itemForm, unit_label: e.target.value })}
-                      className="sarvya-input"
-                    />
-                  </div>
-                  <div>
-                    <label className="sarvya-field-label">Min Order Qty</label>
-                    <input
-                      type="number"
-                      min="1"
-                      value={itemForm.min_order_qty || 1}
-                      onChange={(e) => setItemForm({ ...itemForm, min_order_qty: Number(e.target.value) || 1 })}
-                      className="sarvya-input"
-                    />
-                  </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label className="sarvya-field-label">Pricing Mode</label>
+                  <select
+                    className="sarvya-select"
+                    value={itemForm.pricing_mode || 'PER_UNIT_MOQ'}
+                    onChange={(e) => setItemForm({ ...itemForm, pricing_mode: e.target.value })}
+                  >
+                    <option value="PER_NIGHT">Per Night (Stays)</option>
+                    <option value="PER_SEAT">Per Seat (Classes/Tours)</option>
+                    <option value="PER_SLOT">Per Slot (Appointments)</option>
+                    <option value="PER_UNIT_MOQ">Per Unit / MOQ (Retail/B2B)</option>
+                    <option value="CUSTOM_QUOTE">Custom Quote (Events)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="sarvya-field-label">Unit Label</label>
+                  <input
+                    type="text"
+                    placeholder="night, seat, kg, box..."
+                    value={itemForm.unit_label || ''}
+                    onChange={(e) => setItemForm({ ...itemForm, unit_label: e.target.value })}
+                    className="sarvya-input"
+                  />
+                </div>
+                <div>
+                  <label className="sarvya-field-label">Min Order Qty</label>
+                  <input
+                    type="number"
+                    min="1"
+                    value={itemForm.min_order_qty || 1}
+                    onChange={(e) => setItemForm({ ...itemForm, min_order_qty: Number(e.target.value) || 1 })}
+                    className="sarvya-input"
+                  />
                 </div>
               </div>
 
-              {/* Item Photo & Multi-Image Gallery */}
-              <div style={{ marginBottom: '14px', padding: '12px', background: 'var(--bg-app)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}>
+              <div style={{ padding: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <label className="sarvya-field-label" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <Image size={14} color="#059669" />
-                    <span>Item Gallery Photos (Primary + Carousel)</span>
+                    <span>Item Gallery Photos</span>
                   </label>
                   {itemForm.image_url && (
                     <button
@@ -1586,16 +1493,14 @@ export default function CatalogInventoryPage() {
                   )}
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center', marginBottom: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
                   {itemForm.image_url && (
-                    <div style={{ width: '48px', height: '48px', borderRadius: 'var(--radius-sm)', overflow: 'hidden', border: '1px solid var(--border-color)', flexShrink: 0, background: '#FFFFFF' }}>
-                      <img
-                        src={itemForm.image_url}
-                        alt="Item preview"
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        onError={(e) => { e.target.style.display = 'none'; }}
-                      />
-                    </div>
+                    <img
+                      src={itemForm.image_url}
+                      alt="Item preview"
+                      style={{ width: '40px', height: '40px', borderRadius: '6px', objectFit: 'cover', border: '1px solid #E2E8F0', flexShrink: 0 }}
+                      onError={(e) => { e.target.style.display = 'none'; }}
+                    />
                   )}
                   <input
                     type="text"
@@ -1606,10 +1511,10 @@ export default function CatalogInventoryPage() {
                     style={{ flex: 1, fontSize: '12px' }}
                   />
                   <label style={{
-                    padding: '6px 12px',
-                    background: uploadingItemImage ? '#9CA3AF' : 'var(--primary-color, #2F5219)',
+                    padding: '6px 10px',
+                    background: uploadingItemImage ? '#9CA3AF' : '#0F172A',
                     color: '#FFFFFF',
-                    borderRadius: 'var(--radius-sm)',
+                    borderRadius: '6px',
                     fontSize: '12px',
                     fontWeight: 600,
                     cursor: uploadingItemImage ? 'not-allowed' : 'pointer',
@@ -1668,94 +1573,41 @@ export default function CatalogInventoryPage() {
                   </div>
                 )}
               </div>
+            </AccordionDetails>
+          </Accordion>
+        </form>
+      </Drawer>
 
-              <div style={{ marginBottom: '18px' }}>
-                <label className="sarvya-field-label">Short Description</label>
-                <textarea
-                  rows={3}
-                  placeholder="Highlights visible to guest on WhatsApp card and digital menu..."
-                  value={itemForm.short_description}
-                  onChange={(e) => setItemForm({ ...itemForm, short_description: e.target.value })}
-                  className="sarvya-textarea"
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  className="sarvya-btn sarvya-btn-secondary"
-                  onClick={() => setShowItemModal(false)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="sarvya-btn sarvya-btn-primary"
-                >
-                  {actionLoading ? 'Saving...' : editingItem ? 'Update Item' : 'Save Item'}
-                </button>
-              </div>
-            </form>
-          </div>
+      {/* MODAL 4: Daily Inventory & Tariff Matrix */}
+      <Modal
+        isOpen={Boolean(showInventoryModal && inventoryItem)}
+        onClose={() => setShowInventoryModal(false)}
+        title={inventoryItem ? `Daily Availability: ${inventoryItem.title}` : 'Daily Availability'}
+        subtitle={inventoryItem ? `Base Rate: ₹${Number(inventoryItem.base_price || 0).toLocaleString('en-IN')} / night` : ''}
+        size="lg"
+      >
+        <div style={{ marginBottom: '16px' }}>
+          <DataTable
+            density="compact"
+            columns={inventoryMatrixColumns}
+            data={inventoryMatrix.slice(0, 14)}
+            rows={inventoryMatrix.slice(0, 14)}
+            pagination={false}
+            emptyTitle="No Daily Rates"
+            emptyMessage="No availability records found for this period."
+          />
         </div>
-      )}
 
-      {/* MODAL 4: Daily Inventory & Tariff Matrix Drawer */}
-      {showInventoryModal && inventoryItem && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.4)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1100,
-          padding: '20px'
-        }}>
-          <div className="sarvya-card" style={{ maxWidth: '680px', width: '100%', maxHeight: '85vh', overflowY: 'auto', padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: 700 }}>
-                  Daily Availability & Seasonal Rates: {inventoryItem.title}
-                </h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  Base Rate: ₹{Number(inventoryItem.base_price || 0).toLocaleString('en-IN')} / night
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowInventoryModal(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div style={{ marginBottom: '16px' }}>
-              <DataTable
-                density="compact"
-                columns={inventoryMatrixColumns}
-                data={inventoryMatrix.slice(0, 14)}
-                rows={inventoryMatrix.slice(0, 14)}
-                pagination={false}
-                emptyTitle="No Daily Rates"
-                emptyMessage="No availability records found for this period."
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="sarvya-btn sarvya-btn-secondary"
-                onClick={() => setShowInventoryModal(false)}
-              >
-                Close Calendar
-              </button>
-            </div>
-          </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            type="button"
+            className="sarvya-btn sarvya-btn-secondary"
+            onClick={() => setShowInventoryModal(false)}
+          >
+            Close Calendar
+          </button>
         </div>
-      )}
+      </Modal>
       {/* 8-Sector Industry Blueprints Modal */}
       <IndustryBlueprintsModal
         isOpen={showBlueprintsModal}

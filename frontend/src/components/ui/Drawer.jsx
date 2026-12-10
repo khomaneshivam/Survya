@@ -1,84 +1,108 @@
-import React, { useEffect } from 'react';
-import { X } from 'lucide-react';
+import React from 'react';
+import {
+  Drawer as MuiDrawer,
+  Box,
+  IconButton,
+  Typography,
+  Divider
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 
 /**
- * Slide-over detail drawer for CRM records, message dossiers, and node inspectors.
+ * Slide-over MUI Drawer wrapper for CRM records, edit forms, and inspectors.
  */
 export default function Drawer({
   isOpen,
   open,
   onClose,
+  eyebrow,
   title,
   subtitle,
   headerActions,
   footer,
   width = '480px',
+  anchor = 'right',
+  stackIndex = 0,
   children
 }) {
   const show = Boolean(isOpen !== undefined ? isOpen : open);
 
-  useEffect(() => {
-    if (!show) return;
-    function onKeyDown(e) {
-      if (e.key === 'Escape' && onClose) {
-        onClose();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [show, onClose]);
-
-  if (!show) return null;
-
   return (
-    <div
-      className="sarvya-drawer-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && onClose) onClose();
+    <MuiDrawer
+      anchor={anchor}
+      open={show}
+      onClose={onClose}
+      aria-label={title || 'Details panel'}
+      sx={{ zIndex: (theme) => theme.zIndex.drawer + stackIndex * 20 }}
+      slotProps={{
+        paper: {
+          sx: {
+            width: { xs: '100vw', sm: width },
+            maxWidth: '100vw',
+            display: 'flex',
+            flexDirection: 'column',
+            bgcolor: 'background.paper',
+            borderLeft: '1px solid #E2E8F0'
+          }
+        }
       }}
-      role="presentation"
     >
-      <aside
-        className="sarvya-drawer-panel"
-        style={{ width: `min(${width}, 100vw)` }}
-        aria-label={title || 'Details panel'}
+      <Box
+        sx={{
+          px: 2.5,
+          py: 1.75,
+          borderBottom: '1px solid #E2E8F0',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1.5,
+          flexShrink: 0
+        }}
       >
-        <div className="sarvya-dialog-header">
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{ fontSize: '15.5px', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {title}
-            </h3>
-            {subtitle && (
-              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                {subtitle}
-              </div>
-            )}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {headerActions}
-            <button
-              type="button"
-              className="sarvya-btn sarvya-btn-ghost sarvya-btn-sm"
-              onClick={onClose}
-              aria-label="Close panel"
-              style={{ padding: '6px' }}
-            >
-              <X size={17} />
-            </button>
-          </div>
-        </div>
+        <Box className="enterprise-drawer-copy" sx={{ minWidth: 0 }}>
+          {eyebrow && <span className="enterprise-eyebrow">{eyebrow}</span>}
+          <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700, fontSize: '15.5px', color: 'text.primary' }}>
+            {title}
+          </Typography>
+          {subtitle && (
+            <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mt: 0.25 }}>
+              {subtitle}
+            </Typography>
+          )}
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+          {headerActions}
+          {onClose && (
+            <IconButton size="small" onClick={onClose} aria-label="Close panel">
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          )}
+        </Box>
+      </Box>
 
-        <div className="sarvya-dialog-body">
-          {children}
-        </div>
+      <Box sx={{ flex: 1, overflowY: 'auto', p: 2.5 }}>
+        {children}
+      </Box>
 
-        {footer && (
-          <div className="sarvya-dialog-footer">
+      {footer && (
+        <>
+          <Divider />
+          <Box
+            sx={{
+              px: 2.5,
+              py: 1.5,
+              bgcolor: '#F8FAFC',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'flex-end',
+              gap: 1,
+              flexShrink: 0
+            }}
+          >
             {footer}
-          </div>
-        )}
-      </aside>
-    </div>
+          </Box>
+        </>
+      )}
+    </MuiDrawer>
   );
 }
-

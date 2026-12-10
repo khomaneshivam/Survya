@@ -23,6 +23,7 @@ import {
   Users
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import {
   Badge,
   Button,
@@ -38,7 +39,9 @@ import {
   PageHeader,
   PastelBarChart,
   SearchInput,
-  Tabs
+  Tabs,
+  uiToast,
+  uiConfirm
 } from '../components/ui';
 import PhoneMockup from '../components/PhoneMockup';
 import TemplateBuilderModal from '../components/TemplateBuilderModal';
@@ -67,10 +70,7 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
   const apiCall = useCallback(async (method, path, body = null) => {
     const res = await fetch(`/api${path}`, {
       method,
-      headers: {
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      },
+      headers: getAuthHeaders(token, body ? { 'Content-Type': 'application/json' } : {}),
       ...(body ? { body: JSON.stringify(body) } : {})
     });
     const data = await res.json();
@@ -192,7 +192,7 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
     if (!line?.id) return;
     setReconnectingId(line.id);
     try {
-      const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+      const headers = getAuthHeaders(token, { 'Content-Type': 'application/json' });
       const res = await fetch(`/api/v1/whatsapp/lines/${encodeURIComponent(line.id)}/reconnect`, {
         method: 'POST',
         credentials: 'include',
@@ -201,13 +201,13 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) {
-        alert(data.message || 'Failed to reconnect WhatsApp line.');
+        uiToast(data.message || 'Failed to reconnect WhatsApp line.', 'error');
         return;
       }
       dispatchWhatsAppLinesChanged({ action: 'reconnected', lineId: line.id });
       await loadAll();
     } catch (err) {
-      alert(err.message || 'Failed to reconnect WhatsApp line.');
+      uiToast(err.message || 'Failed to reconnect WhatsApp line.', 'error');
     } finally {
       setReconnectingId(null);
     }
@@ -219,19 +219,25 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
       await apiCall('POST', '/templates/sync', {});
       await loadAll();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to sync templates from Meta.');
+      uiToast(err.response?.data?.message || 'Failed to sync templates from Meta.', 'error');
     } finally {
       setSyncing(false);
     }
   };
 
   const handleDeleteTemplate = async (tpl) => {
-    if (!window.confirm(`Remove template "${tpl.name}" from SARVYA Connect?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Remove Template?',
+      message: `Remove template "${tpl.name}" from SARVYA Connect?`,
+      confirmLabel: 'Remove',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       await apiCall('DELETE', `/templates/${tpl.id}`);
       await loadAll();
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to delete template.');
+      uiToast(err.response?.data?.message || 'Failed to delete template.', 'error');
     }
   };
 
@@ -245,7 +251,7 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
         setBuilderOpen(true);
       }
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to clone template.');
+      uiToast(err.response?.data?.message || 'Failed to clone template.', 'error');
     }
   };
 
@@ -538,7 +544,15 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
           value={accountsData.activeLinesCount ?? (Array.isArray(accountsData.accounts)
             ? accountsData.accounts.filter((a) => isLineActive(a)).length
             : (accountsData.connected ? 1 : 0))}
-          subtitle={accountsData.connected ? 'Meta Cloud API Live' : 'Not Connected'}
+          subtitle={
+            accountsData.connectionMode === 'ENV_FALLBACK'
+              ? 'Platform Fallback (.env)'
+              : accountsData.connectionMode === 'SANDBOX'
+                ? 'Sandbox Simulation'
+                : accountsData.connected
+                  ? 'Meta Cloud API Live'
+                  : 'Not Connected'
+          }
           icon={ShieldCheck}
           accentTone="green"
           loading={loading}
@@ -757,9 +771,9 @@ export default function SarvyaConnectPage({ onNavigate, currentUser }) {
           <FilterBar>
             <SearchInput
               value={tplSearch}
-              onChange={setTplSearch}
+              onChange={(e) => setTplSearch(e.target.value)}
               placeholder="Search template name or body text..."
-              ariaLabel="Search WhatsApp templates"
+              aria-label="Search WhatsApp templates"
             />
             <select
               aria-label="Filter by template status"

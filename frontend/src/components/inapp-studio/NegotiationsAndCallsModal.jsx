@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Modal, Button, Badge, Skeleton, DataTable } from '../ui';
+import { Modal, Button, Badge, Skeleton, DataTable, uiToast } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import {
   PhoneCall,
@@ -49,7 +49,7 @@ export default function NegotiationsAndCallsModal({
         loadData();
       }
     } catch (err) {
-      alert(err.message || 'Error updating call');
+      uiToast(err.message || 'Error updating call', 'error');
     }
   }, [token, toast, loadData]);
 

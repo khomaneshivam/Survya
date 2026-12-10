@@ -110,30 +110,30 @@ export default function AdminOverviewTab({
         <KpiCard
           title="Active Accounts"
           value={users.filter((u) => u.status === 'ACTIVE' && u.delete_status !== 1).length}
-          subtext={`Total accounts: ${users.length}`}
+          meta={`Total accounts: ${users.length}`}
           icon={Users}
-          color="#0284c7"
+          accentTone="blue"
         />
         <KpiCard
           title="Registered WABA Lines"
           value={phoneNumbers.length}
-          subtext={`${phoneNumbers.filter((p) => p.quality_rating === 'GREEN').length} lines healthy (GREEN)`}
+          meta={`${phoneNumbers.filter((p) => p.quality_rating === 'GREEN').length} lines healthy (GREEN)`}
           icon={Smartphone}
-          color="#10b981"
+          accentTone="green"
         />
         <KpiCard
           title="Broadcast Campaigns"
           value={overview?.totalCampaigns ?? 0}
-          subtext={`${overview?.completedCampaigns ?? 0} completed successfully`}
+          meta={`${overview?.completedCampaigns ?? 0} completed successfully`}
           icon={Activity}
-          color="#8b5cf6"
+          accentTone="purple"
         />
         <KpiCard
           title="Database Engine"
           value={telemetry?.dbEngine || 'MySQL 8.4'}
-          subtext={`${telemetry?.dbName || 'whatsapp_bulk_db'} : ${telemetry?.dbPort || 3306}`}
+          meta={`${telemetry?.dbName || 'whatsapp_bulk_db'} : ${telemetry?.dbPort || 3306}`}
           icon={Database}
-          color="#f59e0b"
+          accentTone="taupe"
         />
       </div>
 
@@ -163,21 +163,21 @@ export default function AdminOverviewTab({
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Server Runtime</span>
                 <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {telemetry ? `${telemetry.nodeVersion} (${telemetry.platform} ${telemetry.arch})` : 'Node.js (Detecting...)'}
+                  {telemetry ? `${telemetry.nodeVersion} (${telemetry.platform} ${telemetry.arch})` : 'Loading runtime...'}
                 </span>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Process Uptime</span>
                 <span style={{ fontWeight: 600, color: '#16a34a' }}>
-                  {telemetry ? formatUptime(telemetry.uptimeSeconds) : 'Calculating...'}
+                  {telemetry ? formatUptime(telemetry.uptimeSeconds) : 'Loading uptime...'}
                 </span>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Memory Consumption (RSS)</span>
                 <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {telemetry?.memoryUsageMb ? `${telemetry.memoryUsageMb.rss} MB (Heap: ${telemetry.memoryUsageMb.heapUsed}/${telemetry.memoryUsageMb.heapTotal} MB)` : 'Measuring...'}
+                  {telemetry?.memoryUsageMb ? `${telemetry.memoryUsageMb.rss} MB (Heap: ${telemetry.memoryUsageMb.heapUsed}/${telemetry.memoryUsageMb.heapTotal} MB)` : 'Loading memory metrics...'}
                 </span>
               </div>
 

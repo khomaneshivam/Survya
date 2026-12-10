@@ -29,7 +29,7 @@ export default function PublicExperiencePage({
   const [stateData, setStateData] = useState({});
 
   usePageMeta({
-    title: experience?.name || experience?.title || 'Survya Chat Experience',
+    title: experience?.name || experience?.title || 'SARVYA Chat Experience',
     description: experience?.description || 'Interactive Mobile Concierge Experience',
     noindex: true,
     manifestUrl: (!isPreview && slug) ? `/api/v1/public/x/${slug}/manifest.webmanifest` : null,

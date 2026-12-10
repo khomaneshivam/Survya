@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { getAuthHeaders } from '../utils/apiAuth';
 import PhoneMockup from '../components/PhoneMockup';
 import { 
   Send, 
@@ -31,7 +32,7 @@ import {
 } from 'lucide-react';
 import { formatIndianDateTime, formatIndianTime, getIndianCurrentInputString } from '../utils/indianTime';
 import AddPhoneNumberModal from '../components/AddPhoneNumberModal';
-import { DataTable, HelpTip } from '../components/ui';
+import { DataTable, HelpTip, uiToast, uiConfirm } from '../components/ui';
 
 export default function BroadcastPage() {
   const { token } = useAuth();
@@ -43,6 +44,7 @@ export default function BroadcastPage() {
   const [campaignName, setCampaignName] = useState('');
   const [phoneNumbers, setPhoneNumbers] = useState([]);
   const [selectedPhoneId, setSelectedPhoneId] = useState('');
+  const [wabaMeta, setWabaMeta] = useState(null);
   const [step1Errors, setStep1Errors] = useState({});
   const [showAddPhoneModal, setShowAddPhoneModal] = useState(false);
   const [templates, setTemplates] = useState([]);
@@ -237,7 +239,7 @@ export default function BroadcastPage() {
 
   async function loadData() {
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const headers = getAuthHeaders(token);
       
       // Load templates
       const tmplRes = await fetch('/api/broadcast/templates', { headers });
@@ -250,18 +252,20 @@ export default function BroadcastPage() {
         }
       }
 
-      // Load registered sender phones
+      // Load registered sender phones (scoped to active workspace)
       let phonesData = null;
       try {
-        let phonesRes = await fetch('/api/phone-numbers', { headers });
-        if (!phonesRes.ok) phonesRes = await fetch('/api/admin/phone-numbers', { headers });
+        let phonesRes = await fetch('/api/phone-numbers?activeOnly=true', { headers });
+        if (!phonesRes.ok) phonesRes = await fetch('/api/admin/phone-numbers?activeOnly=true', { headers });
         if (phonesRes.ok) phonesData = await phonesRes.json();
       } catch (pErr) {
         console.warn('Phone fetch error:', pErr);
       }
-      if (phonesData?.success && phonesData?.data) {
-        setPhoneNumbers(phonesData.data);
-        const def = phonesData.data.find(p => p.is_default) || phonesData.data[0];
+      if (phonesData?.success && Array.isArray(phonesData?.data)) {
+        const activeList = phonesData.data.filter((p) => Number(p.is_active ?? 1) === 1);
+        setPhoneNumbers(activeList);
+        setWabaMeta(phonesData.meta || null);
+        const def = activeList.find(p => p.is_default) || activeList[0];
         if (def && !selectedPhoneId) setSelectedPhoneId(def.phone_number_id || def.id);
       }
 
@@ -301,7 +305,7 @@ export default function BroadcastPage() {
 
   async function loadScheduledQueue() {
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const headers = getAuthHeaders(token);
       const res = await fetch('/api/campaigns', { headers });
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
@@ -314,16 +318,18 @@ export default function BroadcastPage() {
 
   async function handlePhoneAdded(newPhone) {
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
-      let phonesRes = await fetch('/api/phone-numbers', { headers });
-      if (!phonesRes.ok) phonesRes = await fetch('/api/admin/phone-numbers', { headers });
+      const headers = getAuthHeaders(token);
+      let phonesRes = await fetch('/api/phone-numbers?activeOnly=true', { headers });
+      if (!phonesRes.ok) phonesRes = await fetch('/api/admin/phone-numbers?activeOnly=true', { headers });
       const phonesData = await phonesRes.json();
-      if (phonesData?.success && phonesData?.data) {
-        setPhoneNumbers(phonesData.data);
+      if (phonesData?.success && Array.isArray(phonesData?.data)) {
+        const activeList = phonesData.data.filter((p) => Number(p.is_active ?? 1) === 1);
+        setPhoneNumbers(activeList);
+        setWabaMeta(phonesData.meta || null);
         if (newPhone?.phone_number_id || newPhone?.id) {
           setSelectedPhoneId(newPhone.phone_number_id || newPhone.id);
-        } else if (phonesData.data.length > 0) {
-          const def = phonesData.data.find(p => p.is_default) || phonesData.data[0];
+        } else if (activeList.length > 0) {
+          const def = activeList.find(p => p.is_default) || activeList[0];
           setSelectedPhoneId(def.phone_number_id || def.id);
         }
       }
@@ -394,7 +400,7 @@ export default function BroadcastPage() {
 
       const res = await fetch('/api/upload/media', {
         method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+        headers: getAuthHeaders(token),
         body: formData
       });
 
@@ -409,7 +415,7 @@ export default function BroadcastPage() {
       }
       setMediaUploadSuccess(true);
     } catch (err) {
-      alert(`Media upload failed: ${err.message}`);
+      uiToast(`Media upload failed: ${err.message}`, 'error');
     } finally {
       setUploadingMedia(false);
     }
@@ -424,7 +430,7 @@ export default function BroadcastPage() {
     setInspectMessage(null);
     try {
       const res = await fetch(`/api/templates/${encodeURIComponent(inputVal)}`, {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -453,10 +459,7 @@ export default function BroadcastPage() {
     setSyncingMeta(true);
     setSyncFeedback(null);
     try {
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      };
+      const headers = getAuthHeaders(token, { 'Content-Type': 'application/json' });
       const bodyPayload = {};
       if (selectedCategory && selectedCategory !== 'ALL') {
         bodyPayload.category = selectedCategory;
@@ -516,10 +519,7 @@ export default function BroadcastPage() {
 
     setSavingWaba(true);
     try {
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-      };
+      const headers = getAuthHeaders(token, { 'Content-Type': 'application/json' });
       await fetch('/api/settings', {
         method: 'POST',
         headers,
@@ -533,7 +533,7 @@ export default function BroadcastPage() {
       setWabaModalInput('');
       await handleSyncMetaTemplates(cleanWaba);
     } catch (err) {
-      alert('Failed to save WABA ID: ' + err.message);
+      uiToast('Failed to save WABA ID: ' + err.message, 'error');
     } finally {
       setSavingWaba(false);
     }
@@ -554,7 +554,7 @@ export default function BroadcastPage() {
 
       const res = await fetch('/api/upload', {
         method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+        headers: getAuthHeaders(token),
         body: formData
       });
 
@@ -595,7 +595,7 @@ export default function BroadcastPage() {
       }
     } catch (err) {
       console.error('File parse error:', err);
-      alert('Failed to parse file: ' + err.message);
+      uiToast('Failed to parse file: ' + err.message, 'error');
     } finally {
       setParsingFile(false);
     }
@@ -629,15 +629,15 @@ export default function BroadcastPage() {
   async function handleLaunchBroadcast(e) {
     if (e) e.preventDefault();
     if (!file) {
-      alert('Please upload a recipient contact file (CSV/Excel).');
+      uiToast('Please upload a recipient contact file (CSV/Excel).', 'warning');
       return;
     }
     if (!selectedTemplate) {
-      alert('Please select an approved WhatsApp template.');
+      uiToast('Please select an approved WhatsApp template.', 'warning');
       return;
     }
     if (isScheduled && !scheduledTime) {
-      alert('Please specify a future date and time for the scheduled dispatch.');
+      uiToast('Please specify a future date and time for the scheduled dispatch.', 'warning');
       return;
     }
 
@@ -666,7 +666,7 @@ export default function BroadcastPage() {
     try {
       const res = await fetch('/api/broadcast/send', {
         method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+        headers: getAuthHeaders(token),
         body: formData
       });
 
@@ -722,10 +722,7 @@ export default function BroadcastPage() {
       try {
         const tokenRes = await fetch('/api/broadcast/stream-token', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-          }
+          headers: getAuthHeaders(token, { 'Content-Type': 'application/json' })
         });
         if (tokenRes.ok) {
           const tokenData = await tokenRes.json();
@@ -851,10 +848,7 @@ export default function BroadcastPage() {
       setUpdatingThrottle(true);
       await fetch(`/api/campaigns/${activeCampaign}/throttle`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ delayMs: val })
       });
     } catch (e) {
@@ -872,10 +866,7 @@ export default function BroadcastPage() {
         : `/api/campaigns/${activeCampaign}/pause`;
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ delayMs: liveDelay })
       });
       const data = await res.json();
@@ -888,21 +879,27 @@ export default function BroadcastPage() {
           ...prev.slice(0, 50)
         ]);
       } else {
-        alert(data.message || 'Operation failed');
+        uiToast(data.message || 'Operation failed', 'error');
       }
     } catch (e) {
-      alert(e.message);
+      uiToast(e.message || 'Operation failed', 'error');
     }
   }
 
   async function handleCancelCampaign(campaignId) {
     const targetId = campaignId || activeCampaign;
     if (!targetId) return;
-    if (!confirm('Are you sure you want to stop and cancel this broadcast campaign?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Cancel Broadcast Campaign?',
+      message: 'Are you sure you want to stop and cancel this broadcast campaign?',
+      confirmLabel: 'Stop & Cancel',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/campaigns/${targetId}/cancel`, {
         method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success) {
@@ -912,23 +909,28 @@ export default function BroadcastPage() {
           ...prev
         ]);
         loadScheduledQueue();
-        alert('✓ Broadcast campaign has been cancelled.');
+        uiToast('Broadcast campaign has been cancelled.', 'success');
       } else {
-        alert(data.message || 'Failed to cancel campaign');
+        uiToast(data.message || 'Failed to cancel campaign', 'error');
       }
     } catch (e) {
-      alert(e.message);
+      uiToast(e.message || 'Failed to cancel campaign', 'error');
     }
   }
 
   async function handleRunScheduledNow(campaignId) {
     const targetId = campaignId || activeCampaign;
     if (!targetId) return;
-    if (!confirm('Do you want to launch this scheduled campaign immediately right now?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Launch Scheduled Campaign Now?',
+      message: 'Do you want to launch this scheduled campaign immediately right now?',
+      confirmLabel: 'Launch Now'
+    });
+    if (!confirmed) return;
     try {
       const res = await fetch(`/api/campaigns/${targetId}/run-now`, {
         method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -945,7 +947,7 @@ export default function BroadcastPage() {
       connectSSEStream(targetId);
       loadScheduledQueue();
     } catch (e) {
-      alert(e.message);
+      uiToast(e.message || 'Failed to launch scheduled campaign', 'error');
     }
   }
 
@@ -1097,14 +1099,15 @@ export default function BroadcastPage() {
   ];
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', padding: '24px' }}>
+    <div className="app-content-container">
       {/* Page Header */}
-      <div style={{ marginBottom: '18px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <h1 style={{ fontSize: '1.3rem', fontWeight: 700, color: '#171719', margin: 0, letterSpacing: '-0.01em' }}>
-          Broadcast Campaigns
-        </h1>
-        <HelpTip text="Target contact lists with Meta-approved templates, custom variable mapping, and live throttle control." />
-      </div>
+      <header className="workspace-page-title">
+        <div>
+          <h1>WhatsApp campaigns</h1>
+          <p>Prepare your audience, choose a template, and review before sending.</p>
+        </div>
+        <HelpTip text="Use an approved template and an opted-in audience. Preview the mapped fields before scheduling." />
+      </header>
 
       {/* Upcoming Scheduled Broadcasts Queue Banner */}
       {scheduledQueue.length > 0 && (
@@ -1135,73 +1138,28 @@ export default function BroadcastPage() {
         </div>
       )}
 
-      {/* Stepped Progress Indicator */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        background: '#FFFFFF',
-        border: '1px solid var(--border-color)',
-        borderRadius: '12px',
-        padding: '16px 24px',
-        marginBottom: '28px',
-        boxShadow: 'var(--shadow-xs)'
-      }}>
-        {steps.map((st, idx) => {
+      <nav className="campaign-steps" aria-label="Campaign setup steps">
+        {steps.map((st) => {
           const isActive = currentStep === st.number;
           const isDone = currentStep > st.number;
+          const available = st.number === 1 || (st.number === 2 && file) || (st.number === 3 && file && selectedTemplate);
           return (
-            <React.Fragment key={st.number}>
-              <div 
-                onClick={() => {
-                  if (st.number === 1 || (st.number === 2 && file) || (st.number === 3 && file && selectedTemplate)) {
-                    setCurrentStep(st.number);
-                  }
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  cursor: 'pointer'
-                }}
-              >
-                <div style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '50%',
-                  background: isDone ? '#2876B8' : isActive ? 'var(--brand-wa)' : '#EEEEF0',
-                  color: isDone || isActive ? '#FFFFFF' : '#67676B',
-                  fontWeight: 700,
-                  fontSize: '0.85rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: isActive ? '0 0 0 3px rgba(18, 140, 126, 0.15)' : 'none'
-                }}>
-                  {isDone ? <CheckCircle2 size={16} /> : st.number}
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.7rem', fontWeight: 600, color: '#96969C', textTransform: 'uppercase' }}>
-                    Step {st.number}
-                  </div>
-                  <div style={{ fontSize: '0.875rem', fontWeight: 700, color: isActive ? '#171719' : '#67676B' }}>
-                    {st.title}
-                  </div>
-                </div>
-              </div>
-
-              {idx < steps.length - 1 && (
-                <div style={{
-                  flex: 1,
-                  height: '2px',
-                  background: currentStep > st.number ? '#2876B8' : '#E5E5E8',
-                  margin: '0 20px'
-                }} />
-              )}
-            </React.Fragment>
+            <button
+              key={st.number}
+              type="button"
+              disabled={!available}
+              aria-current={isActive ? 'step' : undefined}
+              className={isDone ? 'campaign-step is-done' : 'campaign-step'}
+              onClick={() => setCurrentStep(st.number)}
+            >
+              <span className="campaign-step-index" aria-hidden="true">
+                {isDone ? <CheckCircle2 size={15} /> : st.number}
+              </span>
+              <span>{st.title}</span>
+            </button>
           );
         })}
-      </div>
+      </nav>
 
       {/* Main Form Body & Right Preview Grid */}
       <div className="broadcast-studio-grid">
@@ -1287,28 +1245,53 @@ export default function BroadcastPage() {
                     </button>
                   </div>
                   {phoneNumbers.length === 0 ? (
-                    <div style={{
-                      background: '#F3F6EE',
-                      border: '1px solid #C3D1AC',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px'
-                    }}>
-                      <span style={{ fontSize: '0.78rem', color: '#2F5219', fontWeight: 500 }}>
-                        No WhatsApp line connected yet.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowAddPhoneModal(true)}
-                        className="btn btn-action-green"
-                        style={{ padding: '4px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
-                      >
-                        + Connect Line
-                      </button>
-                    </div>
+                    wabaMeta?.connected && wabaMeta?.mode === 'ENV_FALLBACK' ? (
+                      <div style={{
+                        background: '#ECFDF5',
+                        border: '1px solid #A7F3D0',
+                        borderRadius: '8px',
+                        padding: '8px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px'
+                      }}>
+                        <span style={{ fontSize: '0.78rem', color: '#065F46', fontWeight: 600 }}>
+                          Platform fallback WhatsApp line active (.env).
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAddPhoneModal(true)}
+                          className="btn btn-action-green"
+                          style={{ padding: '4px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                        >
+                          + Connect Dedicated Line
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{
+                        background: '#F3F6EE',
+                        border: '1px solid #C3D1AC',
+                        borderRadius: '8px',
+                        padding: '8px 12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px'
+                      }}>
+                        <span style={{ fontSize: '0.78rem', color: '#2F5219', fontWeight: 500 }}>
+                          No active WhatsApp line connected yet.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setShowAddPhoneModal(true)}
+                          className="btn btn-action-green"
+                          style={{ padding: '4px 10px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                        >
+                          + Connect Line
+                        </button>
+                      </div>
+                    )
                   ) : (
                     <select
                       id="broadcast-sender-line"
@@ -1574,12 +1557,14 @@ export default function BroadcastPage() {
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '16px' }}>
                 <button
                   type="button"
+                  disabled={phoneNumbers.length === 0 && !wabaMeta?.connected}
+                  title={phoneNumbers.length === 0 && !wabaMeta?.connected ? 'Connect an active WhatsApp line first' : undefined}
                   onClick={() => {
                     const nextErrors = {};
                     if (!String(campaignName || '').trim()) {
                       nextErrors.campaignName = 'Please enter a Campaign Name.';
                     }
-                    if (!selectedPhoneId) {
+                    if (!selectedPhoneId && !(phoneNumbers.length === 0 && wabaMeta?.connected)) {
                       nextErrors.selectedPhoneId = 'Please select or connect a WhatsApp Sender Line.';
                     }
                     if (!file) {

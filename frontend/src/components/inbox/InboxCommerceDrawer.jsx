@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { uiToast } from '../ui';
 import {
   CreditCard,
   CheckCircle2,
@@ -142,10 +143,10 @@ export default function InboxCommerceDrawer({
         }
         fetchDrawerContext();
       } else {
-        alert(resData.message || 'Failed to create payment link');
+        uiToast(resData.message || 'Failed to create payment link', 'error');
       }
     } catch (err) {
-      alert('Error: ' + err.message);
+      uiToast('Error: ' + err.message, 'error');
     } finally {
       setSubmittingPay(false);
       setTimeout(() => setFeedback(null), 3000);
@@ -182,10 +183,10 @@ export default function InboxCommerceDrawer({
         setFeedback('Payment recorded successfully!');
         fetchDrawerContext();
       } else {
-        alert(resData.message || 'Failed to record payment');
+        uiToast(resData.message || 'Failed to record payment', 'error');
       }
     } catch (err) {
-      alert('Error: ' + err.message);
+      uiToast('Error: ' + err.message, 'error');
     } finally {
       setSubmittingOffline(false);
       setTimeout(() => setFeedback(null), 3000);

@@ -305,7 +305,7 @@ export default function PublicFormPage({ tenantSlug, formSlug }) {
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', fontSize: '11.5px', color: '#94A3B8', marginTop: '4px' }}>
-            <ShieldCheck size={13} /> Secured by Survya
+            <ShieldCheck size={13} /> Secured by SARVYA
           </div>
         </form>
       </div>

@@ -230,6 +230,14 @@ export default function LoginPage({ onSwitchToRegister, onBackToLanding }) {
               Create account
             </button>
           </div>
+
+          <div style={{ marginTop: '12px', display: 'flex', justifyContent: 'center', gap: '14px', fontSize: '11.5px', color: 'var(--text-muted)' }}>
+            <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>Privacy Policy</a>
+            <span>·</span>
+            <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>Terms of Service</a>
+            <span>·</span>
+            <a href="/refund-policy" target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>Refund Policy</a>
+          </div>
         </CardBody>
       </Card>
 

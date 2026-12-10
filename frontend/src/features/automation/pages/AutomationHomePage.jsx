@@ -18,6 +18,7 @@ import {
   MoreVertical
 } from 'lucide-react';
 import { Badge, Button } from '../../../components/ui/Primitives';
+import { uiConfirm } from '../../../components/ui';
 
 export function AutomationHomePage({
   automations = [],
@@ -657,8 +658,14 @@ export function AutomationHomePage({
                         {/* Delete */}
                         <button
                           type="button"
-                          onClick={() => {
-                            if (window.confirm(`Are you sure you want to delete "${item.name}"?`)) {
+                          onClick={async () => {
+                            const confirmed = await uiConfirm({
+                              title: 'Delete Automation?',
+                              message: `Are you sure you want to delete "${item.name}"?`,
+                              confirmLabel: 'Delete',
+                              tone: 'error'
+                            });
+                            if (confirmed) {
                               onDeleteAutomation(item.id);
                             }
                           }}

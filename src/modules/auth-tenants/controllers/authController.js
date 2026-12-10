@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { config, db, timeUtil, resolvePermissionsForUser, entitlementService, writeAuditLog } from "../../../shared/index.js";
+import { config, db, timeUtil, resolvePermissionsForUser, normalizeAbacRole, normalizeSubjectAttributes, entitlementService, writeAuditLog } from "../../../shared/index.js";
 import { crmPipelineService } from "../../crm-inbox/index.js";
 import domainProfileService from "../services/domainProfileService.js";
 import { metaWhatsAppService } from "../../whatsapp/index.js";
@@ -14,15 +14,30 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
   const resolvedTenantId = user.tenant_id ? Number(user.tenant_id) : 1;
   let workspaceRole = defaultWorkspaceRole || ((user.role === "ADMIN" || user.role === "SUPER_ADMIN") ? "OWNER" : "USER");
   let permissionOverrides = null;
+  let memberAttributes = null;
+  let hasMembership = false;
   try {
-    const mem = db.prepare(`
-      SELECT role, role_permissions_json FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?
-    `).get(user.id, resolvedTenantId);
+    let mem = null;
+    try {
+      mem = db.prepare(`
+        SELECT role, role_permissions_json, attributes_json FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?
+      `).get(user.id, resolvedTenantId);
+    } catch (_) {
+      mem = db.prepare(`
+        SELECT role, role_permissions_json FROM tenant_user_memberships WHERE user_id = ? AND tenant_id = ?
+      `).get(user.id, resolvedTenantId);
+    }
+    if (mem) hasMembership = true;
     if (mem?.role) workspaceRole = String(mem.role).toUpperCase();
     if (mem?.role_permissions_json) {
       permissionOverrides = typeof mem.role_permissions_json === "string"
         ? JSON.parse(mem.role_permissions_json)
         : mem.role_permissions_json;
+    }
+    if (mem?.attributes_json) {
+      memberAttributes = typeof mem.attributes_json === "string"
+        ? JSON.parse(mem.attributes_json)
+        : mem.attributes_json;
     }
   } catch (_) {}
 
@@ -56,9 +71,15 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
   const permissions = resolvePermissionsForUser({
     role: user.role,
     workspace_role: workspaceRole,
+    is_platform_admin: isPlatformAdminFlag
+  }, permissionOverrides);
+  const canonicalRole = normalizeAbacRole(workspaceRole, {
+    ...user,
     is_platform_admin: isPlatformAdminFlag,
-    overrides: permissionOverrides
+    has_membership: hasMembership,
+    workspace_role: workspaceRole
   });
+  const attributes = normalizeSubjectAttributes(user, memberAttributes);
 
   return {
     id: user.id,
@@ -67,7 +88,9 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
     phone: user.phone,
     role: user.role,
     workspace_role: workspaceRole,
+    canonical_role: canonicalRole,
     permissions,
+    attributes,
     is_platform_admin: isPlatformAdminFlag,
     is_workspace_admin: isWorkspaceAdminFlag,
     status: user.status,
@@ -104,7 +127,7 @@ function generateToken(user) {
  */
 async function register(req, res) {
   try {
-    const { name, email, phone, password, domain, businessName } = req.body || {};
+    const { name, email, phone, password, domain, businessName, acceptedTerms, termsAccepted } = req.body || {};
 
     if (!name || !String(name).trim()) {
       return res.status(400).json({ success: false, message: "Full Name is required." });
@@ -114,6 +137,10 @@ async function register(req, res) {
     }
     if (!password || String(password).length < 8) {
       return res.status(400).json({ success: false, message: "Password must be at least 8 characters long." });
+    }
+    const consentFlag = acceptedTerms !== undefined ? acceptedTerms : termsAccepted;
+    if (consentFlag !== true && consentFlag !== "true" && consentFlag !== 1) {
+      return res.status(400).json({ success: false, message: "Please accept the Terms of Service and Privacy Policy to create an account." });
     }
 
     const selectedDomain = domain ? domainProfileService.normalizeDomainCode(domain, null) : "HOSPITALITY";
@@ -231,7 +258,7 @@ async function register(req, res) {
       action: "AUTH_REGISTER",
       entityType: "USER",
       entityId: userId,
-      metadata: { email: cleanEmail, domain: selectedDomain },
+      metadata: { email: cleanEmail, domain: selectedDomain, acceptedTerms: true, termsAcceptedAt: new Date().toISOString() },
       ipAddress: req.ip || null
     });
 

@@ -167,6 +167,78 @@ function getActiveCredentials() {
 }
 
 /**
+ * Single authoritative WABA workspace readiness summary shared across Topbar,
+ * Broadcast, Settings, Connect, and Admin telemetry.
+ */
+function resolveWorkspaceWabaState(tenantId = 1) {
+  const numericTenantId = Number(tenantId) || 1;
+  let allLines = [];
+  let isSandbox = false;
+
+  if (db) {
+    try {
+      allLines = db.prepare(`
+        SELECT *
+        FROM waba_phone_numbers
+        WHERE COALESCE(tenant_id, 1) = ?
+          AND COALESCE(delete_status, 0) = 0
+          AND deleted_at IS NULL
+          AND UPPER(COALESCE(status, '')) <> 'REMOVED'
+        ORDER BY is_default DESC, COALESCE(is_active, 1) DESC, id ASC
+      `).all(numericTenantId);
+    } catch (_) {}
+
+    try {
+      const tRow = db.prepare("SELECT is_sandbox FROM tenants WHERE id = ? LIMIT 1").get(numericTenantId);
+      isSandbox = Number(tRow?.is_sandbox || 0) === 1;
+    } catch (_) {}
+  }
+
+  const isLineActive = (line) => {
+    if (!line) return false;
+    if (line.is_active !== undefined && line.is_active !== null && Number(line.is_active) === 0) return false;
+    if (line.active_status !== undefined && line.active_status !== null && Number(line.active_status) === 0) return false;
+    const st = String(line.status || "").toUpperCase();
+    return !["DISCONNECTED", "REMOVED", "INACTIVE"].includes(st);
+  };
+
+  const activeLines = allLines.filter(isLineActive);
+  const defaultLine = activeLines.find((l) => Number(l.is_default) === 1) || activeLines[0] || null;
+  const allowGlobalFallback = numericTenantId === 1 && allLines.length === 0;
+  let fallbackToken = allowGlobalFallback ? (getSetting("WHATSAPP_API_TOKEN") || config.WHATSAPP_API_TOKEN) : "";
+  if (fallbackToken && (fallbackToken.length < 50 || fallbackToken.startsWith("EAAX_") || fallbackToken.includes("placeholder") || fallbackToken === "your_whatsapp_cloud_api_access_token_here")) {
+    fallbackToken = config.WHATSAPP_API_TOKEN || "";
+  }
+  const fallbackPhoneId = allowGlobalFallback ? (getSetting("WHATSAPP_PHONE_NUMBER_ID") || config.WHATSAPP_PHONE_NUMBER_ID || "") : "";
+  const hasFallbackCredentials = Boolean(allowGlobalFallback && fallbackToken && fallbackToken.length >= 50 && fallbackPhoneId);
+
+  let mode = "DISCONNECTED";
+  if (isSandbox) {
+    mode = "SANDBOX";
+  } else if (activeLines.length > 0) {
+    mode = "MANAGED_LINE";
+  } else if (hasFallbackCredentials) {
+    mode = "ENV_FALLBACK";
+  }
+
+  return {
+    tenantId: numericTenantId,
+    mode,
+    isSandbox,
+    connected: activeLines.length > 0 || hasFallbackCredentials || isSandbox,
+    hasToken: Boolean(
+      activeLines.some((l) => Boolean(resolveLineAccessToken(l, { tenantId: numericTenantId }))) ||
+      hasFallbackCredentials
+    ),
+    activeLinesCount: activeLines.length,
+    registeredLinesCount: allLines.length,
+    defaultLine,
+    activeLines,
+    lines: allLines
+  };
+}
+
+/**
  * Resolves full credentials (token & phoneNumberId) by merging customCredentials,
  * line-specific permanent tokens in waba_phone_numbers, and global active credentials.
  * Guarantees that passing partial customCredentials (e.g. { phoneNumberId }) NEVER
@@ -2110,6 +2182,7 @@ export {
   resolveMetaAppSecret,
   resolveLineAccessToken,
   getActiveCredentials,
+  resolveWorkspaceWabaState,
   resolveCredentials,
   testConnection,
   ensureWabaSubscribedApp,
@@ -2141,6 +2214,7 @@ export default {
   resolveMetaAppSecret,
   resolveLineAccessToken,
   getActiveCredentials,
+  resolveWorkspaceWabaState,
   resolveCredentials,
   testConnection,
   ensureWabaSubscribedApp,

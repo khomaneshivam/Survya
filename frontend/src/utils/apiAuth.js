@@ -48,3 +48,12 @@ export async function fetchWithAuth(url, options = {}, overrideToken) {
   });
 }
 
+export function formatContactIdentifier(rawPhone) {
+  const s = String(rawPhone || '').trim();
+  if (!s) return 'Unknown Contact';
+  const webMatch = s.match(/^inapp_(\d+)$/i);
+  if (webMatch) return `Web Chat #${webMatch[1]}`;
+  if (/^webchat_/i.test(s)) return s;
+  return s.startsWith('+') ? s : `+${s}`;
+}
+

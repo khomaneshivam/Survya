@@ -9,7 +9,9 @@ import {
   Modal,
   KpiCard,
   Skeleton,
-  DataTable
+  DataTable,
+  uiToast,
+  uiConfirm
 } from '../ui';
 import {
   Server,
@@ -151,17 +153,23 @@ export default function JobQueueMonitor({ token, toast }) {
         if (toast) toast(data.message || `Job #${jobId} retried`);
         refreshAll();
       } else {
-        alert(data.message || 'Retry failed');
+        uiToast(data.message || 'Retry failed', 'error');
       }
     } catch (err) {
-      alert(err.message);
+      uiToast(err.message || 'Retry failed', 'error');
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleCancelJob = async (jobId) => {
-    if (!window.confirm(`Cancel pending job #${jobId}?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Cancel Pending Job?',
+      message: `Cancel pending job #${jobId}?`,
+      confirmLabel: 'Cancel Job',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       setActionLoading(true);
       const res = await fetch(`/api/v1/admin/queue/jobs/${jobId}/cancel`, {
@@ -174,14 +182,20 @@ export default function JobQueueMonitor({ token, toast }) {
         refreshAll();
       }
     } catch (err) {
-      alert(err.message);
+      uiToast(err.message || 'Cancel failed', 'error');
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleDeleteJob = async (jobId) => {
-    if (!window.confirm(`Permanently delete job #${jobId}?`)) return;
+    const confirmed = await uiConfirm({
+      title: 'Delete Job Permanently?',
+      message: `Permanently delete job #${jobId}?`,
+      confirmLabel: 'Delete Job',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       setActionLoading(true);
       const res = await fetch(`/api/v1/admin/queue/jobs/${jobId}`, {
@@ -194,7 +208,7 @@ export default function JobQueueMonitor({ token, toast }) {
         refreshAll();
       }
     } catch (err) {
-      alert(err.message);
+      uiToast(err.message || 'Delete failed', 'error');
     } finally {
       setActionLoading(false);
     }
@@ -217,7 +231,13 @@ export default function JobQueueMonitor({ token, toast }) {
   };
 
   const handlePurge = async () => {
-    if (!window.confirm('Purge completed and cancelled jobs older than 7 days?')) return;
+    const confirmed = await uiConfirm({
+      title: 'Purge Old Queue Jobs?',
+      message: 'Purge completed and cancelled jobs older than 7 days?',
+      confirmLabel: 'Purge Jobs',
+      tone: 'error'
+    });
+    if (!confirmed) return;
     try {
       setActionLoading(true);
       const res = await fetch('/api/v1/admin/queue/purge', {
@@ -231,7 +251,7 @@ export default function JobQueueMonitor({ token, toast }) {
         refreshAll();
       }
     } catch (err) {
-      alert(err.message);
+      uiToast(err.message || 'Purge failed', 'error');
     } finally {
       setActionLoading(false);
     }

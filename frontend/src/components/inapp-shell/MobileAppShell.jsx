@@ -338,18 +338,20 @@ export default function MobileAppShell({
       ];
 
   return (
-    <div style={{ minHeight: '100dvh', width: '100%', background: '#E2E8F0', display: 'flex', justifyContent: 'center', overflowX: 'hidden' }}>
+    <div style={{ minHeight: isPreview ? '100%' : '100dvh', height: isPreview ? '100%' : undefined, width: '100%', background: '#E2E8F0', display: 'flex', justifyContent: 'center', overflowX: 'hidden', transform: isPreview ? 'translateZ(0)' : undefined }}>
       <div
         style={{
           width: '100%',
           maxWidth: '430px',
-          minHeight: '100dvh',
+          minHeight: isPreview ? '100%' : '100dvh',
+          height: isPreview ? '100%' : undefined,
           background: secondaryColor,
           display: 'flex',
           flexDirection: 'column',
           position: 'relative',
           boxShadow: '0 0 36px rgba(15,23,42,0.14)',
-          overflowX: 'hidden'
+          overflowX: 'hidden',
+          overflowY: isPreview ? 'auto' : undefined
         }}
       >
         {/* Top Mobile Shell Bar */}

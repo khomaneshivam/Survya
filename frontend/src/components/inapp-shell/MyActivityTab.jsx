@@ -86,7 +86,7 @@ export default function MyActivityTab({
               type="tel"
               value={lookupPhone}
               onChange={(e) => setLookupPhone(e.target.value)}
-              placeholder="Lookup past bookings by phone..."
+              placeholder={domainCfg.isStorefront ? 'Enter phone number to track orders...' : 'Enter phone number to track bookings...'}
               style={{ width: '100%', padding: '8px 10px 8px 30px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', boxSizing: 'border-box' }}
             />
           </div>

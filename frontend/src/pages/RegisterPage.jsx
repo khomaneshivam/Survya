@@ -64,6 +64,7 @@ export default function RegisterPage({ onSwitchToLogin, onBackToLanding }) {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -91,6 +92,10 @@ export default function RegisterPage({ onSwitchToLogin, onBackToLanding }) {
       setError('Password must be at least 8 characters long.');
       return;
     }
+    if (!acceptedTerms) {
+      setError('Please accept the Terms of Service and Privacy Policy to continue.');
+      return;
+    }
     setLoading(true);
     try {
       await register({
@@ -99,7 +104,8 @@ export default function RegisterPage({ onSwitchToLogin, onBackToLanding }) {
         domain,
         email,
         phone,
-        password
+        password,
+        acceptedTerms: true
       });
     } catch (err) {
       setError(err.message || 'Registration failed.');
@@ -312,7 +318,36 @@ export default function RegisterPage({ onSwitchToLogin, onBackToLanding }) {
               </div>
             </div>
 
-            <Button type="submit" variant="primary" disabled={loading} style={{ width: '100%', padding: '10px 16px', marginTop: '4px' }}>
+            <label
+              htmlFor="regTerms"
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
+                fontSize: '12.5px',
+                color: 'var(--text-secondary)',
+                cursor: 'pointer',
+                lineHeight: 1.45
+              }}
+            >
+              <input
+                id="regTerms"
+                type="checkbox"
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                required
+                style={{ marginTop: '3px', width: '15px', height: '15px', accentColor: 'var(--sarvya-blue)', flexShrink: 0 }}
+              />
+              <span>
+                I agree to the{' '}
+                <a href="/terms" target="_blank" rel="noreferrer" style={{ color: 'var(--sarvya-blue)', fontWeight: 600 }}>Terms of Service</a>
+                {' '}and{' '}
+                <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: 'var(--sarvya-blue)', fontWeight: 600 }}>Privacy Policy</a>
+                {' '}(including India DPDP Act 2023 workspace consent records).
+              </span>
+            </label>
+
+            <Button type="submit" variant="primary" disabled={loading || !acceptedTerms} style={{ width: '100%', padding: '10px 16px', marginTop: '4px' }}>
               <span>{loading ? 'Provisioning pre-built domain...' : 'Create Workspace Account'}</span>
               <ArrowRight size={15} />
             </Button>

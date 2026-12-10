@@ -114,47 +114,51 @@ export function CardBody({ children, style }) {
   );
 }
 
-export function PageHeader({ title, description, subtitle, actions, children }) {
+export function PageHeader({ title, description, subtitle, actions, children, eyebrow }) {
   const shortDesc = description || subtitle;
-  const displayDesc = shortDesc ? (shortDesc.length > 65 ? `${shortDesc.slice(0, 62)}...` : shortDesc) : null;
 
   return (
-    <div
-      className="sarvya-page-header"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '12px',
-        flexWrap: 'wrap',
-        paddingBottom: '10px',
-        marginBottom: '16px',
-        borderBottom: '1px solid var(--border-color)'
-      }}
-    >
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <h1 className="sarvya-page-title" style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>
+    <header className="sarvya-page-header enterprise-page-header">
+      <div className="enterprise-page-copy">
+        {eyebrow && <span className="enterprise-eyebrow">{eyebrow}</span>}
+        <h1 className="sarvya-page-title">
           {title}
         </h1>
-        {displayDesc && (
-          <p className="sarvya-page-desc" style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '2px 0 0 0' }} title={shortDesc}>
-            {displayDesc}
+        {shortDesc && (
+          <p className="sarvya-page-desc" title={shortDesc}>
+            {shortDesc}
           </p>
         )}
         {children}
       </div>
       {actions && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="enterprise-page-actions">
           {actions}
         </div>
       )}
-    </div>
+    </header>
   );
 }
 
-export function KpiCard({ label, title, value, meta, subtitle, delta, icon: Icon, accentTone = 'blue', onClick }) {
+export function KpiCard({
+  label,
+  title,
+  value,
+  meta,
+  subtitle,
+  subtext,
+  subValue,
+  hint,
+  delta,
+  icon: Icon,
+  accentTone,
+  tone,
+  loading = false,
+  onClick
+}) {
   const displayLabel = label || title;
-  const displayMeta = meta || subtitle || delta;
+  const displayMeta = meta || subtitle || subtext || subValue || hint || delta;
+  const resolvedTone = accentTone || (tone === 'neutral' ? 'taupe' : tone) || 'blue';
 
   const pillStyles = {
     blue: { bg: '#EAF4FB', color: '#1B5886' },
@@ -162,7 +166,7 @@ export function KpiCard({ label, title, value, meta, subtitle, delta, icon: Icon
     purple: { bg: '#FCF2FE', color: '#7A2E83' },
     coral: { bg: '#FDF0F0', color: '#9B2C2C' },
     taupe: { bg: '#F4F1F1', color: '#5E4D4C' }
-  }[accentTone] || { bg: '#EAF4FB', color: '#1B5886' };
+  }[resolvedTone] || { bg: '#EAF4FB', color: '#1B5886' };
 
   return (
     <div
@@ -193,7 +197,7 @@ export function KpiCard({ label, title, value, meta, subtitle, delta, icon: Icon
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginTop: '2px' }}>
         <div className="sarvya-kpi-value tabular-nums" style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
-          {value}
+          {loading ? '—' : value}
         </div>
         {displayMeta && (
           <span className="sarvya-kpi-meta" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>

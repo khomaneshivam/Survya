@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Dialog, DialogTitle, DialogContent, DialogActions, Button as MuiButton, TextField, Select as MuiSelect, MenuItem, FormControl, InputLabel, Stack, Typography } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
-import { DataTable, HelpTip } from '../components/ui';
+import apiClient from '../utils/apiClient';
+import { formatContactIdentifier } from '../utils/apiAuth';
+import { queryKeys } from '../state/queryKeys';
+import { useAppStore } from '../state/useAppStore';
+import { Can } from '../components/auth/Can';
+import { DataTable, HelpTip, uiToast } from '../components/ui';
+import { Chip as MuiChip } from '@mui/material';
 import {
   Receipt,
   Search,
@@ -28,9 +36,12 @@ import {
 } from 'lucide-react';
 
 export default function BookingsOrdersPage() {
-  const { token } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [transactions, setTransactions] = useState([]);
+  const { user, token } = useAuth();
+  const queryClient = useQueryClient();
+  const openDrawer = useAppStore((s) => s.openDrawer);
+  const tenantId = user?.tenant_id || 1;
+
+  // Data state
   const [totalCount, setTotalCount] = useState(0);
   const [domainProfile, setDomainProfile] = useState(null);
   const [locations, setLocations] = useState([]);
@@ -44,7 +55,6 @@ export default function BookingsOrdersPage() {
   const [serviceDateFilter, setServiceDateFilter] = useState('');
 
   // Modals & Active Actions
-  const [selectedTxn, setSelectedTxn] = useState(null);
   const [offlineModalTxn, setOfflineModalTxn] = useState(null);
   const [offlineAmount, setOfflineAmount] = useState('');
   const [offlineMethod, setOfflineMethod] = useState('CASH');
@@ -56,19 +66,12 @@ export default function BookingsOrdersPage() {
   useEffect(() => {
     async function fetchMasters() {
       try {
-        const headers = token ? { Authorization: `Bearer ${token}` } : {};
-        const [locRes, profRes] = await Promise.all([
-          fetch('/api/v1/masters/master_locations', { headers }),
-          fetch('/api/v1/masters/master_domain_profiles', { headers })
+        const [locData, profData] = await Promise.all([
+          apiClient.get('/api/v1/masters/master_locations').catch(() => null),
+          apiClient.get('/api/v1/masters/master_domain_profiles').catch(() => null)
         ]);
-
-        const locData = await locRes.json();
-        if (locData.success) {
-          setLocations(locData.data || []);
-        }
-
-        const profData = await profRes.json();
-        if (profData.success && profData.data?.length > 0) {
+        if (locData?.success) setLocations(locData.data || []);
+        if (profData?.success && profData.data?.length > 0) {
           const activeProf = profData.data.find(p => p.is_active) || profData.data[0];
           setDomainProfile(activeProf);
         }
@@ -79,37 +82,28 @@ export default function BookingsOrdersPage() {
     fetchMasters();
   }, [token]);
 
-  // 2. Fetch Transactions
-  const fetchTransactions = useCallback(async () => {
-    try {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (search) params.set('search', search);
-      if (typeFilter) params.set('transaction_type', typeFilter);
-      if (fulfillmentFilter) params.set('fulfillment_status', fulfillmentFilter);
-      if (paymentFilter) params.set('payment_status', paymentFilter);
-      if (locationFilter) params.set('location_id', locationFilter);
-      if (serviceDateFilter) params.set('service_date', serviceDateFilter);
-      params.set('limit', '50');
+  // 2. Fetch Transactions via TanStack Query
+  const txnFilters = useMemo(() => ({
+    search: search || undefined,
+    transaction_type: typeFilter || undefined,
+    fulfillment_status: fulfillmentFilter || undefined,
+    payment_status: paymentFilter || undefined,
+    location_id: locationFilter || undefined,
+    service_date: serviceDateFilter || undefined,
+    limit: 50
+  }), [search, typeFilter, fulfillmentFilter, paymentFilter, locationFilter, serviceDateFilter]);
 
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`/api/v1/transactions?${params.toString()}`, { headers });
-      const data = await res.json();
+  const { data: txnRes, isLoading: loading, refetch: fetchTransactions } = useQuery({
+    queryKey: queryKeys.transactions(tenantId, txnFilters),
+    queryFn: async () => {
+      const res = await apiClient.get('/api/v1/transactions', { params: txnFilters });
+      setTotalCount(res?.total || 0);
+      return res;
+    },
+    staleTime: 20_000
+  });
 
-      if (data.success) {
-        setTransactions(data.data || []);
-        setTotalCount(data.total || 0);
-      }
-    } catch (e) {
-      console.error('Failed to load transactions:', e);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, search, typeFilter, fulfillmentFilter, paymentFilter, locationFilter, serviceDateFilter]);
-
-  useEffect(() => {
-    fetchTransactions();
-  }, [fetchTransactions]);
+  const transactions = txnRes?.data || [];
 
   // Dynamic Terminology
   const terminology = domainProfile?.terminology_json
@@ -125,32 +119,22 @@ export default function BookingsOrdersPage() {
       : (terminology.appointments ? terminology.appointments : 'Orders & Bookings'));
 
   // Update Status Action
-  const handleUpdateStatus = async (txnId, newStatus) => {
+  const handleUpdateStatus = useCallback(async (txnId, newStatus) => {
     try {
       setActionLoading(true);
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      };
-      const res = await fetch(`/api/v1/transactions/${txnId}/status`, {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({ fulfillmentStatus: newStatus })
-      });
-      const data = await res.json();
+      const data = await apiClient.patch(`/api/v1/transactions/${txnId}/status`, { fulfillmentStatus: newStatus });
       if (data.success) {
         setFeedbackMsg(`Status updated to ${newStatus}`);
-        fetchTransactions();
-      } else {
-        alert(data.message || 'Status update failed');
+        queryClient.invalidateQueries({ queryKey: queryKeys.transactions(tenantId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(tenantId) });
       }
     } catch (e) {
-      alert('Error updating status: ' + e.message);
+      uiToast('Error updating status: ' + e.message, 'error');
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedbackMsg(null), 3000);
     }
-  };
+  }, [queryClient, tenantId]);
 
   // Submit Offline Payment
   const handleRecordOfflinePayment = async (e) => {
@@ -159,31 +143,21 @@ export default function BookingsOrdersPage() {
 
     try {
       setActionLoading(true);
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {})
-      };
-      const res = await fetch(`/api/v1/transactions/${offlineModalTxn.id}/record-offline-payment`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          amount: Number(offlineAmount),
-          paymentMethod: offlineMethod,
-          notes: offlineNotes
-        })
+      const data = await apiClient.post(`/api/v1/transactions/${offlineModalTxn.id}/record-offline-payment`, {
+        amount: Number(offlineAmount),
+        paymentMethod: offlineMethod,
+        notes: offlineNotes
       });
-      const data = await res.json();
       if (data.success) {
-        setFeedbackMsg(`Payment of ₹${Number(offlineAmount).toLocaleString('en-IN')} recorded successfully!`);
+        setFeedbackMsg(`Payment of ₹${Number(offlineAmount).toLocaleString('en-IN')} recorded!`);
         setOfflineModalTxn(null);
         setOfflineAmount('');
         setOfflineNotes('');
-        fetchTransactions();
-      } else {
-        alert(data.message || 'Failed to record payment');
+        queryClient.invalidateQueries({ queryKey: queryKeys.transactions(tenantId) });
+        queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(tenantId) });
       }
     } catch (err) {
-      alert('Error recording payment: ' + err.message);
+      uiToast('Error recording payment: ' + err.message, 'error');
     } finally {
       setActionLoading(false);
       setTimeout(() => setFeedbackMsg(null), 3000);
@@ -191,25 +165,18 @@ export default function BookingsOrdersPage() {
   };
 
   // Re-send Payment Link
-  const handleSendPaymentLink = async (txnId) => {
+  const handleSendPaymentLink = useCallback(async (txnId) => {
     try {
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`/api/v1/transactions/${txnId}/send-payment-link`, {
-        method: 'POST',
-        headers
-      });
-      const data = await res.json();
+      const data = await apiClient.post(`/api/v1/transactions/${txnId}/send-payment-link`, {});
       if (data.success) {
         setFeedbackMsg(data.message || 'Payment link dispatched!');
-      } else {
-        alert(data.message || 'Failed to send payment link');
       }
     } catch (e) {
-      alert('Error: ' + e.message);
+      uiToast('Error: ' + e.message, 'error');
     } finally {
       setTimeout(() => setFeedbackMsg(null), 3000);
     }
-  };
+  }, []);
 
   // CSV Export
   const handleExportCsv = () => {
@@ -290,14 +257,20 @@ export default function BookingsOrdersPage() {
           <div style={{ fontWeight: 600, color: '#171719' }}>
             {v || 'Guest'}
           </div>
-          <a
-            href={`https://wa.me/${txn.customer_phone}`}
-            target="_blank"
-            rel="noreferrer"
-            style={{ fontSize: '0.75rem', color: '#059669', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '3px' }}
-          >
-            <Phone size={11} /> +{txn.customer_phone}
-          </a>
+          {/^inapp_/i.test(String(txn.customer_phone || '')) ? (
+            <span style={{ fontSize: '0.75rem', color: '#475569', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <Phone size={11} /> {formatContactIdentifier(txn.customer_phone)}
+            </span>
+          ) : (
+            <a
+              href={`https://wa.me/${txn.customer_phone}`}
+              target="_blank"
+              rel="noreferrer"
+              style={{ fontSize: '0.75rem', color: '#059669', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '3px' }}
+            >
+              <Phone size={11} /> {formatContactIdentifier(txn.customer_phone)}
+            </a>
+          )}
         </div>
       )
     },
@@ -370,18 +343,12 @@ export default function BookingsOrdersPage() {
         const isPaid = v === 'PAID';
         const isPartPaid = v === 'PARTIALLY_PAID';
         return (
-          <span style={{
-            display: 'inline-block',
-            fontSize: '0.72rem',
-            fontWeight: 700,
-            padding: '3px 8px',
-            borderRadius: '6px',
-            background: isPaid ? '#EDF4E6' : (isPartPaid ? '#FEF3C7' : '#FEE2E2'),
-            color: isPaid ? '#2F5219' : (isPartPaid ? '#B45309' : '#991B1B'),
-            border: `1px solid ${isPaid ? '#C3D1AC' : (isPartPaid ? '#FDE68A' : '#FCA5A5')}`
-          }}>
-            {v}
-          </span>
+          <MuiChip
+            label={v}
+            size="small"
+            color={isPaid ? 'success' : (isPartPaid ? 'warning' : 'error')}
+            variant="outlined"
+          />
         );
       }
     },
@@ -505,16 +472,18 @@ export default function BookingsOrdersPage() {
             <span>Refresh</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={!transactions.length}
-            className="btn btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
-          >
-            <Download size={15} />
-            <span>Export CSV</span>
-          </button>
+          <Can action="export" resource="order">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={!transactions.length}
+              className="btn btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+            >
+              <Download size={15} />
+              <span>Export CSV</span>
+            </button>
+          </Can>
         </div>
       </div>
 
@@ -645,125 +614,70 @@ export default function BookingsOrdersPage() {
           density="compact"
           pageSize={10}
           loading={loading && transactions.length === 0}
+          onRowClick={(row) => openDrawer({ type: 'orderBooking', entityId: row.id, payload: { record: row } })}
           emptyMessage="No transactions found matching active filters."
         />
       </div>
 
-      {/* Record Offline Payment Modal */}
-      {offlineModalTxn && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(15, 23, 42, 0.6)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1050,
-          padding: '16px'
-        }}>
-          <div style={{
-            background: '#FFFFFF',
-            borderRadius: '16px',
-            width: '100%',
-            maxWidth: '440px',
-            boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)',
-            border: '1px solid #E5E5E8',
-            overflow: 'hidden'
-          }}>
-            <div style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '16px 20px',
-              borderBottom: '1px solid #EEEEF0',
-              background: '#F8FAF5'
-            }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CreditCard size={18} color="#2F5219" />
-                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#171719' }}>
-                  Record Offline Payment
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOfflineModalTxn(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#96969C' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleRecordOfflinePayment} style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ fontSize: '0.825rem', color: '#67676B' }}>
-                Invoice: <strong>{offlineModalTxn.reference_code}</strong> | Customer: <strong>{offlineModalTxn.customer_name || offlineModalTxn.customer_phone}</strong>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#3A3A3E', marginBottom: '4px' }}>
-                  Amount Received (₹)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={offlineAmount}
-                  onChange={e => setOfflineAmount(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #D4D4D9', fontSize: '0.9rem', fontWeight: 700 }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#3A3A3E', marginBottom: '4px' }}>
-                  Payment Method
-                </label>
-                <select
+      <Dialog
+        open={Boolean(offlineModalTxn)}
+        onClose={() => !actionLoading && setOfflineModalTxn(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <form onSubmit={handleRecordOfflinePayment}>
+          <DialogTitle sx={{ fontWeight: 700, fontSize: '16px' }}>Record Offline Payment</DialogTitle>
+          <DialogContent dividers>
+            <Stack spacing={2}>
+              {offlineModalTxn && (
+                <Typography variant="caption" color="text.secondary">
+                  Invoice: <strong>{offlineModalTxn.reference_code}</strong> · {offlineModalTxn.customer_name || offlineModalTxn.customer_phone}
+                </Typography>
+              )}
+              <TextField
+                label="Amount Received (₹)"
+                type="number"
+                size="small"
+                inputProps={{ step: '0.01' }}
+                required
+                value={offlineAmount}
+                onChange={(e) => setOfflineAmount(e.target.value)}
+                fullWidth
+              />
+              <FormControl size="small" fullWidth>
+                <InputLabel id="offline-pay-method">Payment Method</InputLabel>
+                <MuiSelect
+                  labelId="offline-pay-method"
+                  label="Payment Method"
                   value={offlineMethod}
-                  onChange={e => setOfflineMethod(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #D4D4D9', fontSize: '0.85rem' }}
+                  onChange={(e) => setOfflineMethod(e.target.value)}
                 >
-                  <option value="CASH">Cash (Front Desk / Driver)</option>
-                  <option value="UPI">Direct UPI (Merchant QR Code)</option>
-                  <option value="CARD_POS">Credit / Debit Card (Card POS)</option>
-                  <option value="BANK_TRANSFER">Bank NEFT / RTGS Transfer</option>
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#3A3A3E', marginBottom: '4px' }}>
-                  Staff Notes (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Received by Rahul at reception"
-                  value={offlineNotes}
-                  onChange={e => setOfflineNotes(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #D4D4D9', fontSize: '0.85rem' }}
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-                <button
-                  type="button"
-                  onClick={() => setOfflineModalTxn(null)}
-                  className="btn btn-secondary"
-                  style={{ padding: '8px 16px', fontSize: '0.85rem' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="btn btn-action-green"
-                  style={{ padding: '8px 20px', fontSize: '0.85rem' }}
-                >
-                  {actionLoading ? 'Recording...' : 'Confirm Receipt'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                  <MenuItem value="CASH">Cash (Front Desk / Driver)</MenuItem>
+                  <MenuItem value="UPI">Direct UPI (Merchant QR)</MenuItem>
+                  <MenuItem value="CARD_POS">Card POS</MenuItem>
+                  <MenuItem value="BANK_TRANSFER">Bank NEFT / RTGS</MenuItem>
+                </MuiSelect>
+              </FormControl>
+              <TextField
+                label="Staff Notes (Optional)"
+                size="small"
+                placeholder="e.g. Received at reception"
+                value={offlineNotes}
+                onChange={(e) => setOfflineNotes(e.target.value)}
+                fullWidth
+              />
+            </Stack>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <MuiButton variant="outlined" color="inherit" onClick={() => setOfflineModalTxn(null)} disabled={actionLoading}>
+              Cancel
+            </MuiButton>
+            <MuiButton type="submit" variant="contained" disabled={actionLoading}>
+              {actionLoading ? 'Recording...' : 'Confirm Receipt'}
+            </MuiButton>
+          </DialogActions>
+        </form>
+      </Dialog>
     </div>
   );
 }

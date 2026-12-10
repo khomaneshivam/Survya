@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { DataTable, HelpTip } from '../components/ui';
+import { getAuthHeaders } from '../utils/apiAuth';
+import { DataTable, Drawer, HelpTip, PageHeader, uiToast } from '../components/ui';
 import { 
   Download, 
   FileSpreadsheet, 
@@ -109,7 +110,7 @@ export default function ReportsPage() {
   const loadReportsData = useCallback(async () => {
     setLoading(true);
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const headers = getAuthHeaders(token);
 
       // 1. Overview stats
       try {
@@ -173,7 +174,7 @@ export default function ReportsPage() {
 
     const exportUrl = `/api/reports/campaigns/export?${params.toString()}`;
     fetch(exportUrl, {
-      headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      headers: getAuthHeaders(token)
     })
       .then(res => {
         if (!res.ok) throw new Error('Export download failed');
@@ -188,7 +189,7 @@ export default function ReportsPage() {
         a.click();
         a.remove();
       })
-      .catch(err => alert('Export failed: ' + err.message))
+      .catch(err => uiToast('Export failed: ' + err.message, 'error'))
       .finally(() => setExportingFormat(null));
   }
 
@@ -229,7 +230,7 @@ export default function ReportsPage() {
       confirmType: 'danger',
       onConfirm: async () => {
         try {
-          const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+          const headers = getAuthHeaders(token);
           const res = await fetch(`/api/campaigns/${campId}/cancel`, {
             method: 'POST',
             headers
@@ -240,7 +241,7 @@ export default function ReportsPage() {
           }
           loadReportsData();
         } catch (err) {
-          alert(`Error cancelling campaign: ${err.message}`);
+          uiToast(`Error cancelling campaign: ${err.message}`, 'error');
         }
       }
     });
@@ -255,7 +256,7 @@ export default function ReportsPage() {
       confirmType: 'primary',
       onConfirm: async () => {
         try {
-          const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+          const headers = getAuthHeaders(token);
           const res = await fetch(`/api/campaigns/${campId}/run-now`, {
             method: 'POST',
             headers
@@ -266,7 +267,7 @@ export default function ReportsPage() {
           }
           loadReportsData();
         } catch (err) {
-          alert(`Error starting campaign: ${err.message}`);
+          uiToast(`Error starting campaign: ${err.message}`, 'error');
         }
       }
     });
@@ -275,7 +276,7 @@ export default function ReportsPage() {
   // Pause running broadcast
   async function handlePauseCampaign(campId) {
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const headers = getAuthHeaders(token);
       const res = await fetch(`/api/campaigns/${campId}/pause`, {
         method: 'POST',
         headers
@@ -284,14 +285,14 @@ export default function ReportsPage() {
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to pause campaign');
       loadReportsData();
     } catch (err) {
-      alert(`Error pausing campaign: ${err.message}`);
+      uiToast(`Error pausing campaign: ${err.message}`, 'error');
     }
   }
 
   // Resume paused broadcast
   async function handleResumeCampaign(campId) {
     try {
-      const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const headers = getAuthHeaders(token);
       const res = await fetch(`/api/campaigns/${campId}/resume`, {
         method: 'POST',
         headers
@@ -300,7 +301,7 @@ export default function ReportsPage() {
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to resume campaign');
       loadReportsData();
     } catch (err) {
-      alert(`Error resuming campaign: ${err.message}`);
+      uiToast(`Error resuming campaign: ${err.message}`, 'error');
     }
   }
 
@@ -313,7 +314,7 @@ export default function ReportsPage() {
       confirmType: 'danger',
       onConfirm: async () => {
         try {
-          const headers = token ? { 'Authorization': `Bearer ${token}` } : {};
+          const headers = getAuthHeaders(token);
           const res = await fetch(`/api/campaigns/${campId}`, {
             method: 'DELETE',
             headers
@@ -326,7 +327,7 @@ export default function ReportsPage() {
           if (selectedCampaignId === campId) setSelectedCampaignId('ALL');
           loadReportsData();
         } catch (err) {
-          alert(`Error deleting campaign: ${err.message}`);
+          uiToast(`Error deleting campaign: ${err.message}`, 'error');
         }
       }
     });
@@ -526,8 +527,15 @@ export default function ReportsPage() {
             </span>
           );
         }
-        if (v === 'FAILED') {
+        if (v === 'FAILED' || (Number(camp.sent_count || 0) === 0 && Number(camp.failed_count || 0) > 0)) {
           return <span className="badge badge-danger">✕ FAILED</span>;
+        }
+        if (Number(camp.sent_count || 0) > 0 && Number(camp.failed_count || 0) > 0) {
+          return (
+            <span className="badge" style={{ background: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A', fontWeight: 700 }}>
+              ! PARTIAL ({camp.sent_count}/{Number(camp.sent_count || 0) + Number(camp.failed_count || 0)})
+            </span>
+          );
         }
         return <span className="badge badge-success">✓ {v || 'COMPLETED'}</span>;
       }
@@ -896,45 +904,37 @@ export default function ReportsPage() {
   ], []);
 
   return (
-    <div style={{ maxWidth: '1440px', margin: '0 auto', padding: 'clamp(16px, 3vw, 28px) clamp(14px, 3vw, 24px)' }}>
-      {/* Page Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '22px', flexWrap: 'wrap', gap: '14px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h1 className="sarvya-page-title">
-              SARVYA Insights — Analytics &amp; Delivery Reports
-            </h1>
-            <span className="badge" style={{ background: '#EDF4E6', color: '#2F5219', border: '1px solid #C3D1AC', fontSize: '0.72rem', fontWeight: 700 }}>
-              Meta Cloud Telemetry
-            </span>
-            <HelpTip text="Complete message audit trail, real-time handset delivery acknowledgements, blue read receipts, and 1-click exports." />
-          </div>
-        </div>
-
-        {/* Global Export Options */}
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => handleExport('csv')}
-            disabled={exportingFormat === 'csv'}
-            className="btn btn-secondary"
-            style={{ gap: '8px', fontSize: '0.825rem' }}
-            title="Download full delivery logs as CSV file"
-          >
-            <Download size={14} className={exportingFormat === 'csv' ? 'pulse-glow' : ''} />
-            <span>{exportingFormat === 'csv' ? 'Exporting...' : 'Export CSV'}</span>
-          </button>
-          <button
-            onClick={() => handleExport('xlsx')}
-            disabled={exportingFormat === 'xlsx'}
-            className="btn btn-primary"
-            style={{ gap: '8px', fontSize: '0.825rem' }}
-            title="Download audited logs formatted for Microsoft Excel"
-          >
-            <FileSpreadsheet size={14} className={exportingFormat === 'xlsx' ? 'pulse-glow' : ''} />
-            <span>{exportingFormat === 'xlsx' ? 'Exporting...' : 'Export Excel (.xlsx)'}</span>
-          </button>
-        </div>
-      </div>
+    <div className="app-content-container enterprise-reports-page">
+      <PageHeader
+        eyebrow="Insights"
+        title="Delivery reports"
+        description="Track campaign outcomes and inspect individual message activity."
+        actions={
+          <>
+            <HelpTip text="View message delivery status, read receipts, and campaign exports." />
+            <button
+              onClick={() => handleExport('csv')}
+              disabled={exportingFormat === 'csv'}
+              className="btn btn-secondary"
+              style={{ gap: '8px', fontSize: '0.825rem' }}
+              title="Download full delivery logs as CSV file"
+            >
+              <Download size={14} className={exportingFormat === 'csv' ? 'pulse-glow' : ''} />
+              <span>{exportingFormat === 'csv' ? 'Exporting...' : 'Export CSV'}</span>
+            </button>
+            <button
+              onClick={() => handleExport('xlsx')}
+              disabled={exportingFormat === 'xlsx'}
+              className="btn btn-primary"
+              style={{ gap: '8px', fontSize: '0.825rem' }}
+              title="Download audited logs formatted for Microsoft Excel"
+            >
+              <FileSpreadsheet size={14} className={exportingFormat === 'xlsx' ? 'pulse-glow' : ''} />
+              <span>{exportingFormat === 'xlsx' ? 'Exporting...' : 'Export Excel (.xlsx)'}</span>
+            </button>
+          </>
+        }
+      />
 
       {/* =========================================================================
           INTERACTIVE DELIVERY CONVERSION FUNNEL
@@ -1429,6 +1429,8 @@ export default function ReportsPage() {
           <DataTable
             columns={recipientColumns}
             data={filteredCampaignReports}
+            loading={loading && filteredCampaignReports.length === 0}
+            ariaLabel="Recipient delivery records"
             density="compact"
             pageSize={10}
             onRowClick={(item) => setSelectedRecipient(item)}
@@ -1445,6 +1447,8 @@ export default function ReportsPage() {
           <DataTable
             columns={automationColumns}
             data={filteredAutomationReports}
+            loading={loading && filteredAutomationReports.length === 0}
+            ariaLabel="Automation delivery records"
             density="compact"
             pageSize={10}
             emptyMessage="No automated lifecycle dispatches recorded matching current filter."
@@ -1455,54 +1459,26 @@ export default function ReportsPage() {
       {/* =========================================================================
           SLIDE-OVER AUDIT DOSSIER DRAWER (MESSAGE INSPECTION)
           ========================================================================= */}
-      {selectedRecipient && (
-        <>
-          <div 
-            className="drawer-backdrop"
+      <Drawer
+        open={Boolean(selectedRecipient)}
+        onClose={() => setSelectedRecipient(null)}
+        eyebrow="Message delivery"
+        width="560px"
+        title={selectedRecipient?.contact_name || selectedRecipient?.recipient_name || 'Guest Contact'}
+        subtitle="Recipient and campaign activity"
+        footer={
+          <button
+            type="button"
             onClick={() => setSelectedRecipient(null)}
-            aria-hidden="true"
-          />
-
-          <aside className="drawer-panel" aria-label="Message Delivery Dossier">
-            {/* Header */}
-            <div style={{
-              padding: '18px 20px',
-              borderBottom: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: '#F5F5F6'
-            }}>
-              <div>
-                <div style={{ fontSize: '0.75rem', color: '#67676B', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Audited Message Delivery Dossier
-                </div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#171719', marginTop: '2px' }}>
-                  {selectedRecipient.contact_name || selectedRecipient.recipient_name || 'Guest Contact'}
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedRecipient(null)}
-                style={{
-                  background: '#FFFFFF',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  width: '32px',
-                  height: '32px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  color: '#67676B'
-                }}
-                aria-label="Close dossier"
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Dossier Body */}
-            <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            className="sarvya-btn sarvya-btn-secondary"
+            style={{ fontSize: '0.825rem' }}
+          >
+            Close
+          </button>
+        }
+      >
+        {selectedRecipient && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
               {/* Recipient Quick Card with Direct WhatsApp Link */}
               <div style={{
                 background: '#F5F5F6',
@@ -1693,29 +1669,9 @@ export default function ReportsPage() {
                   <span style={{ fontFamily: 'var(--font-mono)', color: '#96969C' }}>#{selectedRecipient.id}</span>
                 </div>
               </div>
-            </div>
-
-            {/* Dossier Footer */}
-            <div style={{
-              padding: '14px 20px',
-              borderTop: '1px solid var(--border-color)',
-              background: '#F5F5F6',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'flex-end',
-              gap: '10px'
-            }}>
-              <button
-                onClick={() => setSelectedRecipient(null)}
-                className="btn btn-secondary"
-                style={{ fontSize: '0.825rem' }}
-              >
-                Close Dossier
-              </button>
-            </div>
-          </aside>
-        </>
-      )}
+          </div>
+        )}
+      </Drawer>
 
       {/* =========================================================================
           ACCESSIBLE MODAL CONFIRMATION DIALOG (Modern Web Guidance)

@@ -1,8 +1,17 @@
-import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import React from 'react';
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  IconButton,
+  Box,
+  Typography
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 
 /**
- * Native accessible dialog wrapper backed by HTML <dialog>.showModal().
+ * Accessible Material UI Dialog wrapper keeping backward-compatible props.
  */
 export default function Modal({
   isOpen,
@@ -18,119 +27,83 @@ export default function Modal({
   closeOnBackdrop = true
 }) {
   const show = Boolean(isOpen !== undefined ? isOpen : open);
-  const dialogRef = useRef(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    if (show && !dialog.open) {
-      try {
-        dialog.showModal();
-      } catch {
-        // Fallback if already open in edge React strict mode cycles
-      }
-    } else if (!show && dialog.open) {
-      dialog.close();
-    }
-  }, [show]);
-
-  function handleCancel(e) {
-    e.preventDefault();
-    if (onClose) onClose();
-  }
-
-  function handleBackdropClick(e) {
-    if (!closeOnBackdrop || !onClose || !dialogRef.current) return;
-    // Only close if click is directly on the dialog backdrop (outside its bounding box)
-    if (e.target !== dialogRef.current) return;
-    const rect = dialogRef.current.getBoundingClientRect();
-    const isInDialog = (
-      rect.top <= e.clientY &&
-      e.clientY <= rect.top + rect.height &&
-      rect.left <= e.clientX &&
-      e.clientX <= rect.left + rect.width
-    );
-    if (!isInDialog) {
-      onClose();
-    }
-  }
-
-  if (!show) {
-    return null;
-  }
-
-  const sizeClass =
-    size === 'xl'
-      ? 'sarvya-dialog sarvya-dialog-xl'
-      : size === 'lg'
-        ? 'sarvya-dialog sarvya-dialog-lg'
-        : 'sarvya-dialog';
+  const resolvedMaxWidth = maxWidth ? false : (size === 'xl' ? 'lg' : size === 'lg' ? 'md' : 'sm');
 
   return (
-    <dialog
-      ref={dialogRef}
-      className={sizeClass}
-      style={maxWidth ? { maxWidth: `min(${maxWidth}, calc(100vw - 32px))` } : undefined}
-      closedby={closeOnBackdrop ? 'any' : 'closerequest'}
-      onCancel={handleCancel}
-      onClick={handleBackdropClick}
+    <Dialog
+      open={show}
+      onClose={(_, reason) => {
+        if (!closeOnBackdrop && reason === 'backdropClick') return;
+        if (onClose) onClose();
+      }}
+      className={`sarvya-dialog ${size === 'xl' ? 'sarvya-dialog-xl' : `sarvya-dialog-${size}`}`}
+      maxWidth={resolvedMaxWidth}
+      fullWidth
       aria-labelledby="sarvya-dialog-title"
+      slotProps={maxWidth ? { paper: { sx: { maxWidth: `min(${maxWidth}, calc(100vw - 32px))` } } } : undefined}
     >
-      <div className="sarvya-dialog-header">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+      <DialogTitle
+        id="sarvya-dialog-title"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1.5,
+          px: 2.5,
+          py: 1.75
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
           {Icon && (
-            <div style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: 'var(--sarvya-blue-soft)',
-              border: '1px solid var(--sarvya-blue-border)',
-              color: 'var(--sarvya-blue)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0
-            }}>
-              {React.isValidElement(Icon) ? Icon : (typeof Icon === 'function' || typeof Icon === 'object') && Icon ? <Icon size={17} /> : null}
-            </div>
-          )}
-          <div style={{ minWidth: 0 }}>
-            <h3
-              id="sarvya-dialog-title"
-              style={{ fontSize: '15.5px', fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.3 }}
+            <Box
+              sx={{
+                width: 34,
+                height: 34,
+                borderRadius: '8px',
+                bgcolor: '#EAF4FB',
+                border: '1px solid #C4DCF0',
+                color: '#1F629C',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
             >
+              {React.isValidElement(Icon)
+                ? Icon
+                : (typeof Icon === 'function' || typeof Icon === 'object') && Icon
+                  ? <Icon size={17} />
+                  : null}
+            </Box>
+          )}
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="subtitle1" component="div" sx={{ fontWeight: 700, fontSize: '15.5px', lineHeight: 1.3 }}>
               {title}
-            </h3>
+            </Typography>
             {subtitle && (
-              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', mt: 0.25 }}>
                 {subtitle}
-              </div>
+              </Typography>
             )}
-          </div>
-        </div>
+          </Box>
+        </Box>
 
-        <button
-          type="button"
-          className="sarvya-btn sarvya-btn-ghost sarvya-btn-sm"
-          onClick={onClose}
-          aria-label="Close dialog"
-          style={{ padding: '6px' }}
-        >
-          <X size={17} />
-        </button>
-      </div>
+        {onClose && (
+          <IconButton size="small" onClick={onClose} aria-label="Close dialog">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        )}
+      </DialogTitle>
 
-      <div className="sarvya-dialog-body">
+      <DialogContent dividers sx={{ px: 2.5, py: 2 }}>
         {children}
-      </div>
+      </DialogContent>
 
       {footer && (
-        <div className="sarvya-dialog-footer">
+        <DialogActions sx={{ px: 2.5, py: 1.5, gap: 1 }}>
           {footer}
-        </div>
+        </DialogActions>
       )}
-    </dialog>
+    </Dialog>
   );
 }
-

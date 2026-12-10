@@ -40,11 +40,12 @@ describe('SARVYA Master UI/UX Design System Verification', () => {
     assert.match(css, /\.table-wrapper[\s\S]*container-type:\s*inline-size/);
   });
 
-  it('uses native accessible <dialog>.showModal() in reusable Modal component', () => {
+  it('uses accessible Material UI Dialog with labelled title and close control in Modal component', () => {
     const modalCode = fs.readFileSync(path.join(FRONTEND, 'components', 'ui', 'Modal.jsx'), 'utf8');
-    assert.match(modalCode, /<dialog/);
-    assert.match(modalCode, /\.showModal\(\)/);
-    assert.ok(!/role="dialog"/.test(modalCode), 'Native <dialog> must not carry redundant role="dialog"');
+    assert.match(modalCode, /<Dialog\b/);
+    assert.match(modalCode, /DialogTitle/);
+    assert.match(modalCode, /aria-labelledby=/);
+    assert.match(modalCode, /aria-label="Close dialog"/);
   });
 
   it('uses accessible focusable table-wrapper and ARIA tabs in UI primitives', () => {
@@ -54,9 +55,9 @@ describe('SARVYA Master UI/UX Design System Verification', () => {
     assert.match(tableCode, /role="region"/);
 
     const tabsCode = fs.readFileSync(path.join(FRONTEND, 'components', 'ui', 'Tabs.jsx'), 'utf8');
-    assert.match(tabsCode, /role="tablist"/);
-    assert.match(tabsCode, /role="tab"/);
-    assert.match(tabsCode, /aria-selected=/);
+    assert.match(tabsCode, /MuiTabs|<Tabs/);
+    assert.match(tabsCode, /<Tab\b/);
+    assert.match(tabsCode, /aria-label=/);
   });
 
   it('wires all required SARVYA ecosystem modules in Sidebar and App router', () => {

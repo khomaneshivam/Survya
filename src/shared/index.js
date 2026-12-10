@@ -59,6 +59,18 @@ export {
   requireRole
 } from "./middleware/rbacMiddleware.js";
 export {
+  CANONICAL_ROLES,
+  getSystemDefaultPolicies,
+  normalizeAbacRole,
+  normalizeSubjectAttributes,
+  buildAbacSubject,
+  parseJsonSafe,
+  evaluateConditionTree,
+  loadActivePoliciesForTenant,
+  evaluateAbac,
+  authorize
+} from "./security/abacEngine.js";
+export {
   authLimiter,
   broadcastLimiter,
   uploadLimiter,

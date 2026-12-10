@@ -1,5 +1,6 @@
 import inappExperienceService from "../services/inapp/inappExperienceService.js";
 import { validateFormSubmission } from "../services/inapp/inappValidator.js";
+import { db } from "../../../shared/index.js";
 
 class InappExperienceController {
   async listExperiences(req, res) {
@@ -70,6 +71,30 @@ class InappExperienceController {
       const tenantId = req.user?.tenant_id || 1;
       const updatedBy = req.user?.email || req.user?.name || "admin";
       const { status } = req.body;
+      const targetUpper = String(status || "").toUpperCase();
+      if (targetUpper === "PUBLISHED") {
+        const exp = inappExperienceService.getExperienceById(req.params.id, tenantId);
+        if (!exp) {
+          return res.status(404).json({ success: false, message: "Experience not found." });
+        }
+        const screensCount = Array.isArray(exp.screens) ? exp.screens.length : 0;
+        let hasStoreCatalog = false;
+        if (["RETAIL_ECOM", "B2B_WHOLESALE", "RETAIL", "ECOMMERCE"].includes(String(exp.domain_type || "").toUpperCase())) {
+          const storeRow = db.prepare(`
+            SELECT id FROM ecom_stores
+            WHERE tenant_id = ? AND (entity_id = ? OR LOWER(store_slug) = LOWER(?))
+              AND COALESCE(delete_status, 0) = 0
+            LIMIT 1
+          `).get(tenantId, exp.business_entity_id || 0, exp.slug || "");
+          hasStoreCatalog = Boolean(storeRow);
+        }
+        if (screensCount === 0 && !hasStoreCatalog) {
+          return res.status(422).json({
+            success: false,
+            message: "Cannot publish an experience with 0 screens. Add at least one screen first."
+          });
+        }
+      }
       const result = inappExperienceService.updateExperienceStatus(req.params.id, status, tenantId, updatedBy);
       return res.status(200).json({ success: true, message: `Status updated to ${status}`, data: result });
     } catch (err) {

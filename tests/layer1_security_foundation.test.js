@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -45,7 +45,8 @@ describe("Layer 1: Security Foundation, RBAC, Tenant Isolation & SSRF Defense", 
         name: "Layer1 Alpha Biz",
         email: `l1_alpha_${Date.now()}@sarvya.test`,
         phone: "919900110011",
-        password: "Password123!"
+        password: "Password123!",
+        acceptedTerms: true
       })
     });
     assert.equal(regA.status, 201);
@@ -62,7 +63,8 @@ describe("Layer 1: Security Foundation, RBAC, Tenant Isolation & SSRF Defense", 
         name: "Layer1 Beta Biz",
         email: `l1_beta_${Date.now()}@sarvya.test`,
         phone: "919900220022",
-        password: "Password123!"
+        password: "Password123!",
+        acceptedTerms: true
       })
     });
     assert.equal(regB.status, 201);

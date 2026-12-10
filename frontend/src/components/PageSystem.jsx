@@ -4,6 +4,7 @@ import React, { Component, useEffect, useMemo, useCallback, Suspense } from 'rea
 import { useAuth } from '../context/AuthContext';
 import usePageMeta from '../utils/usePageMeta';
 import lazyWithRetry from '../utils/lazyWithRetry';
+import ModuleGuide from './ModuleGuide';
 import {
   LayoutDashboard,
   Users,
@@ -67,22 +68,34 @@ const EcomSettingsView = (props) => <EcomOperationsSuitePage {...props} defaultS
 /**
  * Loading Skeleton Fallback for Lazy-Loaded Pages
  */
-function PageSkeleton({ title }) {
+const LIST_PAGES = new Set([
+  'enquiries', 'forms', 'catalog', 'transactions', 'reports', 'links', 'payouts', 'admin', 'masters',
+  'ecom_catalog', 'ecom_inventory', 'ecom_procurement', 'ecom_orders', 'ecom_returns', 'ecom_promotions', 'ecom_finance'
+]);
+
+function PageSkeleton({ title, tab }) {
+  const list = LIST_PAGES.has(tab);
   return (
-    <div role="status" aria-label={`Loading ${title || 'page'}`} style={{ padding: '28px 24px', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: '#EEEEF0', animation: 'shimmer 1.4s infinite linear' }} />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={{ width: '200px', height: '22px', borderRadius: '4px', background: '#EEEEF0', animation: 'shimmer 1.4s infinite linear' }} />
-          <div style={{ width: '300px', height: '14px', borderRadius: '4px', background: '#F5F5F7', animation: 'shimmer 1.4s infinite linear' }} />
+    <div className="app-content-container enterprise-page-skeleton" role="status" aria-label={`Loading ${title || 'page'}`}>
+      <div className="enterprise-page-header" aria-hidden="true">
+        <div className="enterprise-page-copy"><i /><i /></div>
+        <div className="enterprise-page-actions"><i /><i /></div>
+      </div>
+      {list ? (
+        <div className="enterprise-loading-table" aria-hidden="true">
+          {Array.from({ length: 6 }, (_, row) => (
+            <div key={row}>
+              {Array.from({ length: 5 }, (_, col) => (
+                <i key={col} style={{ '--bar-width': `${42 + ((row * 9 + col * 13) % 45)}%` }} />
+              ))}
+            </div>
+          ))}
         </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px', marginTop: '8px' }}>
-        {[1, 2, 3, 4].map(n => (
-          <div key={n} style={{ height: '110px', borderRadius: '10px', background: '#FAFAFB', border: '1px solid #EEEEF0', animation: 'shimmer 1.4s infinite linear' }} />
-        ))}
-      </div>
-      <div style={{ height: '340px', borderRadius: '12px', background: '#FAFAFB', border: '1px solid #EEEEF0', marginTop: '10px', animation: 'shimmer 1.4s infinite linear' }} />
+      ) : (
+        <div className="enterprise-page-skeleton-cards" aria-hidden="true">
+          <i /><i /><i />
+        </div>
+      )}
     </div>
   );
 }
@@ -216,13 +229,13 @@ export const PAGE_REGISTRY = {
   },
   inapp_studio: {
     id: 'inapp_studio',
-    title: 'In-App Experience Studio',
+    title: 'SARVYA Studio',
     module: 'In-App',
     group: 'Workspace Controls',
-    badge: 'Dynamic',
+    badge: 'Studio',
     badgeTone: 'purple',
     icon: Smartphone,
-    description: 'WhatsApp-Flows-style multi-screen web experiences with validated forms, catalog browsing, image galleries, price-range filters, live quotes, and calls.',
+    description: 'Guided mobile customer experiences with forms, catalogs, galleries, live quotes, and booking/checkout actions.',
     adminOnly: false,
     workspaceAdminOnly: true,
     component: InAppStudioPage
@@ -259,7 +272,7 @@ export const PAGE_REGISTRY = {
     badge: 'Catalog',
     badgeTone: 'taupe',
     icon: Layers,
-    description: 'Manage dining dishes, beverages, room add-ons, pricing, photos, and instant 86-stock status toggles.',
+    description: 'Manage dishes, beverages, room add-ons, pricing, photos, and live stock availability.',
     adminOnly: false,
     component: CatalogInventoryPage
   },
@@ -377,10 +390,10 @@ export const PAGE_REGISTRY = {
   },
   ecom_dashboard: {
     id: 'ecom_dashboard',
-    title: 'E-Commerce Store Command Center',
+    title: 'E-Commerce Store Overview',
     module: 'E-Commerce',
     group: 'E-Commerce Store & ERP',
-    badge: 'ERP',
+    badge: 'Store',
     badgeTone: 'green',
     icon: Layers,
     description: 'Store GMV, Moving-Average COGS, Net Margin, Low-Stock Reorders & WhatsApp Attribution Funnel.',
@@ -655,112 +668,15 @@ export default function PageSystem({ activeTab, setActiveTab }) {
   }, [setActiveTab]);
 
   const ActiveComponent = activePage.component;
-  const PageIcon = activePage.icon;
 
   return (
     <div className="sarvya-page-system" style={{ minHeight: '100%', width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-      {/* Universal Page System Contextual Header / Breadcrumb Strip */}
-      <div style={{
-        background: '#FFFFFF',
-        borderBottom: '1px solid #E5E5E8',
-        padding: '10px 24px',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexWrap: 'wrap',
-        gap: '12px'
-      }}>
-        {/* Left: Breadcrumbs & Module Hierarchy */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.78rem', color: '#96969C', fontWeight: 600 }}>SARVYA</span>
-          <ChevronRight size={13} color="#96969C" />
-          <span style={{
-            fontSize: '0.74rem',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-            background: activePage.badgeTone === 'green' ? '#EDF4E6' : activePage.badgeTone === 'purple' ? '#FCF2FE' : activePage.badgeTone === 'coral' ? '#FEF2F2' : '#EEF5FB',
-            color: activePage.badgeTone === 'green' ? '#2F5219' : activePage.badgeTone === 'purple' ? '#7A2E83' : activePage.badgeTone === 'coral' ? '#992F2D' : '#2876B8',
-            padding: '2px 8px',
-            borderRadius: '6px'
-          }}>
-            {activePage.module}
-          </span>
-          <ChevronRight size={13} color="#96969C" />
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <PageIcon size={14} color="#171719" />
-            <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#171719' }}>
-              {activePage.title}
-            </span>
-          </div>
-          {activePage.badge && (
-            <span style={{
-              fontSize: '0.68rem',
-              fontWeight: 700,
-              padding: '1px 6px',
-              borderRadius: '8px',
-              background: '#F4F4F5',
-              color: '#52525B',
-              border: '1px solid #E4E4E7'
-            }}>
-              {activePage.badge}
-            </span>
-          )}
-        </div>
+      <ModuleGuide page={activePage} />
 
-        {/* Right: Quick Sibling Navigation Shortcuts */}
-        {siblingTabs.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflowX: 'auto' }}>
-            <span style={{ fontSize: '0.72rem', color: '#96969C', fontWeight: 600, marginRight: '4px' }}>
-              Jump to:
-            </span>
-            {siblingTabs.slice(0, 4).map(s => {
-              const SibIcon = s.icon;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => handleNavigate(s.id)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '4px 9px',
-                    borderRadius: '6px',
-                    fontSize: '0.76rem',
-                    fontWeight: 500,
-                    color: '#67676B',
-                    background: '#FAFAFB',
-                    border: '1px solid #E5E5E8',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease'
-                  }}
-                  onMouseEnter={e => {
-                    e.currentTarget.style.color = '#171719';
-                    e.currentTarget.style.borderColor = '#C3D1AC';
-                    e.currentTarget.style.background = '#F3F6EE';
-                  }}
-                  onMouseLeave={e => {
-                    e.currentTarget.style.color = '#67676B';
-                    e.currentTarget.style.borderColor = '#E5E5E8';
-                    e.currentTarget.style.background = '#FAFAFB';
-                  }}
-                  title={s.description}
-                >
-                  <SibIcon size={12} />
-                  <span>{s.title.split('&')[0].trim()}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Main Viewport Wrapped in Per-Page Error Boundary */}
+      {/* Main Viewport Wrapped in Per-Page Error Boundary (Single clean Topbar replaces redundant breadcrumb strip) */}
       <div style={{ flex: 1, minWidth: 0, width: '100%', position: 'relative' }}>
         <PageErrorBoundary key={activePage.id} tabId={activePage.id} pageTitle={activePage.title} onNavigate={handleNavigate}>
-          <Suspense fallback={<PageSkeleton title={activePage.title} />}>
+          <Suspense fallback={<PageSkeleton title={activePage.title} tab={activePage.id} />}>
             <ActiveComponent
               onNavigate={handleNavigate}
               setActiveTab={handleNavigate}

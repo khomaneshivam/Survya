@@ -3,6 +3,7 @@ import { useAuth } from '../context/AuthContext';
 import {
   PageHeader,
   Tabs,
+  VerticalTabsLayout,
   Card,
   CardHeader,
   CardBody,
@@ -36,11 +37,25 @@ import {
   Zap,
   Users,
   Trash2,
-  Activity
+  Activity,
+  Boxes
 } from 'lucide-react';
+import {
+  Box as MuiBox,
+  Card as MuiCard,
+  CardContent as MuiCardContent,
+  Chip as MuiChip,
+  Switch as MuiSwitch,
+  FormControlLabel as MuiFormControlLabel,
+  Typography as MuiTypography,
+  Button as MuiButton
+} from '@mui/material';
+import { useFeedback } from '../components/ui';
 import { formatIndianDate } from '../utils/indianTime';
 import { getAuthHeaders } from '../utils/apiAuth';
 import AddPhoneNumberModal from '../components/AddPhoneNumberModal';
+import AccessControlTab from '../components/settings/AccessControlTab';
+import { queryClient } from '../state/queryClient';
 import {
   ChangeWhatsAppLineModal,
   DisconnectWhatsAppLineModal,
@@ -50,8 +65,9 @@ import {
 } from '../components/whatsapp/WhatsAppLineLifecycleModals';
 
 export default function SettingsPage() {
-  const { user, token, refreshUser, isWorkspaceAdmin } = useAuth();
-  const [activeTab, setActiveTab] = useState(() => (isWorkspaceAdmin ? 'lines' : 'profile')); // lines | team | billing | profile | security | autoreply
+  const { user, token, refreshUser, isWorkspaceAdmin, isPlatformAdmin, allowedDomains = ['HOSPITALITY'], primaryDomain = 'HOSPITALITY' } = useAuth();
+  const { toast } = useFeedback();
+  const [activeTab, setActiveTab] = useState(() => (isWorkspaceAdmin ? 'lines' : 'profile')); // lines | modules | team | billing | profile | security | autoreply
   const [savingProfile, setSavingProfile] = useState(false);
   const [successMsg, setSuccessMsg] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
@@ -143,15 +159,61 @@ export default function SettingsPage() {
   const [loadingWaUsage, setLoadingWaUsage] = useState(false);
   const [waUsageFrom, setWaUsageFrom] = useState('');
   const [waUsageTo, setWaUsageTo] = useState('');
+  const [domainAccessState, setDomainAccessState] = useState(null);
+  const [loadingModules, setLoadingModules] = useState(false);
+  const [activatingDomain, setActivatingDomain] = useState('');
 
   function flashSuccess(msg) {
     setSuccessMsg(msg);
+    toast(msg, 'success');
     setTimeout(() => setSuccessMsg(null), 4000);
   }
 
   function flashError(msg) {
     setErrorMsg(msg);
+    toast(msg, 'error');
     setTimeout(() => setErrorMsg(null), 5000);
+  }
+
+  const loadDomainModules = useCallback(async () => {
+    if (!token || !isWorkspaceAdmin) return;
+    setLoadingModules(true);
+    try {
+      const res = await fetch('/api/v1/studio/domain-access', {
+        headers: getAuthHeaders(token)
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setDomainAccessState(data.data);
+      }
+    } catch (_) {
+      // Ignore transient module list failure
+    } finally {
+      setLoadingModules(false);
+    }
+  }, [token, isWorkspaceAdmin]);
+
+  async function handleToggleDomainModule(domainCode, makePrimary = false) {
+    setActivatingDomain(domainCode);
+    try {
+      const res = await fetch('/api/v1/studio/domain-access/activate', {
+        method: 'POST',
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ domain: domainCode, makePrimary })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Unable to update active workspace modules');
+      }
+      if (data.data) setDomainAccessState(data.data);
+      if (typeof refreshUser === 'function') await refreshUser();
+      await loadDomainModules();
+      flashSuccess(`${domainCode.replace(/_/g, ' ')} module updated for workspace navigation.`);
+    } catch (err) {
+      flashError(err.message || 'Failed to switch industry module');
+    } finally {
+      setActivatingDomain('');
+    }
   }
 
   const [billingError, setBillingError] = useState(null);
@@ -193,7 +255,7 @@ export default function SettingsPage() {
     setLoadingTeam(true);
     try {
       const res = await fetch('/api/v1/workspace/users', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
@@ -211,7 +273,7 @@ export default function SettingsPage() {
     setLoadingCommands(true);
     try {
       const res = await fetch('/api/v1/commands?includeInactive=true', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success) {
@@ -240,10 +302,7 @@ export default function SettingsPage() {
       }));
       const res = await fetch('/api/v1/commands/bulk', {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ commands: payload })
       });
       const data = await res.json();
@@ -267,7 +326,7 @@ export default function SettingsPage() {
       const qs = new URLSearchParams({ limit: '60' });
       if (auditFilterAction.trim()) qs.set('action', auditFilterAction.trim());
       if (auditFilterSearch.trim()) qs.set('search', auditFilterSearch.trim());
-      const res = await fetch(`/api/v1/workspace/audit-logs?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`/api/v1/workspace/audit-logs?${qs.toString()}`, { headers: getAuthHeaders(token) });
       const data = await res.json();
       if (data.success) setAuditLogs(Array.isArray(data.data) ? data.data : []);
     } catch (_) {} finally { setLoadingAuditLogs(false); }
@@ -280,15 +339,18 @@ export default function SettingsPage() {
       const qs = new URLSearchParams();
       if (waUsageFrom) qs.set('dateFrom', waUsageFrom);
       if (waUsageTo) qs.set('dateTo', waUsageTo);
-      const res = await fetch(`/api/v1/whatsapp/usage?${qs.toString()}`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`/api/v1/whatsapp/usage?${qs.toString()}`, { headers: getAuthHeaders(token) });
       const data = await res.json();
       if (data.success) setWaUsageData(data);
     } catch (_) {} finally { setLoadingWaUsage(false); }
   }, [token, waUsageFrom, waUsageTo]);
 
   useEffect(() => {
-    if (!isWorkspaceAdmin && ['lines', 'team', 'billing', 'autoreply', 'commands', 'audit', 'wa_usage'].includes(activeTab)) {
+    if (!isWorkspaceAdmin && ['lines', 'modules', 'team', 'access_control', 'billing', 'autoreply', 'commands', 'audit', 'wa_usage'].includes(activeTab)) {
       setActiveTab('profile');
+    }
+    if (activeTab === 'modules' && isWorkspaceAdmin) {
+      loadDomainModules();
     }
     if (activeTab === 'billing' && isWorkspaceAdmin) {
       loadBillingData();
@@ -305,7 +367,7 @@ export default function SettingsPage() {
     if (activeTab === 'wa_usage' && isWorkspaceAdmin) {
       loadWaUsage();
     }
-  }, [activeTab, isWorkspaceAdmin, loadBillingData, loadTeamMembers, loadWhatsappCommands, loadAuditLogs, loadWaUsage]);
+  }, [activeTab, isWorkspaceAdmin, loadDomainModules, loadBillingData, loadTeamMembers, loadWhatsappCommands, loadAuditLogs, loadWaUsage]);
 
   useEffect(() => {
     if (user) {
@@ -323,7 +385,7 @@ export default function SettingsPage() {
     setLoadingPhones(true);
     try {
       const res = await fetch('/api/phone-numbers', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.data)) {
@@ -340,7 +402,7 @@ export default function SettingsPage() {
   const loadAutoReplySettings = useCallback(async () => {
     try {
       const res = await fetch('/api/settings/auto-reply', {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (data.success && data.data) {
@@ -371,10 +433,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/phone-numbers/${line.id}/test`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        }
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' })
       });
       const latency = Date.now() - startTime;
       const data = await res.json();
@@ -411,7 +470,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/phone-numbers/${id}/default`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -447,10 +506,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/phone-numbers/${tokenModalPhone.id}/token`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           token: tokenInput.trim(),
           tokenType: 'PERMANENT'
@@ -482,10 +538,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/v1/whatsapp/lines/${encodeURIComponent(line.id)}/reconnect`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({})
       });
       const data = await res.json().catch(() => ({}));
@@ -507,10 +560,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/auth/profile', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           name: profileForm.name,
           phone: profileForm.phone
@@ -547,10 +597,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/auth/profile', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           currentPassword: profileForm.currentPassword,
           newPassword: profileForm.newPassword
@@ -579,10 +626,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/settings/auto-reply', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           enabled: autoReplySettings.autoReplyEnabled,
           mode: autoReplySettings.autoReplyMode,
@@ -617,10 +661,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/v1/billing/checkout', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           planCode,
           billingCycle: nextCycle,
@@ -688,10 +729,7 @@ export default function SettingsPage() {
           try {
             const verifyRes = await fetch('/api/v1/billing/verify-payment', {
               method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`
-              },
+              headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
               body: JSON.stringify({
                 planCode: selectedPlan,
                 billingCycle,
@@ -737,7 +775,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch('/api/v1/workspace/users', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify(inviteForm)
       });
       const data = await res.json();
@@ -768,7 +806,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/v1/workspace/users/${editingMember.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           workspaceRole: editingMember.workspaceRole,
           permissionFlags: editingMember.permissionFlags || {}
@@ -789,7 +827,7 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/v1/workspace/users/${member.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({ status: nextStatus })
       });
       const data = await res.json();
@@ -805,12 +843,13 @@ export default function SettingsPage() {
     try {
       const res = await fetch(`/api/v1/workspace/users/${member.id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
+        headers: getAuthHeaders(token)
       });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.message || 'Failed to remove team member.');
       flashSuccess(data.message || 'Team member removed.');
       loadTeamMembers();
+      queryClient.invalidateQueries({ queryKey: ['survya', 'team'] });
     } catch (err) {
       flashError(err.message);
     }
@@ -819,14 +858,15 @@ export default function SettingsPage() {
   const tabs = isWorkspaceAdmin
     ? [
         { id: 'lines', label: 'WhatsApp Sender Lines & Tokens', icon: Smartphone },
+        { id: 'modules', label: 'Industry Modules', icon: Boxes },
+        { id: 'access_control', label: 'Access Control', icon: Shield },
         { id: 'team', label: 'Team & Access', icon: Users },
         { id: 'billing', label: 'Billing & GST Invoices', icon: CreditCard },
         { id: 'profile', label: 'My Profile', icon: User },
         { id: 'security', label: 'Security & Password', icon: Key },
         { id: 'autoreply', label: 'Inbound Auto-Reply', icon: Bot },
         { id: 'commands', label: 'WhatsApp Commands', icon: Zap },
-        { id: 'wa_usage', label: 'WhatsApp Usage', icon: Activity },
-        { id: 'audit', label: 'Audit Logs', icon: Shield }
+        { id: 'wa_usage', label: 'WhatsApp Usage', icon: Activity }
       ]
     : [
         { id: 'profile', label: 'My Profile', icon: User },
@@ -994,7 +1034,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      <Tabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
+      <VerticalTabsLayout tabs={tabs} activeTab={activeTab} onChange={setActiveTab} ariaLabel="Workspace settings sections">
 
       {/* =========================================================================
           TAB 1: WHATSAPP SENDER LINES & PERMANENT TOKENS
@@ -1632,6 +1672,101 @@ export default function SettingsPage() {
         </div>
       )}
       {/* =========================================================================
+          TAB: INDUSTRY MODULES TOGGLE (Hospitality vs E-Commerce & Multi-Domain)
+          ========================================================================= */}
+      {isWorkspaceAdmin && activeTab === 'modules' && (
+        <MuiCard variant="outlined" sx={{ borderRadius: 3 }}>
+          <MuiCardContent sx={{ p: 3 }}>
+            <MuiBox sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
+              <MuiBox>
+                <MuiTypography variant="h6" sx={{ fontSize: '16px', fontWeight: 700 }}>
+                  Workspace Industry Modules &amp; Sidebar Experience
+                </MuiTypography>
+                <MuiTypography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
+                  Toggle active industry verticals for this workspace. Sidebar modules adapt automatically based on enabled domains and plan entitlements.
+                </MuiTypography>
+              </MuiBox>
+              <MuiChip
+                label={`Primary: ${(domainAccessState?.primaryDomain || primaryDomain).replace(/_/g, ' ')}`}
+                color="info"
+              />
+            </MuiBox>
+
+            {loadingModules && !domainAccessState ? (
+              <MuiTypography variant="body2" sx={{ color: 'text.secondary', py: 2 }}>
+                Loading workspace module entitlements...
+              </MuiTypography>
+            ) : (
+              <MuiBox sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 2 }}>
+                {(domainAccessState?.availableProfiles || [
+                  { code: 'HOSPITALITY', name: 'Hospitality & Resorts', tagline: 'Rooms, availability calendar, meal plans, and concierge.' },
+                  { code: 'RETAIL_ECOM', name: 'E-Commerce Store & ERP', tagline: 'Products, SKU variants, MAC inventory, PO/GRN, Orders & GST.' }
+                ]).map((prof) => {
+                  const activeList = domainAccessState?.allowedDomains || allowedDomains || [];
+                  const isUnlocked = Boolean(isPlatformAdmin || prof.unlocked || activeList.includes(prof.code));
+                  const isPrimary = (domainAccessState?.primaryDomain || primaryDomain) === prof.code;
+                  const busy = activatingDomain === prof.code;
+
+                  return (
+                    <MuiCard
+                      key={prof.code}
+                      variant="outlined"
+                      sx={{
+                        borderRadius: 2.5,
+                        borderColor: isPrimary ? '#0F172A' : '#E2E8F0',
+                        bgcolor: isUnlocked ? '#FFFFFF' : '#F8FAFC'
+                      }}
+                    >
+                      <MuiCardContent sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                        <MuiBox sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                          <MuiTypography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                            {prof.name}
+                          </MuiTypography>
+                          {isPrimary ? (
+                            <MuiChip label="Primary" size="small" color="success" />
+                          ) : isUnlocked ? (
+                            <MuiChip label="Enabled" size="small" color="info" />
+                          ) : (
+                            <MuiChip label="Locked" size="small" />
+                          )}
+                        </MuiBox>
+                        <MuiTypography variant="caption" sx={{ color: 'text.secondary', lineHeight: 1.45, minHeight: 34 }}>
+                          {prof.tagline}
+                        </MuiTypography>
+                        <MuiBox sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pt: 0.5 }}>
+                          <MuiFormControlLabel
+                            control={
+                              <MuiSwitch
+                                size="small"
+                                checked={isUnlocked}
+                                disabled={busy || isPrimary}
+                                onChange={() => handleToggleDomainModule(prof.code, false)}
+                              />
+                            }
+                            label={<span style={{ fontSize: '12px', fontWeight: 600 }}>{isUnlocked ? 'Module Active' : 'Enable'}</span>}
+                          />
+                          {!isPrimary && (
+                            <MuiButton
+                              size="small"
+                              variant={isUnlocked ? 'outlined' : 'contained'}
+                              disabled={busy}
+                              onClick={() => handleToggleDomainModule(prof.code, true)}
+                            >
+                              {busy ? 'Switching...' : 'Set Primary'}
+                            </MuiButton>
+                          )}
+                        </MuiBox>
+                      </MuiCardContent>
+                    </MuiCard>
+                  );
+                })}
+              </MuiBox>
+            )}
+          </MuiCardContent>
+        </MuiCard>
+      )}
+
+      {/* =========================================================================
           TAB 2: WORKSPACE TEAM & ACCESS (Owner / Workspace Admin Only)
           ========================================================================= */}
       {isWorkspaceAdmin && activeTab === 'team' && (
@@ -1659,98 +1794,6 @@ export default function SettingsPage() {
               />
             </CardBody>
           </Card>
-
-          <Modal
-            isOpen={showInviteModal}
-            onClose={() => setShowInviteModal(false)}
-            title="Invite Workspace Member"
-          >
-            <form onSubmit={handleInviteMember} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Full Name</label>
-                <input
-                  type="text"
-                  className="sarvya-input"
-                  style={{ width: '100%' }}
-                  value={inviteForm.name}
-                  onChange={(e) => setInviteForm(f => ({ ...f, name: e.target.value }))}
-                  required
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Work Email</label>
-                <input
-                  type="email"
-                  className="sarvya-input"
-                  style={{ width: '100%' }}
-                  value={inviteForm.email}
-                  onChange={(e) => setInviteForm(f => ({ ...f, email: e.target.value }))}
-                  required
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Phone (Optional)</label>
-                <input
-                  type="text"
-                  className="sarvya-input"
-                  style={{ width: '100%' }}
-                  value={inviteForm.phone}
-                  onChange={(e) => setInviteForm(f => ({ ...f, phone: e.target.value }))}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Temporary Password (min 8 chars)</label>
-                <input
-                  type="password"
-                  className="sarvya-input"
-                  style={{ width: '100%' }}
-                  value={inviteForm.password}
-                  onChange={(e) => setInviteForm(f => ({ ...f, password: e.target.value }))}
-                  minLength={8}
-                  required
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Workspace Role</label>
-                <select
-                  className="sarvya-input"
-                  style={{ width: '100%' }}
-                  value={inviteForm.workspaceRole}
-                  onChange={(e) => setInviteForm(f => ({ ...f, workspaceRole: e.target.value }))}
-                >
-                  <option value="AGENT">Inbox Agent (AGENT)</option>
-                  <option value="MANAGER">Manager (MANAGER)</option>
-                  <option value="TENANT_ADMIN">Tenant Admin (TENANT_ADMIN)</option>
-                  <option value="USER">Operator (USER)</option>
-                  <option value="ADMIN">Legacy Admin (ADMIN)</option>
-                </select>
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>Custom Permission Flags</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px' }}>
-                  {['manage_team', 'manage_forms', 'manage_workflows', 'manage_enquiries', 'view_audit_logs', 'send_broadcasts'].map((permKey) => (
-                    <label key={permKey} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(inviteForm.permissionFlags?.[permKey])}
-                        onChange={(e) => setInviteForm((f) => ({
-                          ...f,
-                          permissionFlags: { ...(f.permissionFlags || {}), [permKey]: e.target.checked }
-                        }))}
-                      />
-                      <span>{permKey}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '6px' }}>
-                <Button type="button" variant="secondary" onClick={() => setShowInviteModal(false)}>Cancel</Button>
-                <Button type="submit" variant="primary" disabled={invitingMember}>
-                  {invitingMember ? 'Inviting...' : 'Add Member'}
-                </Button>
-              </div>
-            </form>
-          </Modal>
 
           <Modal
             isOpen={Boolean(editingMember)}
@@ -1825,81 +1868,132 @@ export default function SettingsPage() {
 
           <Card>
             <CardHeader title="Breakdown by Meta Category" />
-            <CardBody style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                <thead>
-                  <tr style={{ textAlign: 'left', borderBottom: '1px solid #E5E7EB', color: '#6B7280', fontSize: '12px' }}>
-                    <th style={{ padding: '8px' }}>Category</th>
-                    <th style={{ padding: '8px' }}>Total</th>
-                    <th style={{ padding: '8px' }}>Delivered</th>
-                    <th style={{ padding: '8px' }}>Read</th>
-                    <th style={{ padding: '8px' }}>Failed</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(waUsageData?.whatsappMessagesSummary?.byCategory || []).map((row) => (
-                    <tr key={row.category} style={{ borderBottom: '1px solid #F3F4F6' }}>
-                      <td style={{ padding: '8px', fontWeight: 700 }}>{row.category}</td>
-                      <td style={{ padding: '8px' }}>{row.total}</td>
-                      <td style={{ padding: '8px' }}>{row.delivered_count}</td>
-                      <td style={{ padding: '8px' }}>{row.read_count}</td>
-                      <td style={{ padding: '8px', color: Number(row.failed_count) > 0 ? '#DC2626' : 'inherit' }}>{row.failed_count}</td>
-                    </tr>
-                  ))}
-                  {(!loadingWaUsage && (waUsageData?.whatsappMessagesSummary?.byCategory || []).length === 0) && (
-                    <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#6B7280' }}>No WhatsApp messages recorded in range.</td></tr>
-                  )}
-                </tbody>
-              </table>
+            <CardBody style={{ padding: 0 }}>
+              <DataTable
+                columns={[
+                  { key: 'category', header: 'Category', render: (v) => <strong>{v}</strong> },
+                  { key: 'total', header: 'Total', align: 'right' },
+                  { key: 'delivered_count', header: 'Delivered', align: 'right' },
+                  { key: 'read_count', header: 'Read', align: 'right' },
+                  {
+                    key: 'failed_count',
+                    header: 'Failed',
+                    align: 'right',
+                    render: (v) => (
+                      <span style={{ color: Number(v) > 0 ? '#DC2626' : 'inherit', fontWeight: Number(v) > 0 ? 700 : 400 }}>
+                        {v}
+                      </span>
+                    )
+                  }
+                ]}
+                data={waUsageData?.whatsappMessagesSummary?.byCategory || []}
+                loading={loadingWaUsage}
+                emptyTitle="No WhatsApp messages recorded in range."
+              />
             </CardBody>
           </Card>
         </div>
       )}
 
-      {isWorkspaceAdmin && activeTab === 'audit' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>Immutable Workspace Audit Logs</h3>
-              <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--text-secondary)' }}>Tracks logins, role edits, form publishes, workflow updates, enquiry edits, opt-outs, and CSV exports.</p>
-            </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <input className="sarvya-input" placeholder="Action (e.g. AUTH_LOGIN)" value={auditFilterAction} onChange={(e) => setAuditFilterAction(e.target.value)} />
-              <input className="sarvya-input" placeholder="Search actor / target..." value={auditFilterSearch} onChange={(e) => setAuditFilterSearch(e.target.value)} />
-              <Button size="sm" variant="secondary" onClick={loadAuditLogs}>Filter</Button>
-            </div>
-          </div>
-          <Card>
-            <CardBody style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
-                <thead>
-                  <tr style={{ textAlign: 'left', borderBottom: '1px solid #E5E7EB', color: '#6B7280' }}>
-                    <th style={{ padding: '8px' }}>Timestamp</th>
-                    <th style={{ padding: '8px' }}>Actor</th>
-                    <th style={{ padding: '8px' }}>Action</th>
-                    <th style={{ padding: '8px' }}>Entity</th>
-                    <th style={{ padding: '8px' }}>Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((log) => (
-                    <tr key={log.id} style={{ borderBottom: '1px solid #F3F4F6' }}>
-                      <td style={{ padding: '8px', whiteSpace: 'nowrap', color: '#6B7280' }}>{log.created_at ? String(log.created_at).replace('T', ' ').slice(0, 19) : '—'}</td>
-                      <td style={{ padding: '8px', fontWeight: 600 }}>{log.user_name || log.user_email || log.user_id || 'System'}</td>
-                      <td style={{ padding: '8px' }}><Badge variant="info">{log.action}</Badge></td>
-                      <td style={{ padding: '8px', fontFamily: 'monospace' }}>{log.entity_type || ''} #{log.entity_id || log.target_id || '—'}</td>
-                      <td style={{ padding: '8px', maxWidth: '340px', wordBreak: 'break-word', color: '#374151' }}>{log.details || log.metadata_json || '—'}</td>
-                    </tr>
-                  ))}
-                  {!loadingAuditLogs && auditLogs.length === 0 && (
-                    <tr><td colSpan={5} style={{ padding: '16px', textAlign: 'center', color: '#6B7280' }}>No audit entries match filters.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </CardBody>
-          </Card>
-        </div>
+      {isWorkspaceAdmin && (activeTab === 'access_control' || activeTab === 'audit') && (
+        <AccessControlTab onInviteMember={() => setShowInviteModal(true)} />
       )}
+
+      {isWorkspaceAdmin && (
+        <Modal
+          isOpen={showInviteModal}
+          onClose={() => setShowInviteModal(false)}
+          title="Invite Workspace Member"
+        >
+          <form onSubmit={handleInviteMember} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Full Name</label>
+              <input
+                type="text"
+                className="sarvya-input"
+                style={{ width: '100%' }}
+                value={inviteForm.name}
+                onChange={(e) => setInviteForm(f => ({ ...f, name: e.target.value }))}
+                required
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Work Email</label>
+              <input
+                type="email"
+                className="sarvya-input"
+                style={{ width: '100%' }}
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm(f => ({ ...f, email: e.target.value }))}
+                required
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Phone (Optional)</label>
+              <input
+                type="text"
+                className="sarvya-input"
+                style={{ width: '100%' }}
+                value={inviteForm.phone}
+                onChange={(e) => setInviteForm(f => ({ ...f, phone: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Temporary Password (min 8 chars)</label>
+              <input
+                type="password"
+                className="sarvya-input"
+                style={{ width: '100%' }}
+                value={inviteForm.password}
+                onChange={(e) => setInviteForm(f => ({ ...f, password: e.target.value }))}
+                minLength={8}
+                required
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '4px' }}>Workspace Role</label>
+              <select
+                className="sarvya-input"
+                style={{ width: '100%' }}
+                value={inviteForm.workspaceRole}
+                onChange={(e) => setInviteForm(f => ({ ...f, workspaceRole: e.target.value }))}
+              >
+                <option value="AGENT">Inbox Agent (AGENT)</option>
+                <option value="MANAGER">Manager (MANAGER)</option>
+                <option value="TENANT_ADMIN">Tenant Admin (TENANT_ADMIN)</option>
+                <option value="USER">Operator (USER)</option>
+                <option value="ADMIN">Legacy Admin (ADMIN)</option>
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, marginBottom: '6px' }}>Custom Permission Flags</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px' }}>
+                {['manage_team', 'manage_forms', 'manage_workflows', 'manage_enquiries', 'view_audit_logs', 'send_broadcasts'].map((permKey) => (
+                  <label key={permKey} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(inviteForm.permissionFlags?.[permKey])}
+                      onChange={(e) => setInviteForm((f) => ({
+                        ...f,
+                        permissionFlags: { ...(f.permissionFlags || {}), [permKey]: e.target.checked }
+                      }))}
+                    />
+                    <span>{permKey}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '6px' }}>
+              <Button type="button" variant="secondary" onClick={() => setShowInviteModal(false)}>Cancel</Button>
+              <Button type="submit" variant="primary" disabled={invitingMember}>
+                {invitingMember ? 'Inviting...' : 'Add Member'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {isWorkspaceAdmin && activeTab === 'profile' && false && null}
 
       {activeTab === 'profile' && (
         <Card style={{ maxWidth: '560px' }}>
@@ -2247,6 +2341,7 @@ export default function SettingsPage() {
           </Card>
         </form>
       )}
+      </VerticalTabsLayout>
 
       {/* =========================================================================
           MODAL: UPDATE PERMANENT TOKEN

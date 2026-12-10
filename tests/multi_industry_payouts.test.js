@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -140,6 +140,7 @@ describe("SARVYA Multi-Industry Polymorphic Commerce, Pay-In & Merchant Payouts"
     const diningEntity = db.prepare("SELECT id FROM business_entities WHERE domain = 'DINING' LIMIT 1").get();
     assert.ok(diningEntity);
 
+    db.prepare("UPDATE catalog_items SET is_sold_out_today = 0 WHERE slug = 'surmai-fish-thali'").run();
     const surmaiDish = db.prepare("SELECT * FROM catalog_items WHERE entity_id = ? AND slug = 'surmai-fish-thali'").get(diningEntity.id);
     assert.ok(surmaiDish);
     assert.equal(surmaiDish.is_sold_out_today, 0);

@@ -102,13 +102,35 @@ function getSalesAndProfitReport(tenantId = 1, storeId = null, { startDate = nul
   let codOrdersCount = 0;
   let prepaidOrdersCount = 0;
 
+  const capturedMethods = new Map();
+  try {
+    const payRows = db.prepare(`
+      SELECT transaction_id, payment_method
+      FROM ecom_payment_attempts
+      WHERE tenant_id = ? AND store_id = ? AND status = 'CAPTURED'
+      ORDER BY id DESC
+    `).all(numericTenantId, store.id);
+    for (const p of payRows) {
+      if (!capturedMethods.has(p.transaction_id)) {
+        capturedMethods.set(p.transaction_id, String(p.payment_method || "").toUpperCase());
+      }
+    }
+  } catch (_) {}
+
   for (const o of orders) {
     grossOrdersRevenue = round2(grossOrdersRevenue + Number(o.grand_total || 0));
     discountTotal = round2(discountTotal + Number(o.discount_amount || 0));
     taxCollected = round2(taxCollected + Number(o.tax_amount || 0));
     shippingCollected = round2(shippingCollected + Number(o.shipping_fee || 0));
     cogsTotal = round2(cogsTotal + Number(o.cogs_total || 0));
-    if (String(o.payment_status).toUpperCase() === "COD_PENDING" || Number(o.cod_fee || 0) > 0) {
+    const payStatus = String(o.payment_status || "").toUpperCase();
+    const payStage = String(o.fulfillment_stage || "").toUpperCase();
+    const capturedMethod = capturedMethods.get(o.id) || "";
+    const isCod = payStatus === "COD_PENDING"
+      || payStage === "COD_PENDING"
+      || capturedMethod === "COD"
+      || (payStatus !== "PAID" && payStatus !== "SETTLED" && Number(o.cod_fee || 0) > 0);
+    if (isCod) {
       codOrdersCount++;
     } else {
       prepaidOrdersCount++;
@@ -230,6 +252,19 @@ function getGstTaxReport(tenantId = 1, storeId = null, { startDate = null, endDa
   if (endDate) { invSql += " AND invoice_date <= ?"; params.push(endDate); }
   const invoices = db.prepare(invSql).all(...params);
 
+  let uninvSql = `
+    SELECT id, cgst_total, sgst_total, igst_total, tax_amount
+    FROM universal_transactions
+    WHERE tenant_id = ? AND store_id = ? AND transaction_type = 'ORDER'
+      AND COALESCE(delete_status, 0) = 0
+      AND UPPER(COALESCE(fulfillment_stage, '')) NOT IN ('CANCELLED', 'RETURNED')
+      AND id NOT IN (SELECT transaction_id FROM ecom_sales_invoices WHERE tenant_id = ? AND store_id = ?)
+  `;
+  const uParams = [numericTenantId, store.id, numericTenantId, store.id];
+  if (startDate) { uninvSql += " AND DATE(created_at) >= ?"; uParams.push(startDate); }
+  if (endDate) { uninvSql += " AND DATE(created_at) <= ?"; uParams.push(endDate); }
+  const uninvoicedOrders = db.prepare(uninvSql).all(...uParams);
+
   let cnSql = "SELECT * FROM ecom_credit_notes WHERE tenant_id = ? AND store_id = ?";
   const cnParams = [numericTenantId, store.id];
   if (startDate) { cnSql += " AND credit_date >= ?"; cnParams.push(startDate); }
@@ -244,9 +279,32 @@ function getGstTaxReport(tenantId = 1, storeId = null, { startDate = null, endDa
 
   const expenses = listExpenses(numericTenantId, store.id, { startDate, endDate });
 
-  const outCgst = round2(invoices.reduce((s, i) => s + Number(i.cgst_amount || 0), 0) - creditNotes.reduce((s, c) => s + Number(c.cgst_amount || 0), 0));
-  const outSgst = round2(invoices.reduce((s, i) => s + Number(i.sgst_amount || 0), 0) - creditNotes.reduce((s, c) => s + Number(c.sgst_amount || 0), 0));
-  const outIgst = round2(invoices.reduce((s, i) => s + Number(i.igst_amount || 0), 0) - creditNotes.reduce((s, c) => s + Number(c.igst_amount || 0), 0));
+  let uninvCgst = 0;
+  let uninvSgst = 0;
+  let uninvIgst = 0;
+  for (const u of uninvoicedOrders) {
+    const c = Number(u.cgst_total || 0);
+    const s = Number(u.sgst_total || 0);
+    const ig = Number(u.igst_total || 0);
+    if (c + s + ig > 0) {
+      uninvCgst += c;
+      uninvSgst += s;
+      uninvIgst += ig;
+    } else if (Number(u.tax_amount || 0) > 0) {
+      const half = Number(u.tax_amount) / 2;
+      uninvCgst += half;
+      uninvSgst += half;
+    }
+  }
+  const uninvoicedOrderTax = round2(uninvCgst + uninvSgst + uninvIgst);
+
+  const invoicedCgst = round2(invoices.reduce((s, i) => s + Number(i.cgst_amount || 0), 0));
+  const invoicedSgst = round2(invoices.reduce((s, i) => s + Number(i.sgst_amount || 0), 0));
+  const invoicedIgst = round2(invoices.reduce((s, i) => s + Number(i.igst_amount || 0), 0));
+
+  const outCgst = round2(invoicedCgst + uninvCgst - creditNotes.reduce((s, c) => s + Number(c.cgst_amount || 0), 0));
+  const outSgst = round2(invoicedSgst + uninvSgst - creditNotes.reduce((s, c) => s + Number(c.sgst_amount || 0), 0));
+  const outIgst = round2(invoicedIgst + uninvIgst - creditNotes.reduce((s, c) => s + Number(c.igst_amount || 0), 0));
   const totalOutputGst = round2(outCgst + outSgst + outIgst);
 
   const inputPurchaseGst = round2(purchaseInvoices.reduce((s, i) => s + Number(i.tax_total || 0), 0));
@@ -255,8 +313,17 @@ function getGstTaxReport(tenantId = 1, storeId = null, { startDate = null, endDa
 
   return {
     invoiceCount: invoices.length,
+    uninvoicedOrdersCount: uninvoicedOrders.length,
+    uninvoicedOrderTax,
     creditNoteCount: creditNotes.length,
-    outputTax: { cgst: outCgst, sgst: outSgst, igst: outIgst, total: totalOutputGst },
+    outputTax: {
+      cgst: outCgst,
+      sgst: outSgst,
+      igst: outIgst,
+      total: totalOutputGst,
+      invoicedTotal: round2(invoicedCgst + invoicedSgst + invoicedIgst),
+      uninvoicedTotal: uninvoicedOrderTax
+    },
     inputTaxCredit: { purchaseGst: inputPurchaseGst, expenseGst: inputExpenseGst, total: totalItc },
     netGstPayable: round2(totalOutputGst - totalItc)
   };

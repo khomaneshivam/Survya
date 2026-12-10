@@ -1,26 +1,38 @@
-import React from 'react';
-import { useAuth } from '../context/AuthContext';
+import React, { useState, useRef } from 'react';
+import {
+  Box,
+  Drawer,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Tooltip,
+  IconButton,
+  Typography,
+  Chip,
+  Avatar,
+  Divider,
+  useMediaQuery
+} from '@mui/material';
+import { useTheme } from '@mui/material/styles';
+import MenuOpenIcon from '@mui/icons-material/MenuOpen';
+import MenuIcon from '@mui/icons-material/Menu';
+import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import {
   LayoutDashboard,
   Users,
   FileSpreadsheet,
   GitBranch,
   MessageSquare,
-  BotMessageSquare,
   Send,
   Bot,
   BarChart3,
   BedDouble,
-  CreditCard,
   ShieldCheck,
-  PanelLeftClose,
-  PanelLeftOpen,
-  LogOut,
-  X,
   Link2,
   Layers,
   Landmark,
-  UserCheck,
   Settings,
   Plug,
   Database,
@@ -36,8 +48,15 @@ import {
   Package,
   Truck,
   Tag,
-  RotateCcw
+  RotateCcw,
+  ChevronDown,
+  Search
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { usePermissions, evaluateClientAbac } from './auth/Can';
+
+export const DRAWER_WIDTH = 240;
+export const DRAWER_MINI_WIDTH = 64;
 
 const DOMAIN_NAV_ICONS = {
   HOSPITALITY: BedDouble,
@@ -58,6 +77,8 @@ export default function Sidebar({
   mobileOpen,
   setMobileOpen
 }) {
+  const theme = useTheme();
+  const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const {
     user,
     isPlatformAdmin,
@@ -70,57 +91,69 @@ export default function Sidebar({
 
   const ActiveDomainIcon = DOMAIN_NAV_ICONS[primaryDomain] || Sparkles;
   const activeDomainLabel = activeDomainProfile?.sidebarLabel || activeDomainProfile?.shortLabel || 'My Domain';
-  const showHospitalityModule = Boolean(isPlatformAdmin || allowedDomains.includes('HOSPITALITY'));
-  const showEcomModule = Boolean(isPlatformAdmin || allowedDomains.includes('RETAIL_ECOM') || allowedDomains.includes('B2B_WHOLESALE'));
+  const workspaceDomains = Array.isArray(user?.tenant?.allowed_domains) && user.tenant.allowed_domains.length > 0
+    ? user.tenant.allowed_domains
+    : (user?.tenant?.primary_domain ? [user.tenant.primary_domain] : allowedDomains);
+  const isWorkspaceHospitality = workspaceDomains.includes('HOSPITALITY');
+  const isWorkspaceEcom = workspaceDomains.includes('RETAIL_ECOM') || workspaceDomains.includes('B2B_WHOLESALE');
+  const workspacePrimaryDomain = user?.tenant?.primary_domain || primaryDomain;
+  const isPrimaryEcom = workspacePrimaryDomain === 'RETAIL_ECOM' || workspacePrimaryDomain === 'B2B_WHOLESALE';
+  const showHospitalityModule = Boolean(isPlatformAdmin || isWorkspaceHospitality);
+  const showEcomModule = Boolean(isPlatformAdmin || isWorkspaceEcom);
+  const [groupOpenMap, setGroupOpenMap] = useState({});
+  const [navQuery, setNavQuery] = useState('');
+  const searchInputRef = useRef(null);
+  const { subject: abacSubject, policies: abacPolicies } = usePermissions();
 
-  // Role-based segmented navigation (Platform Super-Admin vs Workspace Owner vs Employee)
-  const sections = [
+  const rawSections = [
     {
       title: 'Operations & Messaging',
       items: [
-        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-        { id: 'enquiries', label: 'CRM', icon: Users },
-        { id: 'forms', label: 'Forms & CTAs', icon: FileSpreadsheet },
-        { id: 'flows', label: 'Flow Builder', icon: GitBranch, badge: 'Studio' },
-        { id: 'inbox', label: 'Conversations', icon: MessageSquare },
-        { id: 'broadcast', label: 'Campaigns', icon: Send },
-        { id: 'links', label: 'Chat Links', icon: Link2 },
-        { id: 'ai', label: 'SARVYA AI', icon: Bot },
-        { id: 'reports', label: 'Insights', icon: BarChart3 }
+        { id: 'dashboard', label: 'Overview', icon: LayoutDashboard, abac: { action: 'read', resource: 'dashboard' } },
+        { id: 'enquiries', label: 'CRM', icon: Users, abac: { action: 'read', resource: 'enquiry' } },
+        { id: 'forms', label: 'Forms & CTAs', icon: FileSpreadsheet, abac: { action: 'read', resource: 'form' } },
+        { id: 'flows', label: 'Flow Builder', icon: GitBranch, badge: 'Studio', abac: { action: 'read', resource: 'flow' } },
+        { id: 'inbox', label: 'Conversations', icon: MessageSquare, abac: { action: 'read', resource: 'inbox' } },
+        { id: 'broadcast', label: 'Campaigns', icon: Send, abac: { action: 'read', resource: 'campaign' } },
+        { id: 'links', label: 'Chat Links', icon: Link2, abac: { action: 'read', resource: 'inbox' } },
+        { id: 'ai', label: 'SARVYA AI', icon: Bot, abac: { action: 'read', resource: 'ai' } },
+        { id: 'reports', label: 'Insights', icon: BarChart3, abac: { action: 'read', resource: 'report' } }
       ]
     },
     ...(showEcomModule ? [
       {
         title: 'E-Commerce Store & ERP',
+        collapsible: !isPrimaryEcom,
         items: [
-          { id: 'ecom_dashboard', label: 'Store Overview', icon: ShoppingBag, badge: 'ERP' },
-          { id: 'ecom_catalog', label: 'Products & SKUs', icon: Layers },
-          { id: 'ecom_inventory', label: 'Stock & Warehouses', icon: Package },
-          { id: 'ecom_procurement', label: 'Suppliers & PO', icon: Boxes },
-          { id: 'ecom_orders', label: 'Orders & Shipments', icon: Truck },
-          { id: 'ecom_returns', label: 'Returns & Refunds', icon: RotateCcw },
-          { id: 'ecom_promotions', label: 'Coupons & Promos', icon: Tag },
-          { id: 'ecom_finance', label: 'GST, Invoices & P&L', icon: Receipt },
-          { id: 'ecom_settings', label: 'Store Settings', icon: Settings }
+          { id: 'ecom_dashboard', label: 'Store Overview', icon: ShoppingBag, badge: 'ERP', abac: { action: 'read', resource: 'product' } },
+          { id: 'ecom_catalog', label: 'Products & SKUs', icon: Layers, abac: { action: 'read', resource: 'product' } },
+          { id: 'ecom_inventory', label: 'Stock & Warehouses', icon: Package, abac: { action: 'read', resource: 'product' } },
+          { id: 'ecom_procurement', label: 'Suppliers & PO', icon: Boxes, abac: { action: 'read', resource: 'product' } },
+          { id: 'ecom_orders', label: 'Orders & Shipments', icon: Truck, abac: { action: 'read', resource: 'order' } },
+          { id: 'ecom_returns', label: 'Returns & Refunds', icon: RotateCcw, abac: { action: 'read', resource: 'order' } },
+          { id: 'ecom_promotions', label: 'Coupons & Promos', icon: Tag, abac: { action: 'read', resource: 'product' } },
+          { id: 'ecom_finance', label: 'GST, Invoices & P&L', icon: Receipt, abac: { action: 'read', resource: 'report' } },
+          { id: 'ecom_settings', label: 'Store Settings', icon: Settings, abac: { action: 'read', resource: 'settings' } }
         ]
       }
     ] : []),
     {
-      title: 'Industry Solutions',
+      title: 'Industry Modules',
+      collapsible: isPrimaryEcom && !isWorkspaceHospitality,
       items: [
-        { id: 'domain_hub', label: activeDomainLabel, icon: ActiveDomainIcon, badge: 'Suite' },
-        { id: 'masters', label: 'Masters Hub', icon: Database, badge: 'ERP' },
-        { id: 'catalog', label: 'Catalog & Menu', icon: Layers },
-        { id: 'transactions', label: 'Orders & Bookings', icon: Receipt, badge: 'Live' },
-        ...(showHospitalityModule ? [{ id: 'inventory', label: 'Hospitality', icon: BedDouble }] : [])
+        { id: 'domain_hub', label: activeDomainLabel, icon: ActiveDomainIcon, badge: 'Suite', abac: { action: 'read', resource: 'catalog' } },
+        { id: 'masters', label: 'Masters Hub', icon: Database, badge: 'ERP', abac: { action: 'read', resource: 'catalog' } },
+        { id: 'catalog', label: 'Catalog & Menu', icon: Layers, abac: { action: 'read', resource: 'catalog' } },
+        { id: 'transactions', label: 'Orders & Bookings', icon: Receipt, badge: 'Live', abac: { action: 'read', resource: 'order' } },
+        ...(showHospitalityModule ? [{ id: 'inventory', label: 'Hospitality', icon: BedDouble, abac: { action: 'read', resource: 'hospitality' } }] : [])
       ]
     },
     ...(isWorkspaceAdmin ? [
       {
         title: 'Workspace Controls',
         items: [
-          { id: 'inapp_studio', label: 'Survya Studio', icon: Smartphone, badge: 'Studio' },
-          { id: 'connect', label: 'Connect', icon: Plug }
+          { id: 'inapp_studio', label: 'SARVYA Studio', icon: Smartphone, badge: 'Studio', abac: { action: 'read', resource: 'settings' } },
+          { id: 'connect', label: 'Connect', icon: Plug, abac: { action: 'read', resource: 'settings' } }
         ]
       }
     ] : []),
@@ -142,258 +175,403 @@ export default function Sidebar({
     }
   ];
 
-  function handleNavigate(id) {
+  const sections = rawSections
+    .map((sec) => ({
+      ...sec,
+      items: (sec.items || []).filter((item) => {
+        if (!item.abac) return true;
+        return evaluateClientAbac({
+          subject: abacSubject,
+          action: item.abac.action,
+          resource: item.abac.resource,
+          policies: abacPolicies
+        });
+      })
+    }))
+    .filter((sec) => sec.items.length > 0);
+
+  const isMini = isDesktop && collapsed;
+  const drawerWidth = isMini ? DRAWER_MINI_WIDTH : DRAWER_WIDTH;
+
+  const handleNavigate = (id) => {
+    setNavQuery('');
+    const matchedSection = sections.find((sec) => (sec.items || []).some((it) => it.id === id));
+    if (matchedSection) {
+      setGroupOpenMap((prev) => ({ ...prev, [matchedSection.title]: { open: true, forTab: id } }));
+    }
     setActiveTab(id);
     if (setMobileOpen) setMobileOpen(false);
-  }
+  };
 
-  return (
-    <>
-      {mobileOpen && (
-        <div
-          className="mobile-backdrop"
-          onClick={() => setMobileOpen(false)}
-          aria-hidden="true"
-        />
-      )}
+  const normalizedQuery = navQuery.trim().toLowerCase();
+  const hasSearchMatch = !normalizedQuery || sections.some((sec) => sec.items.some((it) => it.label.toLowerCase().includes(normalizedQuery)));
 
-      <aside
-        className={`app-sidebar ${collapsed ? 'is-collapsed' : ''} ${mobileOpen ? 'mobile-open' : ''}`}
-        aria-label="Primary Sidebar Navigation"
-      >
-        {/* Brand Header */}
-        <div style={{
-          height: 'var(--topbar-height)',
-          paddingInline: collapsed ? '12px' : '16px',
-          borderBottom: '1px solid var(--border-color)',
+  const drawerContent = (
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        bgcolor: 'background.paper',
+        overflowX: 'hidden'
+      }}
+    >
+      {/* Brand Header */}
+      <Box
+        className="workspace-brand"
+        sx={{
+          height: 52,
+          px: isMini ? 1 : 2,
+          borderBottom: '1px solid #DBE5E9',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: collapsed ? 'center' : 'space-between',
-          gap: '8px',
+          justifyContent: isMini ? 'center' : 'space-between',
+          gap: 1,
           flexShrink: 0
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-            <div style={{
-              width: '30px',
-              height: '30px',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
+          <Box
+            sx={{
+              width: 32,
+              height: 32,
               borderRadius: '8px',
-              background: 'var(--sarvya-blue)',
+              bgcolor: 'primary.main',
               color: '#FFFFFF',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontFamily: 'var(--font-display)',
               fontWeight: 800,
-              fontSize: '14px',
+              fontSize: '15px',
               flexShrink: 0
-            }}>
-              S
-            </div>
-
-            {!collapsed && (
-              <div style={{ minWidth: 0 }}>
-                <div style={{
-                  fontFamily: 'var(--font-display)',
-                  fontWeight: 700,
-                  fontSize: '15px',
-                  color: 'var(--text-primary)',
-                  letterSpacing: '-0.02em',
-                  lineHeight: 1.1
-                }}>
-                  SARVYA
-                </div>
-                <div style={{
-                  fontSize: '11px',
-                  color: 'var(--text-muted)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis'
-                }}>
-                  {isPlatformAdmin ? 'System Admin Console' : isWorkspaceAdmin ? 'Workspace Admin Console' : 'Engagement Workspace'}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {!collapsed && (
-            <button
-              type="button"
-              className="sarvya-btn sarvya-btn-ghost sarvya-btn-sm sidebar-collapse-btn"
-              onClick={() => setCollapsed(true)}
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              style={{ padding: '5px' }}
-            >
-              <PanelLeftClose size={16} />
-            </button>
+            }}
+          >
+            S
+          </Box>
+          {!isMini && (
+            <Box sx={{ minWidth: 0 }}>
+              <Typography
+                variant="subtitle2"
+                sx={{ fontWeight: 800, fontSize: '14.5px', lineHeight: 1.15, color: 'text.primary', letterSpacing: '-0.02em' }}
+              >
+                SARVYA
+              </Typography>
+              <Typography
+                variant="caption"
+                noWrap
+                sx={{ display: 'block', color: 'text.secondary', fontSize: '11px' }}
+              >
+                {isPlatformAdmin ? 'System Admin Console' : isWorkspaceAdmin ? 'Workspace Admin Console' : 'Engagement Workspace'}
+              </Typography>
+            </Box>
           )}
+        </Box>
 
-          {mobileOpen && (
-            <button
-              type="button"
-              className="sarvya-btn sarvya-btn-ghost sarvya-btn-sm"
-              onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation menu"
-              style={{ padding: '5px' }}
-            >
-              <X size={16} />
-            </button>
-          )}
-        </div>
+        {isDesktop && !isMini && (
+          <Tooltip title="Collapse navigation rail">
+            <IconButton size="small" onClick={() => setCollapsed(true)} aria-label="Collapse sidebar">
+              <MenuOpenIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        )}
 
-        {/* Navigation Groups */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: collapsed ? '12px 10px' : '14px 12px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {collapsed && (
-            <button
-              type="button"
-              className="sidebar-nav-btn sidebar-collapse-btn"
-              onClick={() => setCollapsed(false)}
-              data-tooltip="Expand sidebar"
-              aria-label="Expand sidebar"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              <PanelLeftOpen size={17} />
-            </button>
-          )}
+        {!isDesktop && mobileOpen && (
+          <IconButton size="small" onClick={() => setMobileOpen(false)} aria-label="Close navigation menu">
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        )}
+      </Box>
 
-          {sections.map((section) => (
-            <div key={section.title}>
-              {!collapsed && (
-                <div style={{
-                  fontSize: '10.5px',
-                  fontWeight: 700,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                  color: section.isAdminSection ? 'var(--sarvya-blue)' : 'var(--text-muted)',
-                  padding: '0 10px 6px 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between'
-                }}>
-                  <span>{section.title}</span>
-                  {section.isAdminSection && (
-                    <span style={{
-                      fontSize: '9px',
-                      padding: '1px 5px',
-                      borderRadius: '4px',
-                      background: 'var(--sarvya-blue-soft)',
-                      color: 'var(--sarvya-blue)',
-                      fontWeight: 800
-                    }}>
-                      ADMIN
-                    </span>
-                  )}
-                </div>
-              )}
+      {/* Quick Navigation Filter */}
+      {!isMini && (
+        <label className="workspace-nav-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            ref={searchInputRef}
+            value={navQuery}
+            onChange={(e) => setNavQuery(e.target.value)}
+            aria-label="Filter navigation"
+            placeholder="Find a page…"
+          />
+        </label>
+      )}
 
-              <nav style={{ display: 'flex', flexDirection: 'column', gap: '2px' }} aria-label={section.title}>
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleNavigate(item.id)}
-                      aria-current={isActive ? 'page' : undefined}
-                      data-tooltip={collapsed ? item.label : undefined}
-                      className={`sidebar-nav-btn ${isActive ? 'is-active' : ''}`}
-                      style={item.highlight && !isActive ? {
-                        color: 'var(--sarvya-blue)',
-                        fontWeight: 600
-                      } : undefined}
-                    >
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                        <Icon size={17} strokeWidth={isActive ? 2.1 : 1.75} style={{ flexShrink: 0 }} />
-                        {!collapsed && (
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {item.label}
-                          </span>
-                        )}
-                      </span>
-                      {!collapsed && item.badge && (
-                        <span style={{
-                          fontSize: '9px',
-                          padding: '1px 5px',
-                          borderRadius: '4px',
-                          background: 'rgba(139, 92, 246, 0.15)',
-                          color: '#8b5cf6',
-                          fontWeight: 700,
-                          marginLeft: 'auto'
-                        }}>
-                          {item.badge}
-                        </span>
+      {/* Scrollable Navigation Rail */}
+      <Box className="workspace-navigation" sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: isMini ? 0.75 : 1.25, py: 1.25 }}>
+        {isMini && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', mb: 1.5 }}>
+            <Tooltip title="Expand navigation rail" placement="right">
+              <IconButton size="small" onClick={() => setCollapsed(false)} aria-label="Expand sidebar">
+                <MenuIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          </Box>
+        )}
+
+        {normalizedQuery && !hasSearchMatch && (
+          <p className="workspace-nav-empty">No matching pages.</p>
+        )}
+
+        {sections.map((section, sIdx) => {
+          const filteredItems = section.items.filter((it) => isMini || !normalizedQuery || it.label.toLowerCase().includes(normalizedQuery));
+          if (!filteredItems.length) return null;
+          const containsActive = (section.items || []).some((it) => it.id === activeTab);
+          const defaultOpen = section.collapsible ? containsActive : true;
+          const override = groupOpenMap[section.title];
+          const useOverride = override && (!containsActive || override.forTab === activeTab);
+          const isGroupOpen = isMini || Boolean(normalizedQuery) || (useOverride ? override.open : defaultOpen);
+          return (
+          <List
+            key={section.title}
+            dense
+            disablePadding
+            className="workspace-nav-group"
+            sx={{ mb: sIdx === sections.length - 1 ? 0 : 1 }}
+            subheader={
+              !isMini ? (
+                <li style={{ listStyle: 'none' }}>
+                  <button
+                    type="button"
+                    className="workspace-nav-section"
+                    aria-expanded={isGroupOpen}
+                    onClick={() => {
+                      if (normalizedQuery) setNavQuery('');
+                      setGroupOpenMap((prev) => ({
+                        ...prev,
+                        [section.title]: { open: !isGroupOpen, forTab: activeTab }
+                      }));
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: section.isAdminSection ? '#086E66' : undefined }}>
+                      <span>{section.title}</span>
+                      {section.isAdminSection && (
+                        <Chip
+                          label="ADMIN"
+                          size="small"
+                          sx={{
+                            height: 16,
+                            fontSize: '9px',
+                            fontWeight: 800,
+                            bgcolor: '#E5F4F0',
+                            color: '#065950'
+                          }}
+                        />
                       )}
-                    </button>
-                  );
-                })}
-              </nav>
-            </div>
-          ))}
-        </div>
+                    </span>
+                    <ChevronDown
+                      size={14}
+                      className={isGroupOpen ? 'is-open' : ''}
+                      style={{ transition: 'transform 150ms ease' }}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </li>
+              ) : null
+            }
+          >
+            {isGroupOpen && filteredItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              const button = (
+                <ListItemButton
+                  key={item.id}
+                  selected={isActive}
+                  onClick={() => handleNavigate(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  sx={{
+                    borderRadius: '8px',
+                    minHeight: 37,
+                    mb: 0.25,
+                    px: isMini ? 1 : 1.25,
+                    justifyContent: isMini ? 'center' : 'flex-start',
+                    color: isActive ? '#065950' : (item.highlight ? 'primary.main' : 'text.secondary'),
+                    bgcolor: isActive ? '#E5F4F0' : 'transparent',
+                    border: isActive ? '1px solid #B8DED5' : '1px solid transparent',
+                    '&.Mui-selected': {
+                      bgcolor: '#E5F4F0',
+                      color: '#065950',
+                      borderColor: '#B8DED5',
+                      boxShadow: 'inset 3px 0 #086E66',
+                      fontWeight: 600,
+                      '&:hover': {
+                        bgcolor: '#D6EFE9'
+                      }
+                    },
+                    '&:hover': {
+                      bgcolor: '#F5F8F9',
+                      color: '#14242B'
+                    }
+                  }}
+                >
+                  <ListItemIcon
+                    sx={{
+                      minWidth: isMini ? 0 : 30,
+                      color: 'inherit',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    <Icon size={17} strokeWidth={isActive ? 2.2 : 1.75} />
+                  </ListItemIcon>
+                  {!isMini && (
+                    <>
+                      <ListItemText
+                        primary={item.label}
+                        slotProps={{
+                          primary: {
+                            fontSize: '13px',
+                            fontWeight: isActive ? 600 : 500,
+                            noWrap: true
+                          }
+                        }}
+                      />
+                      {item.badge && (
+                        <Chip
+                          label={item.badge}
+                          size="small"
+                          sx={{
+                            height: 18,
+                            fontSize: '9.5px',
+                            fontWeight: 700,
+                            ml: 0.75,
+                            bgcolor: isActive ? '#C5EFE5' : '#EEF3F5',
+                            color: isActive ? '#065950' : '#435662'
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
+                </ListItemButton>
+              );
 
-        {/* Workspace User Footer */}
-        <div style={{
-          padding: collapsed ? '12px 10px' : '12px 14px',
-          borderTop: '1px solid var(--border-color)',
-          background: 'var(--bg-subtle)',
+              return isMini ? (
+                <Tooltip key={item.id} title={item.label} placement="right">
+                  {button}
+                </Tooltip>
+              ) : (
+                button
+              );
+            })}
+          </List>
+          );
+        })}
+      </Box>
+
+      <Divider />
+
+      {/* Workspace User Footer */}
+      <Box
+        className="workspace-user"
+        sx={{
+          p: isMini ? 1 : 1.5,
+          bgcolor: '#F8FAFB',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: collapsed ? 'center' : 'space-between',
-          gap: '8px'
-        }}>
-          {!collapsed && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '9px', minWidth: 0 }}>
-              <div style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '50%',
-                background: isPlatformAdmin ? 'var(--sarvya-blue)' : 'var(--sarvya-blue-soft)',
-                border: isPlatformAdmin ? '1px solid var(--sarvya-blue)' : '1px solid var(--sarvya-blue-border)',
-                color: isPlatformAdmin ? '#FFFFFF' : 'var(--sarvya-blue)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
+          justifyContent: isMini ? 'center' : 'space-between',
+          gap: 1,
+          flexShrink: 0
+        }}
+      >
+        {!isMini && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.15, minWidth: 0 }}>
+            <Avatar
+              sx={{
+                width: 32,
+                height: 32,
                 fontSize: '12.5px',
                 fontWeight: 700,
-                flexShrink: 0
-              }}>
-                {(user?.name || 'U').charAt(0).toUpperCase()}
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis'
-                }}>
-                  {user?.name || 'Operator'}
-                </div>
-                <div style={{
+                bgcolor: isPlatformAdmin ? 'primary.main' : '#E5F4F0',
+                color: isPlatformAdmin ? '#FFFFFF' : '#065950',
+                border: '1px solid #B8DED5'
+              }}
+            >
+              {(user?.name || 'U').charAt(0).toUpperCase()}
+            </Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="body2" noWrap sx={{ fontSize: '12.5px', fontWeight: 600, color: 'text.primary' }}>
+                {user?.name || 'Operator'}
+              </Typography>
+              <Typography
+                variant="caption"
+                noWrap
+                sx={{
+                  display: 'block',
                   fontSize: '11px',
-                  color: isPlatformAdmin ? 'var(--sarvya-blue)' : 'var(--text-muted)',
-                  fontWeight: isPlatformAdmin || isWorkspaceAdmin ? 600 : 400
-                }}>
-                  {isPlatformAdmin ? 'Platform Super-Admin' : isWorkspaceAdmin ? 'Workspace Owner' : 'Workspace Agent'}
-                </div>
-              </div>
-            </div>
-          )}
+                  fontWeight: isPlatformAdmin || isWorkspaceAdmin ? 600 : 400,
+                  color: isPlatformAdmin ? 'primary.main' : 'text.secondary'
+                }}
+              >
+                {isPlatformAdmin ? 'Platform Super-Admin' : isWorkspaceAdmin ? 'Workspace Owner' : 'Workspace Agent'}
+              </Typography>
+            </Box>
+          </Box>
+        )}
 
-          <button
-            type="button"
-            onClick={logout}
-            className="sarvya-btn sarvya-btn-ghost sarvya-btn-sm"
-            title="Sign out"
-            aria-label="Sign out"
-            style={{ padding: '6px' }}
-          >
-            <LogOut size={15} />
-          </button>
-        </div>
-      </aside>
-    </>
+        <Tooltip title="Sign out" placement={isMini ? 'right' : 'top'}>
+          <IconButton size="small" onClick={logout} aria-label="Sign out" sx={{ color: 'text.secondary' }}>
+            <LogoutOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Box>
+    </Box>
+  );
+
+  if (isDesktop) {
+    return (
+      <Drawer
+        variant="permanent"
+        open
+        aria-label="Workspace navigation"
+        slotProps={{
+          paper: {
+            component: 'aside',
+            'aria-label': 'Workspace navigation'
+          }
+        }}
+        sx={{
+          width: drawerWidth,
+          flexShrink: 0,
+          transition: theme.transitions.create('width', {
+            easing: theme.transitions.easing.sharp,
+            duration: 180
+          }),
+          '& .MuiDrawer-paper': {
+            width: drawerWidth,
+            boxSizing: 'border-box',
+            overflowX: 'hidden',
+            borderRight: '1px solid #DBE5E9',
+            transition: theme.transitions.create('width', {
+              easing: theme.transitions.easing.sharp,
+              duration: 180
+            })
+          }
+        }}
+      >
+        {drawerContent}
+      </Drawer>
+    );
+  }
+
+  return (
+    <Drawer
+      variant="temporary"
+      open={Boolean(mobileOpen)}
+      onClose={() => setMobileOpen && setMobileOpen(false)}
+      ModalProps={{ keepMounted: true }}
+      slotProps={{
+        paper: {
+          role: 'dialog',
+          'aria-modal': true,
+          'aria-label': 'Workspace navigation',
+          sx: {
+            width: DRAWER_WIDTH,
+            boxSizing: 'border-box',
+            borderRight: '1px solid #DBE5E9'
+          }
+        }
+      }}
+    >
+      {drawerContent}
+    </Drawer>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useEffectEvent } from 'react';
 import AuthContext from './AuthStore';
+import { clearAdminQueryCache } from '../utils/apiClient';
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem('token') || null);
@@ -30,8 +31,10 @@ export function AuthProvider({ children }) {
   // Dynamic White-Label Branding injection
   useEffect(() => {
     const branding = user?.tenant?.branding_json;
+    document.documentElement.style.removeProperty('--workspace-accent');
     if (branding && typeof branding === 'object') {
       if (branding.primaryColor) {
+        document.documentElement.style.setProperty('--workspace-accent', branding.primaryColor);
         document.documentElement.style.setProperty('--sarvya-blue', branding.primaryColor);
         document.documentElement.style.setProperty('--brand-primary', branding.primaryColor);
       }
@@ -118,6 +121,7 @@ export function AuthProvider({ children }) {
     setToken(null);
     setUser(null);
     setOriginalAdminToken(null);
+    clearAdminQueryCache();
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('orig_admin_token');
@@ -143,7 +147,7 @@ export function AuthProvider({ children }) {
     user && (
       isPlatformAdmin ||
       user.is_workspace_admin === true ||
-      ['OWNER', 'ADMIN', 'AGENCY_ADMIN'].includes(String(user.workspace_role || '').toUpperCase()) ||
+      ['OWNER', 'ADMIN', 'TENANT_ADMIN', 'AGENCY_ADMIN'].includes(String(user.workspace_role || '').toUpperCase()) ||
       user.role === 'ADMIN'
     )
   );
@@ -167,6 +171,7 @@ export function AuthProvider({ children }) {
     // Save admin token for reversion
     localStorage.setItem('orig_admin_token', currentAdminToken);
     setOriginalAdminToken(currentAdminToken);
+    clearAdminQueryCache();
 
     // Set impersonated user token
     setToken(data.token);
@@ -182,6 +187,7 @@ export function AuthProvider({ children }) {
     const adminTok = originalAdminToken;
     localStorage.removeItem('orig_admin_token');
     setOriginalAdminToken(null);
+    clearAdminQueryCache();
 
     setToken(adminTok);
     localStorage.setItem('token', adminTok);
@@ -190,6 +196,7 @@ export function AuthProvider({ children }) {
 
   // Switch active workspace in multi-tenant & agency white-label mode
   async function switchWorkspace(workspaceId) {
+    clearAdminQueryCache();
     if (!workspaceId) {
       localStorage.removeItem('workspace_id');
       setActiveWorkspaceId(null);

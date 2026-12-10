@@ -15,6 +15,7 @@ import reportsController from "./controllers/reportsController.js";
 import sarvyaConnectController from "./controllers/sarvyaConnectController.js";
 import settingsController from "./controllers/settingsController.js";
 import workspaceTeamController from "./controllers/workspaceTeamController.js";
+import abacController from "./controllers/abacController.js";
 
 import billingService from "./services/billingService.js";
 import complianceService from "./services/complianceService.js";
@@ -35,6 +36,7 @@ export {
   sarvyaConnectController,
   settingsController,
   workspaceTeamController,
+  abacController,
   billingService,
   complianceService,
   domainProfileService,

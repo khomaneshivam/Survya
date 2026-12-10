@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useAuth } from '../../context/AuthContext';
 import { ecomApi } from '../../utils/ecomApi';
+import { DataTable } from '../../components/ui';
 import {
   ShoppingBag,
   TrendingUp,
@@ -18,6 +20,8 @@ function fmtCurrency(val) {
 }
 
 export default function EcomDashboardPage({ onNavigate }) {
+  const { user, isPlatformAdmin } = useAuth();
+  const canSeedSandboxDemo = Boolean(isPlatformAdmin && Number(user?.tenant?.is_sandbox || 0) === 1);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [store, setStore] = useState(null);
@@ -65,15 +69,15 @@ export default function EcomDashboardPage({ onNavigate }) {
   const topProducts = analytics?.topProducts || [];
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 className="sarvya-page-title">{store?.store_name || 'E-Commerce Store'} — Command Center</h1>
+    <div className="app-content-container enterprise-store-page">
+      <div className="enterprise-page-header">
+        <div className="enterprise-page-copy">
+          <h1 className="sarvya-page-title">{store?.store_name || 'E-Commerce Store'} — Overview</h1>
           <p className="sarvya-page-subtitle">
-            Real-time Gross Revenue, Moving-Average COGS, Net Margin, Low-Stock Reorders &amp; WhatsApp Attribution.
+            Revenue, COGS, net margin, low-stock items, and WhatsApp attribution.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="enterprise-page-actions">
           {(store?.storefrontSlug || store?.store_slug) && (
             <a
               href={`/x/${store.storefrontSlug || store.store_slug}`}
@@ -88,15 +92,17 @@ export default function EcomDashboardPage({ onNavigate }) {
           <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={loadData} disabled={loading}>
             <RefreshCw size={14} /> Refresh
           </button>
-          <button
-            type="button"
-            className="sarvya-btn"
-            style={{ background: '#15803D', color: '#FFFFFF', border: 'none', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-            onClick={handleSeedDemo}
-            disabled={seeding}
-          >
-            <Sparkles size={14} /> {seeding ? 'Seeding...' : 'Seed Demo Store Suite'}
-          </button>
+          {canSeedSandboxDemo && (
+            <button
+              type="button"
+              className="sarvya-btn"
+              style={{ background: '#15803D', color: '#FFFFFF', border: 'none', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              onClick={handleSeedDemo}
+              disabled={seeding}
+            >
+              <Sparkles size={14} /> {seeding ? 'Seeding...' : 'Seed Demo Store Suite'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -194,32 +200,31 @@ export default function EcomDashboardPage({ onNavigate }) {
       {topProducts.length > 0 && (
         <div className="sarvya-card" style={{ padding: '16px' }}>
           <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 700 }}>Top Performing SKUs</h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px' }}>Product / Variant</th>
-                  <th style={{ padding: '8px' }}>SKU</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Units Sold</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Revenue</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>COGS</th>
-                  <th style={{ padding: '8px', textAlign: 'right' }}>Gross Profit</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topProducts.slice(0, 10).map((tp) => (
-                  <tr key={`${tp.variant_id}-${tp.variant_sku}`} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                    <td style={{ padding: '8px', fontWeight: 600 }}>{tp.item_title} {tp.variant_label ? `(${tp.variant_label})` : ''}</td>
-                    <td style={{ padding: '8px', fontFamily: 'monospace' }}>{tp.variant_sku}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{tp.units_sold}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{fmtCurrency(tp.gross_revenue)}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{fmtCurrency(tp.total_cogs)}</td>
-                    <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700, color: '#059669' }}>{fmtCurrency(tp.grossProfit)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            density="compact"
+            data={topProducts.slice(0, 10)}
+            columns={[
+              {
+                key: 'item_title',
+                header: 'Product / Variant',
+                render: (v, tp) => (
+                  <span style={{ fontWeight: 600 }}>
+                    {v} {tp.variant_label ? `(${tp.variant_label})` : ''}
+                  </span>
+                )
+              },
+              { key: 'variant_sku', header: 'SKU', render: (v) => <span style={{ fontFamily: 'monospace' }}>{v}</span> },
+              { key: 'units_sold', header: 'Units Sold', align: 'right' },
+              { key: 'gross_revenue', header: 'Revenue', align: 'right', render: (v) => fmtCurrency(v) },
+              { key: 'total_cogs', header: 'COGS', align: 'right', render: (v) => fmtCurrency(v) },
+              {
+                key: 'grossProfit',
+                header: 'Gross Profit',
+                align: 'right',
+                render: (v) => <strong style={{ color: 'var(--status-success-text)' }}>{fmtCurrency(v)}</strong>
+              }
+            ]}
+          />
         </div>
       )}
     </div>

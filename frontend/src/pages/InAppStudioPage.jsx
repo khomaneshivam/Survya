@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getAuthHeaders } from '../utils/apiAuth';
-import { PageHeader, Skeleton, Card, CardBody, Button, Badge, Tabs } from '../components/ui';
+import { PageHeader, Skeleton, Card, CardBody, Button, Badge, Tabs, DataTable, uiToast } from '../components/ui';
 import ExperiencesListView from '../components/inapp-studio/ExperiencesListView';
 import ExperienceDetailEditor from '../components/inapp-studio/ExperienceDetailEditor';
 import StarterPackModal from '../components/inapp-studio/StarterPackModal';
@@ -28,19 +28,17 @@ import {
 } from 'lucide-react';
 
 const STUDIO_TABS = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'templates', label: 'Industry Templates', icon: Sparkles },
-  { id: 'experiences', label: 'Experiences', icon: Layers },
-  { id: 'simulator', label: 'Chat Simulator', icon: Smartphone },
-  { id: 'share_links', label: 'Share Links', icon: Link2 },
-  { id: 'email_goals', label: 'Email & Goals', icon: Mail },
-  { id: 'analytics', label: 'Analytics & Governance', icon: BarChart3 },
-  { id: 'history', label: 'Execution History', icon: Activity }
+  { id: 'experiences', label: 'Theme & Branding', icon: Layers },
+  { id: 'templates', label: 'Content & Trust', icon: Sparkles },
+  { id: 'simulator', label: 'Live Preview', icon: Smartphone },
+  { id: 'analytics', label: 'Share & Analytics', icon: BarChart3 }
 ];
 
 export default function InAppStudioPage() {
   const { token } = useAuth();
   const [studioTab, setStudioTab] = useState('experiences');
+  const [analyticsSubTab, setAnalyticsSubTab] = useState('analytics');
+  const [contentSubTab, setContentSubTab] = useState('templates');
   const [overview, setOverview] = useState(null);
   const [experiences, setExperiences] = useState([]);
   const [shareLinks, setShareLinks] = useState([]);
@@ -67,10 +65,8 @@ export default function InAppStudioPage() {
   const [qrData, setQrData] = useState(null);
   const [negModalOpen, setNegModalOpen] = useState(false);
 
-  const [toastMsg, setToastMsg] = useState(null);
-  const showToast = useCallback((msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3500);
+  const showToast = useCallback((msg, severity) => {
+    uiToast(msg, severity);
   }, []);
 
   const loadExperiences = useCallback(async () => {
@@ -204,10 +200,10 @@ export default function InAppStudioPage() {
         await loadExperiences();
         if (data.data) setSelectedExperience(data.data);
       } else {
-        alert(data.message || 'Failed to instantiate starter pack');
+        uiToast(data.message || 'Failed to instantiate starter pack', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error creating starter experience');
+      uiToast(err.message || 'Error creating starter experience', 'error');
     } finally {
       setStarterLoading(false);
     }
@@ -229,13 +225,13 @@ export default function InAppStudioPage() {
       });
       const data = await res.json();
       if (data.success) {
-        showToast('WhatsApp Share Link & first reply generated!');
+        showToast('WhatsApp Share Link & first reply generated!', 'success');
         await loadExperiences();
       } else {
-        alert(data.message || 'Failed to generate share link');
+        uiToast(data.message || 'Failed to generate share link', 'error');
       }
     } catch (err) {
-      alert(err.message || 'Error creating link');
+      uiToast(err.message || 'Error creating link', 'error');
     } finally {
       setGeneratingLink(false);
     }
@@ -252,21 +248,12 @@ export default function InAppStudioPage() {
         setQrModalOpen(true);
       }
     } catch (_) {
-      alert('Unable to generate QR Code');
+      uiToast('Unable to generate QR Code', 'error');
     }
   };
 
   return (
     <div className="inapp-studio-page" style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-      {toastMsg && (
-        <div style={{
-          position: 'fixed', bottom: '24px', right: '24px', backgroundColor: '#171719', color: '#ffffff',
-          padding: '12px 20px', borderRadius: '8px', boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
-          zIndex: 9999, fontSize: '14px', fontWeight: 500
-        }}>
-          {toastMsg}
-        </div>
-      )}
 
       {selectedExperience ? (
         <ExperienceDetailEditor
@@ -284,15 +271,15 @@ export default function InAppStudioPage() {
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
             <PageHeader
-              title="Survya Conversational Business Studio"
-              subtitle="Build guided WhatsApp-to-Chat customer journeys, configure automated replies, share entry links, and track business goals."
+              title="SARVYA Studio"
+              subtitle="Build guided customer journeys, configure automated replies, and track goals."
             />
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <Button variant="secondary" onClick={() => setStarterModalOpen(true)}>
                 <Layers size={15} /> Starter Templates
               </Button>
               <Button variant="primary" onClick={() => setGuidedWizardOpen(true)}>
-                <Sparkles size={15} /> Mode A: Guided Setup
+                <Sparkles size={15} /> Guided Setup
               </Button>
             </div>
           </div>
@@ -307,48 +294,60 @@ export default function InAppStudioPage() {
               <Skeleton style={{ height: '160px', borderRadius: '12px' }} />
               <Skeleton style={{ height: '160px', borderRadius: '12px' }} />
             </div>
-          ) : studioTab === 'overview' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
-                <MetricTile label="Total Experiences" value={overview?.totalExperiences ?? experiences.length} />
-                <MetricTile label="Published Live" value={overview?.publishedExperiences ?? 0} />
-                <MetricTile label="WhatsApp Share Links" value={overview?.shareLinksCount ?? shareLinks.length} />
-                <MetricTile label="Link Clicks" value={overview?.totalLinkClicks ?? 0} />
-                <MetricTile label="Customer Sessions" value={overview?.totalSessions ?? 0} />
-                <MetricTile label="Registry Widgets" value={overview?.registeredComponentsCount ?? 29} />
-              </div>
-
-              <Card>
-                <CardBody style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
-                  <div>
-                    <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 700 }}>Start a New Conversational Business Flow</h3>
-                    <p style={{ margin: 0, fontSize: '13px', color: '#475569' }}>
-                      Use Mode A (Guided Setup) for plain-language setup or Mode B (Experience Builder) for custom multi-step conversational flows.
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px' }}>
-                    <Button variant="secondary" onClick={() => setStudioTab('templates')}>
-                      <Sparkles size={14} /> Explore Industry Library
-                    </Button>
-                    <Button variant="secondary" onClick={() => setStudioTab('share_links')}>
-                      <Link2 size={14} /> Manage Share Links
-                    </Button>
-                    <Button variant="primary" onClick={() => setGuidedWizardOpen(true)}>
-                      <Plus size={14} /> Launch Mode A Wizard
-                    </Button>
-                  </div>
-                </CardBody>
-              </Card>
-            </div>
           ) : studioTab === 'templates' ? (
-            <IndustryTemplatesTab
-              token={token}
-              onInstalled={(exp) => {
-                loadExperiences();
-                if (exp) setSelectedExperience(exp);
-              }}
-              toast={showToast}
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <Tabs
+                tabs={[
+                  { id: 'templates', label: 'Industry Templates', icon: Sparkles },
+                  { id: 'overview', label: 'Studio Overview Metrics', icon: LayoutDashboard }
+                ]}
+                activeTab={contentSubTab}
+                onChange={setContentSubTab}
+                ariaLabel="Content and Trust sub-navigation"
+              />
+              {contentSubTab === 'overview' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+                    <MetricTile label="Total Experiences" value={overview?.totalExperiences ?? experiences.length} />
+                    <MetricTile label="Published Live" value={overview?.publishedExperiences ?? 0} />
+                    <MetricTile label="WhatsApp Share Links" value={overview?.shareLinksCount ?? shareLinks.length} />
+                    <MetricTile label="Link Clicks" value={overview?.totalLinkClicks ?? 0} />
+                    <MetricTile label="Customer Sessions" value={overview?.totalSessions ?? 0} />
+                    <MetricTile label="Registry Widgets" value={overview?.registeredComponentsCount ?? 29} />
+                  </div>
+                  <Card>
+                    <CardBody style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+                      <div>
+                        <h3 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 700 }}>Start a New Conversational Experience</h3>
+                        <p style={{ margin: 0, fontSize: '13px', color: '#475569' }}>
+                          Use Guided Setup for quick provisioning or the Custom Builder for multi-step journeys.
+                        </p>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <Button variant="secondary" onClick={() => setContentSubTab('templates')}>
+                          <Sparkles size={14} /> Explore Industry Library
+                        </Button>
+                        <Button variant="secondary" onClick={() => { setStudioTab('analytics'); setAnalyticsSubTab('share_links'); }}>
+                          <Link2 size={14} /> Manage Share Links
+                        </Button>
+                        <Button variant="primary" onClick={() => setGuidedWizardOpen(true)}>
+                          <Plus size={14} /> Start Guided Setup
+                        </Button>
+                      </div>
+                    </CardBody>
+                  </Card>
+                </div>
+              ) : (
+                <IndustryTemplatesTab
+                  token={token}
+                  onInstalled={(exp) => {
+                    loadExperiences();
+                    if (exp) setSelectedExperience(exp);
+                  }}
+                  toast={showToast}
+                />
+              )}
+            </div>
           ) : studioTab === 'experiences' ? (
             <ExperiencesListView
               experiences={experiences}
@@ -386,7 +385,7 @@ export default function InAppStudioPage() {
                   ))}
                 </CardBody>
               </Card>
-              <div style={{ height: '640px', borderRadius: '20px', overflow: 'hidden', border: '1px solid #CBD5E1' }}>
+              <div style={{ height: '640px', borderRadius: '20px', overflow: 'hidden', border: '1px solid #CBD5E1', position: 'relative', transform: 'translateZ(0)' }}>
                 {simulatorExp ? (
                   simulatorExp.status === 'PUBLISHED' ? (
                     <PublicExperiencePage key={`sim-live-${simulatorExp.slug}`} slug={simulatorExp.slug} isPreview={true} demoMode />
@@ -408,142 +407,152 @@ export default function InAppStudioPage() {
                 )}
               </div>
             </div>
-          ) : studioTab === 'share_links' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-              <Card>
-                <CardBody>
-                  <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 700 }}>
-                    Generate WhatsApp Entry Link & Automated First Reply
-                  </h3>
-                  <form onSubmit={handleGenerateShareLink} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'end' }}>
-                    <div>
-                      <label style={labelCss}>Target Experience</label>
-                      <select
-                        value={shareForm.experienceId}
-                        onChange={(e) => setShareForm({ ...shareForm, experienceId: e.target.value })}
-                        style={inputCss}
-                      >
-                        {experiences.map((exp) => (
-                          <option key={exp.id} value={exp.id}>{exp.name} ({exp.status})</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label style={labelCss}>WhatsApp Number (optional if WABA verified)</label>
-                      <input
-                        type="text"
-                        placeholder="919820012345"
-                        value={shareForm.phoneNumber}
-                        onChange={(e) => setShareForm({ ...shareForm, phoneNumber: e.target.value })}
-                        style={inputCss}
-                      />
-                    </div>
-                    <div>
-                      <label style={labelCss}>Pre-filled WhatsApp Message</label>
-                      <input
-                        type="text"
-                        placeholder="Hi, I want to book / enquire"
-                        value={shareForm.prefilledMessage}
-                        onChange={(e) => setShareForm({ ...shareForm, prefilledMessage: e.target.value })}
-                        style={inputCss}
-                      />
-                    </div>
-                    <div>
-                      <label style={labelCss}>First Automated Reply Copy</label>
-                      <input
-                        type="text"
-                        placeholder="Tap below to open our interactive chat:"
-                        value={shareForm.initialReplyText}
-                        onChange={(e) => setShareForm({ ...shareForm, initialReplyText: e.target.value })}
-                        style={inputCss}
-                      />
-                    </div>
-                    <Button type="submit" variant="primary" disabled={generatingLink}>
-                      <MessageCircle size={14} />
-                      {generatingLink ? 'Saving...' : 'Generate WA Link'}
-                    </Button>
-                  </form>
-                </CardBody>
-              </Card>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <Tabs
+                tabs={[
+                  { id: 'analytics', label: 'Analytics & Governance', icon: BarChart3 },
+                  { id: 'share_links', label: 'WhatsApp Share Links', icon: Link2 },
+                  { id: 'email_goals', label: 'Email & Goals', icon: Mail },
+                  { id: 'history', label: 'Execution History', icon: Activity }
+                ]}
+                activeTab={analyticsSubTab}
+                onChange={setAnalyticsSubTab}
+                ariaLabel="Share and Analytics sections"
+              />
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '14px' }}>
-                {shareLinks.map((lnk) => (
-                  <Card key={lnk.id}>
-                    <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <strong style={{ fontSize: '14px' }}>{lnk.title}</strong>
-                        <Badge variant="success">{lnk.clicks_count || 0} clicks</Badge>
-                      </div>
-                      <div style={{ fontSize: '12px', color: '#475569' }}>
-                        WA Number: <code>{lnk.phone_number}</code> · Slug: <code>/c/{lnk.slug}</code>
-                      </div>
-                      <div style={{ fontSize: '12px', background: '#F8FAFC', padding: '8px', borderRadius: '8px', wordBreak: 'break-all' }}>
-                        {lnk.waMeUrl}
-                      </div>
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <Button
-                          variant="secondary"
-                          onClick={() => {
-                            navigator.clipboard.writeText(lnk.waMeUrl);
-                            showToast('wa.me link copied');
-                          }}
-                        >
-                          <Copy size={13} /> Copy wa.me
+              {analyticsSubTab === 'share_links' ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                  <Card>
+                    <CardBody>
+                      <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 700 }}>
+                        Generate WhatsApp Entry Link & Automated First Reply
+                      </h3>
+                      <form onSubmit={handleGenerateShareLink} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', alignItems: 'end' }}>
+                        <div>
+                          <label style={labelCss}>Target Experience</label>
+                          <select
+                            value={shareForm.experienceId}
+                            onChange={(e) => setShareForm({ ...shareForm, experienceId: e.target.value })}
+                            style={inputCss}
+                          >
+                            {experiences.map((exp) => (
+                              <option key={exp.id} value={exp.id}>{exp.name} ({exp.status})</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label style={labelCss}>WhatsApp Number (optional if WABA verified)</label>
+                          <input
+                            type="text"
+                            placeholder="919820012345"
+                            value={shareForm.phoneNumber}
+                            onChange={(e) => setShareForm({ ...shareForm, phoneNumber: e.target.value })}
+                            style={inputCss}
+                          />
+                        </div>
+                        <div>
+                          <label style={labelCss}>Pre-filled WhatsApp Message</label>
+                          <input
+                            type="text"
+                            placeholder="Hi, I want to book / enquire"
+                            value={shareForm.prefilledMessage}
+                            onChange={(e) => setShareForm({ ...shareForm, prefilledMessage: e.target.value })}
+                            style={inputCss}
+                          />
+                        </div>
+                        <div>
+                          <label style={labelCss}>First Automated Reply Copy</label>
+                          <input
+                            type="text"
+                            placeholder="Tap below to open our interactive chat:"
+                            value={shareForm.initialReplyText}
+                            onChange={(e) => setShareForm({ ...shareForm, initialReplyText: e.target.value })}
+                            style={inputCss}
+                          />
+                        </div>
+                        <Button type="submit" variant="primary" disabled={generatingLink}>
+                          <MessageCircle size={14} />
+                          {generatingLink ? 'Saving...' : 'Generate WA Link'}
                         </Button>
-                        {lnk.directChatUrl && (
-                          <Button variant="secondary" onClick={() => window.open(lnk.directChatUrl, '_blank', 'noopener,noreferrer')}>
-                            <ExternalLink size={13} /> Open Chat
-                          </Button>
-                        )}
-                      </div>
+                      </form>
                     </CardBody>
                   </Card>
-                ))}
-              </div>
-            </div>
-          ) : studioTab === 'email_goals' ? (
-            <EmailGoalsTab token={token} toast={showToast} />
-          ) : studioTab === 'analytics' ? (
-            <AnalyticsGovernanceTab
-              token={token}
-              experiences={experiences}
-              onRefreshExperiences={loadExperiences}
-              toast={showToast}
-            />
-          ) : (
-            <Card>
-              <CardBody>
-                <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 700 }}>Recent Customer Executions</h3>
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                    <thead>
-                      <tr style={{ textAlign: 'left', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                        <th style={{ padding: '8px' }}>Experience</th>
-                        <th style={{ padding: '8px' }}>Customer</th>
-                        <th style={{ padding: '8px' }}>Current Step</th>
-                        <th style={{ padding: '8px' }}>Channel Owner</th>
-                        <th style={{ padding: '8px' }}>Goal Status</th>
-                        <th style={{ padding: '8px' }}>Mode</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {historyRows.length === 0 ? (
-                        <tr><td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: '#64748B' }}>No sessions recorded yet.</td></tr>
-                      ) : historyRows.map((row) => (
-                        <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                          <td style={{ padding: '8px', fontWeight: 600 }}>{row.experience_name}</td>
-                          <td style={{ padding: '8px' }}>{row.visitor_name || row.visitor_phone || 'Anonymous'}</td>
-                          <td style={{ padding: '8px' }}><code>{row.current_screen_key}</code></td>
-                          <td style={{ padding: '8px' }}><Badge variant="info">{row.channel_owner}</Badge></td>
-                          <td style={{ padding: '8px' }}><Badge variant={row.goal_status === 'COMPLETED' ? 'success' : 'warning'}>{row.goal_status}</Badge></td>
-                          <td style={{ padding: '8px' }}>{row.demo_mode ? 'Demo' : 'Live'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '14px' }}>
+                    {shareLinks.map((lnk) => (
+                      <Card key={lnk.id}>
+                        <CardBody style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <strong style={{ fontSize: '14px' }}>{lnk.title}</strong>
+                            <Badge variant="success">{lnk.clicks_count || 0} clicks</Badge>
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#475569' }}>
+                            WA Number: <code>{lnk.phone_number}</code> · Slug: <code>/c/{lnk.slug}</code>
+                          </div>
+                          <div style={{ fontSize: '12px', background: '#F8FAFC', padding: '8px', borderRadius: '8px', wordBreak: 'break-all' }}>
+                            {lnk.waMeUrl}
+                          </div>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <Button
+                              variant="secondary"
+                              onClick={() => {
+                                navigator.clipboard.writeText(lnk.waMeUrl);
+                                showToast('wa.me link copied', 'success');
+                              }}
+                            >
+                              <Copy size={13} /> Copy wa.me
+                            </Button>
+                            {lnk.directChatUrl && (
+                              <Button variant="secondary" onClick={() => window.open(lnk.directChatUrl, '_blank', 'noopener,noreferrer')}>
+                                <ExternalLink size={13} /> Open Chat
+                              </Button>
+                            )}
+                          </div>
+                        </CardBody>
+                      </Card>
+                    ))}
+                  </div>
                 </div>
-              </CardBody>
-            </Card>
+              ) : analyticsSubTab === 'email_goals' ? (
+                <EmailGoalsTab token={token} toast={showToast} />
+              ) : analyticsSubTab === 'analytics' ? (
+                <AnalyticsGovernanceTab
+                  token={token}
+                  experiences={experiences}
+                  onRefreshExperiences={loadExperiences}
+                  toast={showToast}
+                />
+              ) : (
+                <Card>
+                  <CardBody style={{ padding: 0 }}>
+                    <div style={{ padding: '14px 16px 0', fontSize: '15px', fontWeight: 700 }}>Recent Customer Executions</div>
+                    <DataTable
+                      density="compact"
+                      data={historyRows}
+                      columns={[
+                        { key: 'experience_name', header: 'Experience', render: (v) => <strong>{v}</strong> },
+                        { key: 'visitor_name', header: 'Customer', render: (v, row) => v || row.visitor_phone || 'Anonymous' },
+                        { key: 'current_screen_key', header: 'Step', render: (v) => <code>{v}</code> },
+                        { key: 'channel_owner', header: 'Owner', render: (v) => <Badge variant="info">{v}</Badge> },
+                        {
+                          key: 'goal_status',
+                          header: 'Goal',
+                          render: (v, row) => (
+                            <span>
+                              <Badge variant={v === 'COMPLETED' ? 'success' : 'warning'}>{v}</Badge>
+                              {' '}
+                              <small style={{ color: '#64748B' }}>{row.demo_mode ? 'Demo' : 'Live'}</small>
+                            </span>
+                          )
+                        }
+                      ]}
+                      emptyTitle="No sessions recorded yet."
+                    />
+                  </CardBody>
+                </Card>
+              )}
+            </div>
           )}
         </>
       )}

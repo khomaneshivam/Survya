@@ -593,6 +593,7 @@ app.get("/robots.txt", (req, res) => {
     "Allow: /solutions/*",
     "Allow: /privacy",
     "Allow: /terms",
+    "Allow: /refund-policy",
     "Disallow: /api/",
     "Disallow: /admin",
     "Disallow: /admin/",
@@ -627,7 +628,8 @@ app.get("/sitemap.xml", (req, res) => {
     { path: "/solutions/clinics", priority: "0.8", changefreq: "monthly" },
     { path: "/solutions/d2c", priority: "0.8", changefreq: "monthly" },
     { path: "/privacy", priority: "0.5", changefreq: "monthly" },
-    { path: "/terms", priority: "0.5", changefreq: "monthly" }
+    { path: "/terms", priority: "0.5", changefreq: "monthly" },
+    { path: "/refund-policy", priority: "0.5", changefreq: "monthly" }
   ];
 
   const xmlEntries = routes

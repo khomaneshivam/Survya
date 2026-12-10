@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { ecomApi } from '../../utils/ecomApi';
 import { Plus, RefreshCw, PackageCheck } from 'lucide-react';
+import { Tabs, DataTable } from '../../components/ui';
 
 export default function EcomProcurementPage() {
   const [tab, setTab] = useState('pos');
@@ -85,29 +86,30 @@ export default function EcomProcurementPage() {
   };
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
+    <div className="app-content-container enterprise-store-page">
+      <div className="enterprise-page-header">
+        <div className="enterprise-page-copy">
           <h1 className="sarvya-page-title">Suppliers, Purchase Orders &amp; Goods Receipts (GRN)</h1>
           <p className="sarvya-page-subtitle">Manage vendor profiles, issue POs, receive partial/full stock with landed cost allocation, and track payables.</p>
         </div>
-        <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={loadAll}><RefreshCw size={14} /> Refresh</button>
+        <div className="enterprise-page-actions">
+          <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={loadAll}><RefreshCw size={14} /> Refresh</button>
+        </div>
       </div>
 
       {error && <div style={{ padding: '10px 14px', borderRadius: '8px', background: '#FEF2F2', color: '#991B1B', fontSize: '13px' }}>{error}</div>}
       {notice && <div style={{ padding: '10px 14px', borderRadius: '8px', background: '#ECFDF5', color: '#065F46', fontSize: '13px' }}>{notice}</div>}
 
-      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-        {[
+      <Tabs
+        tabs={[
           { id: 'pos', label: `Purchase Orders (${pos.length})` },
           { id: 'suppliers', label: `Suppliers (${suppliers.length})` },
           { id: 'payables', label: 'AP Aging & Payables' }
-        ].map((t) => (
-          <button key={t.id} type="button" className={`sarvya-btn ${tab === t.id ? 'sarvya-btn-primary' : 'sarvya-btn-secondary'}`} onClick={() => setTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+        ]}
+        activeTab={tab}
+        onChange={setTab}
+        ariaLabel="Procurement tabs"
+      />
 
       {tab === 'pos' && (
         <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '16px', alignItems: 'start' }}>
@@ -209,27 +211,18 @@ export default function EcomProcurementPage() {
       )}
 
       {tab === 'payables' && (
-        <div className="sarvya-card" style={{ padding: '16px', overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>
-                <th style={{ padding: '8px' }}>Supplier</th>
-                <th style={{ padding: '8px', textAlign: 'right' }}>Total Billed</th>
-                <th style={{ padding: '8px', textAlign: 'right' }}>Total Paid</th>
-                <th style={{ padding: '8px', textAlign: 'right' }}>Balance Payable</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(payables.suppliers || []).map((s) => (
-                <tr key={s.supplierId} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                  <td style={{ padding: '8px', fontWeight: 600 }}>{s.name}</td>
-                  <td style={{ padding: '8px', textAlign: 'right' }}>₹{Number(s.totalBilled || 0).toLocaleString('en-IN')}</td>
-                  <td style={{ padding: '8px', textAlign: 'right' }}>₹{Number(s.totalPaid || 0).toLocaleString('en-IN')}</td>
-                  <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700 }}>₹{Number(s.balancePayable || 0).toLocaleString('en-IN')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="sarvya-card" style={{ padding: '16px' }}>
+          <DataTable
+            density="compact"
+            data={payables.suppliers || []}
+            columns={[
+              { key: 'name', header: 'Supplier', render: (v) => <strong>{v}</strong> },
+              { key: 'totalBilled', header: 'Total Billed', align: 'right', render: (v) => `₹${Number(v || 0).toLocaleString('en-IN')}` },
+              { key: 'totalPaid', header: 'Total Paid', align: 'right', render: (v) => `₹${Number(v || 0).toLocaleString('en-IN')}` },
+              { key: 'balancePayable', header: 'Balance Payable', align: 'right', render: (v) => <strong>₹{Number(v || 0).toLocaleString('en-IN')}</strong> }
+            ]}
+            emptyTitle="No supplier payables"
+          />
         </div>
       )}
     </div>

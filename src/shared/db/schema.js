@@ -3,6 +3,7 @@
  * Auto-creates all schema tables, indexes, column migrations, and baseline seed data on startup.
  */
 import crypto from "node:crypto";
+import { getSystemDefaultPolicies } from "../security/abacDefaults.js";
 
 const seedHooks = new Set();
 
@@ -13,6 +14,7 @@ export function registerSchemaSeedHook(hookFn) {
 }
 
 const TABLE_SCHEMAS = {
+  "abac_policies": "CREATE TABLE IF NOT EXISTS `abac_policies` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `tenant_id` bigint DEFAULT NULL,\n  `policy_key` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `name` varchar(160) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `description` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `priority` int NOT NULL DEFAULT '100',\n  `effect` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ALLOW',\n  `resource` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `action` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,\n  `conditions_json` json DEFAULT NULL,\n  `is_active` tinyint(1) NOT NULL DEFAULT '1',\n  `created_by` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `updated_by` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`),\n  KEY `idx_abac_lookup` (`tenant_id`, `resource`, `action`, `is_active`),\n  KEY `idx_abac_priority` (`priority`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "audit_logs": "CREATE TABLE IF NOT EXISTS `audit_logs` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `action` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `target_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `details` longtext COLLATE utf8mb4_unicode_ci,\n  `ip_address` longtext COLLATE utf8mb4_unicode_ci,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `tenant_id` bigint DEFAULT '1',\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "automated_booking_contacts": "CREATE TABLE IF NOT EXISTS `automated_booking_contacts` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `booking_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `guest_name` longtext COLLATE utf8mb4_unicode_ci,\n  `phone_number` longtext COLLATE utf8mb4_unicode_ci,\n  `clean_phone` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `property_name` longtext COLLATE utf8mb4_unicode_ci,\n  `checkin_date` longtext COLLATE utf8mb4_unicode_ci,\n  `checkout_date` longtext COLLATE utf8mb4_unicode_ci,\n  `raw_data` longtext COLLATE utf8mb4_unicode_ci,\n  `source` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'UPLOAD',\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
   "automated_booking_dispatches": "CREATE TABLE IF NOT EXISTS `automated_booking_dispatches` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `booking_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `guest_name` longtext COLLATE utf8mb4_unicode_ci,\n  `phone_number` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `clean_phone` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `property_name` longtext COLLATE utf8mb4_unicode_ci,\n  `checkin_date` longtext COLLATE utf8mb4_unicode_ci,\n  `checkout_date` longtext COLLATE utf8mb4_unicode_ci,\n  `trigger_type` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `template_name` longtext COLLATE utf8mb4_unicode_ci NOT NULL,\n  `meta_message_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  `status` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT 'SENT',\n  `error_message` longtext COLLATE utf8mb4_unicode_ci,\n  `dispatched_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,\n  `user_id` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_auto_booking_user` (`user_id`)\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
@@ -933,6 +935,7 @@ function runColumnMigrations(db) {
   try {
     const tumCols = new Set(db.prepare("DESCRIBE tenant_user_memberships").all().map(c => c.Field));
     ensureColumn("tenant_user_memberships", tumCols, "role_permissions_json", "JSON NULL AFTER role");
+    ensureColumn("tenant_user_memberships", tumCols, "attributes_json", "JSON NULL AFTER role_permissions_json");
   } catch (e) {}
 
   try {
@@ -1049,7 +1052,12 @@ function runColumnMigrations(db) {
     const alCols = new Set(db.prepare("DESCRIBE audit_logs").all().map(c => c.Field));
     ensureColumn("audit_logs", alCols, "entity_type", "VARCHAR(64) NULL AFTER target_id");
     ensureColumn("audit_logs", alCols, "entity_id", "VARCHAR(128) NULL AFTER entity_type");
-    ensureColumn("audit_logs", alCols, "metadata_json", "JSON NULL AFTER details");
+    ensureColumn("audit_logs", alCols, "resource", "VARCHAR(64) NULL AFTER entity_id");
+    ensureColumn("audit_logs", alCols, "resource_id", "VARCHAR(128) NULL AFTER resource");
+    ensureColumn("audit_logs", alCols, "decision", "VARCHAR(16) NULL AFTER details");
+    ensureColumn("audit_logs", alCols, "matched_policy_id", "BIGINT NULL AFTER decision");
+    ensureColumn("audit_logs", alCols, "reason", "VARCHAR(255) NULL AFTER matched_policy_id");
+    ensureColumn("audit_logs", alCols, "metadata_json", "JSON NULL AFTER reason");
   } catch (e) {}
 
   // Customer replies status/error tracking
@@ -1900,6 +1908,34 @@ function seedDefaults(db, config) {
     } catch (_) {}
   } catch (tenantMemErr) {
     console.warn("[Database] Notice on seeding tenant memberships:", tenantMemErr.message);
+  }
+
+  // Seed default platform ABAC policies idempotently (non-destructive)
+  try {
+    const defaults = getSystemDefaultPolicies();
+    for (const pol of defaults) {
+      const existing = db.prepare(`
+        SELECT id FROM abac_policies WHERE tenant_id IS NULL AND policy_key = ? LIMIT 1
+      `).get(pol.policy_key);
+      if (!existing) {
+        db.prepare(`
+          INSERT INTO abac_policies (
+            tenant_id, policy_key, name, description, priority, effect, resource, action, conditions_json, is_active, created_by
+          ) VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'system')
+        `).run(
+          pol.policy_key,
+          pol.name,
+          pol.description || null,
+          Number(pol.priority || 100),
+          pol.effect,
+          pol.resource,
+          pol.action,
+          JSON.stringify(pol.conditions_json || {})
+        );
+      }
+    }
+  } catch (abacSeedErr) {
+    console.warn("[Database] Notice on seeding ABAC default policies:", abacSeedErr.message);
   }
 }
 

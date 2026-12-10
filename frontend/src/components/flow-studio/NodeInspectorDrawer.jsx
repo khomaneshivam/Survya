@@ -24,6 +24,7 @@ import { validateFlowGraph } from './flowGraphValidator';
 import { getNodeDefinition } from './nodeDefinitions';
 import SchemaDrivenConfigFields from './SchemaDrivenConfigFields';
 import { automationApi } from '../../features/automation/api/automationApi';
+import { uiToast } from '../ui';
 
 const APPROVED_ACTIONS = [
   { id: 'HOSPITALITY_CHECK_AVAILABILITY', label: '🏨 Check Room Inventory Availability', desc: 'Validates sellable room counts between check-in and check-out dates' },
@@ -34,7 +35,7 @@ const APPROVED_ACTIONS = [
   { id: 'ASSIGN_STAFF', label: '👤 Assign Staff Member', desc: 'Routes conversation to on-duty reservations officer' },
   { id: 'B2B_CALCULATE_SALES_QUOTE', label: '💼 Calculate B2B Software Quote & GST', desc: 'Dynamic software tier calculation based on seats and monthly volume' },
   { id: 'B2B_CREATE_SALES_DEAL', label: '🚀 Create CRM B2B Sales Deal', desc: 'Initializes deal record with stage QUALIFIED_PROSPECT and assigns account exec' },
-  { id: 'GENERATE_PAYMENT_LINK', label: '💳 Generate Secure Payment Deposit Link', desc: 'Generates Razorpay / Survya Pay checkout link with payment ID' }
+  { id: 'GENERATE_PAYMENT_LINK', label: '💳 Generate Secure Payment Deposit Link', desc: 'Generates Razorpay / SARVYA Pay checkout link with payment ID' }
 ];
 
 const EMPTY_OBJECT = Object.freeze({});
@@ -237,7 +238,7 @@ export default function NodeInspectorDrawer({
       }
       handleConfigPatch(mediaPatch);
     } catch (err) {
-      alert(`Media upload failed: ${err.message}`);
+      uiToast(`Media upload failed: ${err.message}`, 'error');
     } finally {
       setUploadingMedia(false);
       e.target.value = '';

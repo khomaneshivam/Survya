@@ -1,40 +1,42 @@
-﻿import express from "express";
+import express from "express";
 const router = express.Router();
 import multer from "multer";
 import ecomController from "../controllers/ecomController.js";
-import { authenticateToken, requireAdmin } from "../../../shared/index.js";
+import { authenticateToken, requireAdmin, requireTenantAccess, authorize } from "../../../shared/index.js";
 import { PERMISSIONS, requirePermission } from "../../../shared/index.js";
 import { requireModuleEntitlement } from "../../../shared/index.js";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
+router.use(authenticateToken, requireTenantAccess);
+
 // Capabilities & Entitlements
-router.get("/capabilities", authenticateToken, (req, res, next) => ecomController.getCapabilitiesAndEntitlements(req, res, next));
-router.put("/entitlements", authenticateToken, requireAdmin, (req, res, next) => ecomController.updateEntitlement(req, res, next));
+router.get("/capabilities", (req, res, next) => ecomController.getCapabilitiesAndEntitlements(req, res, next));
+router.put("/entitlements", requireAdmin, (req, res, next) => ecomController.updateEntitlement(req, res, next));
 
 // Demo Store Seeder (Owner / Store Manager)
-router.post("/demo/seed", authenticateToken, requirePermission(PERMISSIONS.STORE_WRITE), (req, res, next) => ecomController.seedDemoStore(req, res, next));
+router.post("/demo/seed", authorize("create", "product"), requirePermission(PERMISSIONS.STORE_WRITE), (req, res, next) => ecomController.seedDemoStore(req, res, next));
 
 // Store Config
-router.get("/store", authenticateToken, requirePermission(PERMISSIONS.STORE_READ), (req, res, next) => ecomController.getStore(req, res, next));
-router.put("/store", authenticateToken, requirePermission(PERMISSIONS.STORE_WRITE), (req, res, next) => ecomController.updateStore(req, res, next));
-router.put("/store/:storeId", authenticateToken, requirePermission(PERMISSIONS.STORE_WRITE), (req, res, next) => ecomController.updateStore(req, res, next));
+router.get("/store", authorize("read", "product"), requirePermission(PERMISSIONS.STORE_READ), (req, res, next) => ecomController.getStore(req, res, next));
+router.put("/store", authorize("update", "product"), requirePermission(PERMISSIONS.STORE_WRITE), (req, res, next) => ecomController.updateStore(req, res, next));
+router.put("/store/:storeId", authorize("update", "product"), requirePermission(PERMISSIONS.STORE_WRITE), (req, res, next) => ecomController.updateStore(req, res, next));
 
 // Warehouses, Bins & Attributes
-router.get("/warehouses", authenticateToken, requirePermission(PERMISSIONS.INVENTORY_READ), (req, res, next) => ecomController.listWarehouses(req, res, next));
-router.post("/warehouses", authenticateToken, requirePermission(PERMISSIONS.INVENTORY_WRITE), requireModuleEntitlement("ecom_inventory"), (req, res, next) => ecomController.createWarehouse(req, res, next));
-router.post("/warehouses/:warehouseId/bins", authenticateToken, requirePermission(PERMISSIONS.INVENTORY_WRITE), (req, res, next) => ecomController.createBin(req, res, next));
-router.get("/attributes", authenticateToken, requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.listAttributes(req, res, next));
-router.post("/attributes", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.upsertAttribute(req, res, next));
+router.get("/warehouses", authorize("read", "product"), requirePermission(PERMISSIONS.INVENTORY_READ), (req, res, next) => ecomController.listWarehouses(req, res, next));
+router.post("/warehouses", authorize("create", "product"), requirePermission(PERMISSIONS.INVENTORY_WRITE), requireModuleEntitlement("ecom_inventory"), (req, res, next) => ecomController.createWarehouse(req, res, next));
+router.post("/warehouses/:warehouseId/bins", authorize("create", "product"), requirePermission(PERMISSIONS.INVENTORY_WRITE), (req, res, next) => ecomController.createBin(req, res, next));
+router.get("/attributes", authorize("read", "product"), requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.listAttributes(req, res, next));
+router.post("/attributes", authorize("create", "product"), requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.upsertAttribute(req, res, next));
 
 // Products, Variants & CSV Import/Export
-router.get("/products", authenticateToken, requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.listProducts(req, res, next));
-router.post("/products", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), requireModuleEntitlement("ecom_catalog_variants"), (req, res, next) => ecomController.createProduct(req, res, next));
-router.get("/products/export-csv", authenticateToken, requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.exportProductsCsv(req, res, next));
-router.post("/products/import-csv", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), upload.single("file"), (req, res, next) => ecomController.importProductsCsv(req, res, next));
-router.get("/products/:id", authenticateToken, requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.getProduct(req, res, next));
-router.put("/products/:id", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.updateProduct(req, res, next));
-router.delete("/products/:id", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.deleteProduct(req, res, next));
+router.get("/products", authorize("read", "product"), requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.listProducts(req, res, next));
+router.post("/products", authorize("create", "product"), requirePermission(PERMISSIONS.CATALOG_WRITE), requireModuleEntitlement("ecom_catalog_variants"), (req, res, next) => ecomController.createProduct(req, res, next));
+router.get("/products/export-csv", authorize("export", "product"), requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.exportProductsCsv(req, res, next));
+router.post("/products/import-csv", authorize("create", "product"), requirePermission(PERMISSIONS.CATALOG_WRITE), upload.single("file"), (req, res, next) => ecomController.importProductsCsv(req, res, next));
+router.get("/products/:id", authorize("read", "product"), requirePermission(PERMISSIONS.CATALOG_READ), (req, res, next) => ecomController.getProduct(req, res, next));
+router.put("/products/:id", authorize("update", "product"), requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.updateProduct(req, res, next));
+router.delete("/products/:id", authorize("delete", "product"), requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.deleteProduct(req, res, next));
 router.post("/products/:id/variants", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.createVariant(req, res, next));
 router.put("/variants/:variantId", authenticateToken, requirePermission(PERMISSIONS.CATALOG_WRITE), (req, res, next) => ecomController.updateVariant(req, res, next));
 

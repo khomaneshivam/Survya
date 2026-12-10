@@ -6,12 +6,15 @@ import { generateQrSvg } from "../../../../shared/index.js";
  * Normalizes title into URL-safe slug
  */
 function slugify(text) {
-  return String(text || "")
+  let clean = String(text || "")
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 80) || "inapp-exp";
+    .slice(0, 80);
+  const doubled = clean.match(/^([a-z0-9]{5,})-?\1$/);
+  if (doubled) clean = doubled[1];
+  return clean || "inapp-exp";
 }
 
 /**

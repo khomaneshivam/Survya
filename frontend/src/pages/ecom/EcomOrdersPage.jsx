@@ -1,16 +1,37 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ecomApi } from '../../utils/ecomApi';
+import { queryKeys } from '../../state/queryKeys';
+import { useAppStore } from '../../state/useAppStore';
+import { useAuth } from '../../context/AuthContext';
+import { Can } from '../../components/auth/Can';
 import { Search, RefreshCw, Truck, CheckCircle2, FileText, X, Plus } from 'lucide-react';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  Chip,
+  Box,
+  Dialog,
+  DialogTitle,
+  DialogContent
+} from '@mui/material';
+import { Drawer } from '../../components/ui';
 
 export default function EcomOrdersPage() {
-  const [orders, setOrders] = useState([]);
-  const [products, setProducts] = useState([]);
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const openDrawer = useAppStore((s) => s.openDrawer);
+  const tenantId = user?.tenant_id || 1;
   const [stageFilter, setStageFilter] = useState('');
   const [search, setSearch] = useState('');
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [shipForm, setShipForm] = useState({ courier_name: 'Delhivery', awb_number: '' });
   const [showManual, setShowManual] = useState(false);
-  const [storeConfig, setStoreConfig] = useState(null);
   const [manualForm, setManualForm] = useState({
     customerName: '',
     customerPhone: '',
@@ -23,9 +44,11 @@ export default function EcomOrdersPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const loadData = useCallback(async () => {
-    setError('');
-    try {
+  const orderFilters = useMemo(() => ({ stage: stageFilter || undefined, search: search || undefined }), [stageFilter, search]);
+
+  const { data: orderData, refetch: loadData } = useQuery({
+    queryKey: queryKeys.ecomOrders(tenantId, orderFilters),
+    queryFn: async () => {
       const qs = new URLSearchParams();
       if (stageFilter) qs.set('stage', stageFilter);
       if (search) qs.set('search', search);
@@ -34,17 +57,22 @@ export default function EcomOrdersPage() {
         ecomApi.listProducts(),
         ecomApi.getStore().catch(() => null)
       ]);
-      setOrders(ords || []);
-      setProducts(prods || []);
-      setStoreConfig(st || null);
-    } catch (e) {
-      setError(e.message);
-    }
-  }, [stageFilter, search]);
+      return { orders: ords || [], products: prods || [], storeConfig: st || null };
+    },
+    staleTime: 20_000
+  });
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const orders = orderData?.orders || [];
+  const products = orderData?.products || [];
+  const storeConfig = orderData?.storeConfig || null;
+
+  const invalidateOrders = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.ecomOrders(tenantId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard(tenantId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.ecomOverview(tenantId) })
+    ]);
+  };
 
   const openDetail = async (orderId) => {
     try {
@@ -61,7 +89,7 @@ export default function EcomOrdersPage() {
       const updated = await ecomApi.updateOrderStage(orderId, nextStage, `Transitioned to ${nextStage}`);
       setSelectedOrder(updated);
       setNotice(`Order ${updated.reference_code} -> ${nextStage}`);
-      await loadData();
+      await invalidateOrders();
     } catch (e) {
       setError(e.message);
     }
@@ -73,7 +101,7 @@ export default function EcomOrdersPage() {
       const res = await ecomApi.capturePayment(orderId, { paymentMethod: 'MANUAL_POS' });
       setSelectedOrder(res.order);
       setNotice(`Payment captured for ${res.order.reference_code}.`);
-      await loadData();
+      await invalidateOrders();
     } catch (e) {
       setError(e.message);
     }
@@ -91,7 +119,7 @@ export default function EcomOrdersPage() {
       });
       setSelectedOrder(res.order);
       setNotice(`Shipment ${res.shipment.shipment_number} dispatched.`);
-      await loadData();
+      await invalidateOrders();
     } catch (err) {
       setError(err.message);
     }
@@ -139,7 +167,7 @@ export default function EcomOrdersPage() {
         shippingAddress: { line1: '', city: '', stateCode: 'MH', pincode: '' }
       });
       setNotice('POS / Manual Order created.');
-      await loadData();
+      await invalidateOrders();
     } catch (err) {
       setError(err.message);
     }
@@ -178,15 +206,16 @@ export default function EcomOrdersPage() {
   })();
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1280px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 className="sarvya-page-title">Orders, Pick/Pack &amp; Shipment Tracking</h1>
-          <p className="sarvya-page-subtitle">Manage online, WhatsApp, and manual POS orders, partial/full AWB shipments, payments, and GST invoices.</p>
+    <div className="app-content-container enterprise-store-page">
+      <div className="enterprise-page-header">
+        <div className="enterprise-page-copy">
+          <h1 className="sarvya-page-title" style={{ margin: 0 }}>Orders &amp; Shipments</h1>
         </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={loadData}><RefreshCw size={14} /> Refresh</button>
-          <button type="button" className="sarvya-btn sarvya-btn-primary" onClick={() => setShowManual(true)}><Plus size={14} /> New Manual Order</button>
+        <div className="enterprise-page-actions">
+          <button type="button" className="sarvya-btn sarvya-btn-secondary" onClick={() => loadData()}><RefreshCw size={14} /> Refresh</button>
+          <Can action="create" resource="order">
+            <button type="button" className="sarvya-btn sarvya-btn-primary" onClick={() => setShowManual(true)}><Plus size={14} /> New Manual Order</button>
+          </Can>
         </div>
       </div>
 
@@ -206,48 +235,84 @@ export default function EcomOrdersPage() {
         </select>
       </div>
 
-      <div className="sarvya-card" style={{ padding: '16px', overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>
-              <th style={{ padding: '8px' }}>Order Ref</th>
-              <th style={{ padding: '8px' }}>Customer</th>
-              <th style={{ padding: '8px' }}>Stage</th>
-              <th style={{ padding: '8px' }}>Payment</th>
-              <th style={{ padding: '8px', textAlign: 'right' }}>Total</th>
-              <th style={{ padding: '8px', textAlign: 'right' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
+      <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 3 }}>
+        <Table className="enterprise-store-table" size="small" aria-label="Store orders table">
+          <TableHead>
+            <TableRow>
+              <TableCell>Order Ref</TableCell>
+              <TableCell>Customer</TableCell>
+              <TableCell>Stage</TableCell>
+              <TableCell>Payment</TableCell>
+              <TableCell align="right">Total</TableCell>
+              <TableCell align="right">Actions</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {orders.length === 0 ? (
-              <tr><td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>No orders match filters.</td></tr>
-            ) : orders.map((o) => (
-              <tr key={o.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                <td style={{ padding: '8px', fontWeight: 700, fontFamily: 'monospace' }}>{o.reference_code}</td>
-                <td style={{ padding: '8px' }}>{o.customer_name} <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>({o.customer_phone})</span></td>
-                <td style={{ padding: '8px' }}><span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#EFF6FF', color: '#1D4ED8' }}>{o.fulfillment_stage || o.fulfillment_status}</span></td>
-                <td style={{ padding: '8px' }}><span style={{ fontSize: '11px', fontWeight: 700, color: o.payment_status === 'PAID' ? '#059669' : '#D97706' }}>{o.payment_status}</span></td>
-                <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700 }}>₹{Number(o.grand_total || 0).toLocaleString('en-IN')}</td>
-                <td style={{ padding: '8px', textAlign: 'right' }}>
-                  <button type="button" className="sarvya-btn sarvya-btn-secondary sarvya-btn-sm" onClick={() => openDetail(o.id)}>Manage</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+              <TableRow>
+                <TableCell colSpan={6} align="center" sx={{ py: 3, color: 'text.secondary' }}>
+                  No orders match filters.
+                </TableCell>
+              </TableRow>
+            ) : orders.map((o) => {
+              const stageLabel = o.fulfillment_stage || o.fulfillment_status || 'PENDING';
+              const stageColor = ['DELIVERED', 'COMPLETED', 'CONFIRMED'].includes(stageLabel)
+                ? 'success'
+                : (['CANCELLED', 'RETURNED'].includes(stageLabel) ? 'error' : 'info');
+              return (
+                <TableRow
+                  key={o.id}
+                  hover
+                  sx={{ cursor: 'pointer' }}
+                  onClick={() => openDrawer({ type: 'orderBooking', entityId: o.id, payload: { source: 'ecom', record: o } })}
+                >
+                  <TableCell sx={{ fontFamily: 'monospace', fontWeight: 700 }}>{o.reference_code}</TableCell>
+                  <TableCell>
+                    <Box sx={{ fontWeight: 600 }}>{o.customer_name}</Box>
+                    <Box sx={{ fontSize: '11.5px', color: 'text.secondary' }}>{o.customer_phone}</Box>
+                  </TableCell>
+                  <TableCell>
+                    <Chip label={stageLabel} size="small" color={stageColor} />
+                  </TableCell>
+                  <TableCell>
+                    <Chip
+                      label={o.payment_status}
+                      size="small"
+                      color={o.payment_status === 'PAID' ? 'success' : 'warning'}
+                      variant="outlined"
+                    />
+                  </TableCell>
+                  <TableCell align="right" sx={{ fontWeight: 700 }}>
+                    ₹{Number(o.grand_total || 0).toLocaleString('en-IN')}
+                  </TableCell>
+                  <TableCell align="right">
+                    <button
+                      type="button"
+                      className="sarvya-btn sarvya-btn-secondary sarvya-btn-sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDetail(o.id);
+                      }}
+                    >
+                      Dispatch
+                    </button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableContainer>
 
-      {selectedOrder && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
-          <div className="sarvya-card" style={{ width: '100%', maxWidth: '560px', height: '100dvh', overflowY: 'auto', padding: '20px', borderRadius: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <h3 style={{ margin: 0 }}>{selectedOrder.reference_code}</h3>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{selectedOrder.customer_name} · {selectedOrder.customer_phone}</div>
-              </div>
-              <button type="button" onClick={() => setSelectedOrder(null)} style={{ background: 'none', border: 'none', cursor: 'pointer' }}><X size={18} /></button>
-            </div>
-
+      <Drawer
+        isOpen={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={selectedOrder?.reference_code || 'Order Details'}
+        subtitle={selectedOrder ? `${selectedOrder.customer_name} · ${selectedOrder.customer_phone}` : ''}
+        width="540px"
+      >
+        {selectedOrder && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {['PENDING_PAYMENT', 'COD_PENDING'].includes(selectedOrder.fulfillment_stage) && (
                 <button type="button" className="sarvya-btn sarvya-btn-primary sarvya-btn-sm" onClick={() => handleStageChange(selectedOrder.id, 'CONFIRMED')}>Confirm Order</button>
@@ -272,7 +337,7 @@ export default function EcomOrdersPage() {
               <h4 style={{ margin: '0 0 6px 0' }}>Line Items</h4>
               {(selectedOrder.items || []).map((it) => (
                 <div key={it.id} style={{ padding: '6px 0', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
-                  <span>{it.item_title} ({it.variant_label || it.variant_sku}) × {it.quantity} <small style={{ color: '#059669' }}>(shipped: {it.fulfilled_qty || 0})</small></span>
+                  <span>{it.item_title} ({it.variant_label || it.variant_sku}) × {it.quantity} <small style={{ color: 'var(--status-success-text)' }}>(shipped: {it.fulfilled_qty || 0})</small></span>
                   <strong>₹{Number(it.line_total || 0).toLocaleString('en-IN')}</strong>
                 </div>
               ))}
@@ -301,13 +366,13 @@ export default function EcomOrdersPage() {
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </Drawer>
 
-      {showManual && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
-          <form onSubmit={handleCreateManualOrder} className="sarvya-card" style={{ width: '100%', maxWidth: '600px', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '90dvh', overflowY: 'auto' }}>
-            <h3 style={{ margin: 0 }}>Create Manual POS / Phone Order</h3>
+      <Dialog open={showManual} onClose={() => setShowManual(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 700, fontSize: '16px' }}>Create Manual POS / Phone Order</DialogTitle>
+        <DialogContent dividers>
+          <form onSubmit={handleCreateManualOrder} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Customer Name *</label>
@@ -416,8 +481,8 @@ export default function EcomOrdersPage() {
               <button type="submit" className="sarvya-btn sarvya-btn-primary">Create Order</button>
             </div>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
