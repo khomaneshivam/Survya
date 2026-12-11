@@ -155,6 +155,39 @@ class JobWorkerEngine extends EventEmitter {
       return emailNotificationService.dispatchEmailJob(payload);
     });
 
+    // 4a. Onboarding Restricted Source Retention Purge Sweep & Background Worker Handlers
+    this.registerHandler("ONBOARDING_SOURCE_RETENTION_SWEEP", async () => {
+      const { purgeExpiredImportSources, onboardingJobHandlers } = await import("../../modules/onboarding/index.js");
+      const purged = purgeExpiredImportSources();
+      const stale = onboardingJobHandlers.recoverStaleOnboardingJobs({ staleMinutes: 10 });
+      return { ...purged, ...stale };
+    });
+
+    this.registerHandler("BUSINESS_ONBOARDING_DISCOVER", async (payload, job) => {
+      const { onboardingJobHandlers } = await import("../../modules/onboarding/index.js");
+      return onboardingJobHandlers.handleDiscoverJob(payload, job);
+    });
+
+    this.registerHandler("BUSINESS_ONBOARDING_EXTRACT", async (payload, job) => {
+      const { onboardingJobHandlers } = await import("../../modules/onboarding/index.js");
+      return onboardingJobHandlers.handleExtractJob(payload, job);
+    });
+
+    this.registerHandler("BUSINESS_ONBOARDING_VALIDATE", async (payload, job) => {
+      const { onboardingJobHandlers } = await import("../../modules/onboarding/index.js");
+      return onboardingJobHandlers.handleValidateJob(payload, job);
+    });
+
+    this.registerHandler("BUSINESS_ONBOARDING_APPLY", async (payload, job) => {
+      const { onboardingJobHandlers } = await import("../../modules/onboarding/index.js");
+      return onboardingJobHandlers.handleApplyJob(payload, job);
+    });
+
+    this.registerHandler("BUSINESS_ONBOARDING_ROLLBACK", async (payload, job) => {
+      const { onboardingJobHandlers } = await import("../../modules/onboarding/index.js");
+      return onboardingJobHandlers.handleRollbackJob(payload, job);
+    });
+
     // 4b. Scheduled Follow-Up Message Handler (enforces opt-in consent + 24h WhatsApp window)
     this.registerHandler("FOLLOWUP_SCHEDULED_SEND", async (payload, job) => {
       const tenantId = Number(payload?.tenantId || job?.tenant_id || 1);

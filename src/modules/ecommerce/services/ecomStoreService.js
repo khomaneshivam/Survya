@@ -56,11 +56,14 @@ function hydrateStore(row) {
  * Ensures every retail/ecommerce store has a live, PUBLISHED inapp_experiences record
  * synced with its store_slug, branding, and checkout settings so Open Storefront never 404s.
  */
-function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system") {
+function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system", options = {}) {
   if (!storeRow) return null;
   const numericTenantId = Number(tenantId) || 1;
   const hydrated = storeRow.storefrontTheme ? storeRow : hydrateStore(storeRow);
   const desiredSlug = slugify(hydrated.store_slug || hydrated.store_name || `store-${numericTenantId}`) || `store-${numericTenantId}`;
+  const requestedDraft =
+    String(options?.initialStatus || "").toUpperCase() === "DRAFT" ||
+    String(storeRow?.onboarding_status || "").toUpperCase() === "DRAFT";
 
   try {
     let existingExp = null;
@@ -118,6 +121,9 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
     };
 
     if (existingExp) {
+      const nextExpStatus = requestedDraft && existingExp.status !== "PUBLISHED"
+        ? "DRAFT"
+        : (requestedDraft ? "DRAFT" : "PUBLISHED");
       db.prepare(`
         UPDATE inapp_experiences
         SET slug = ?,
@@ -127,7 +133,7 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
             entry_screen_key = CASE WHEN entry_screen_key IS NULL OR entry_screen_key = '' THEN 'explore' ELSE entry_screen_key END,
             theme_json = ?,
             features_json = ?,
-            status = 'PUBLISHED',
+            status = ?,
             active_status = 1,
             delete_status = 0,
             updated_by = ?,
@@ -139,18 +145,25 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
         hydrated.entity_id || null,
         JSON.stringify(themeObj),
         JSON.stringify(featuresObj),
+        nextExpStatus,
         String(actorUserId || "system"),
         existingExp.id
       );
+      if (hydrated.id) {
+        try {
+          db.prepare("UPDATE ecom_stores SET storefront_experience_id = ? WHERE id = ? AND tenant_id = ?").run(existingExp.id, hydrated.id, numericTenantId);
+        } catch (_) {}
+      }
       return db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(existingExp.id);
     }
 
+    const createExpStatus = requestedDraft ? "DRAFT" : "PUBLISHED";
     const insExp = db.prepare(`
       INSERT INTO inapp_experiences (
         tenant_id, slug, name, domain_type, studio_mode, goal_type,
         business_entity_id, entry_screen_key, theme_json, features_json,
         status, active_status, delete_status, created_by, updated_by
-      ) VALUES (?, ?, ?, 'RETAIL_ECOM', 'GUIDED', 'ORDER_CHECKOUT', ?, 'explore', ?, ?, 'PUBLISHED', 1, 0, ?, ?)
+      ) VALUES (?, ?, ?, 'RETAIL_ECOM', 'GUIDED', 'ORDER_CHECKOUT', ?, 'explore', ?, ?, ?, 1, 0, ?, ?)
     `).run(
       numericTenantId,
       finalSlug,
@@ -158,10 +171,16 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
       hydrated.entity_id || null,
       JSON.stringify(themeObj),
       JSON.stringify(featuresObj),
+      createExpStatus,
       String(actorUserId || "system"),
       String(actorUserId || "system")
     );
     const createdExp = db.prepare("SELECT * FROM inapp_experiences WHERE id = ?").get(insExp.lastInsertRowid);
+    if (createdExp?.id && hydrated.id) {
+      try {
+        db.prepare("UPDATE ecom_stores SET storefront_experience_id = ? WHERE id = ? AND tenant_id = ?").run(createdExp.id, hydrated.id, numericTenantId);
+      } catch (_) {}
+    }
     if (createdExp?.id) {
       try {
         const scrCount = db.prepare("SELECT COUNT(*) as c FROM inapp_screens WHERE experience_id = ? AND delete_status = 0").get(createdExp.id)?.c || 0;
@@ -176,7 +195,8 @@ function syncStorefrontExperience(tenantId = 1, storeRow, actorUserId = "system"
       } catch (_) {}
     }
     return createdExp;
-  } catch (_) {
+  } catch (err) {
+    console.warn("[syncStorefrontExperience]", err?.message || err);
     return null;
   }
 }
@@ -203,8 +223,9 @@ function ensureDefaultWarehouse(tenantId, storeId, stateCode = "MH") {
  * Resolves the tenant's primary E-Commerce Store (or by storeId / entityId),
  * auto-provisioning one from business_entities if a RETAIL_ECOM/B2B entity exists.
  */
-function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actorUserId = "system" } = {}) {
+function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actorUserId = "system", onboardingStatus = null } = {}) {
   const numericTenantId = Number(tenantId) || 1;
+  const requestedInitialStatus = String(onboardingStatus || "").toUpperCase() === "DRAFT" ? "DRAFT" : null;
 
   if (storeId) {
     const row = db.prepare(`
@@ -278,8 +299,8 @@ function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actor
       currency, tax_inclusive_default, allow_cod, cod_fee, allow_store_pickup,
       flat_shipping_fee, free_shipping_threshold, return_window_days, invoice_prefix,
       next_invoice_seq, stock_deduction_stage, costing_method, support_phone, support_email,
-      created_by, updated_by
-    ) VALUES (?, ?, ?, ?, ?, ?, 'MH', ?, ?, 0, 1, 0, 1, 49, 999, 7, 'INV', 1, 'CONFIRMED', 'MOVING_AVG', ?, ?, ?, ?)
+      onboarding_status, created_by, updated_by
+    ) VALUES (?, ?, ?, ?, ?, ?, 'MH', ?, ?, 0, 1, 0, 1, 49, 999, 7, 'INV', 1, 'CONFIRMED', 'MOVING_AVG', ?, ?, ?, ?, ?)
   `).run(
     numericTenantId,
     entity.id,
@@ -291,13 +312,14 @@ function getOrCreateStore(tenantId = 1, { storeId = null, entityId = null, actor
     entity.currency || "INR",
     entity.phone_e164 || null,
     entity.email || null,
+    requestedInitialStatus || "ACTIVE",
     String(actorUserId),
     String(actorUserId)
   );
 
   const created = db.prepare("SELECT * FROM ecom_stores WHERE id = ?").get(insStore.lastInsertRowid);
   const wh = ensureDefaultWarehouse(numericTenantId, created.id, created.state_code);
-  const syncedExp = syncStorefrontExperience(numericTenantId, created, actorUserId);
+  const syncedExp = syncStorefrontExperience(numericTenantId, created, actorUserId, { initialStatus: requestedInitialStatus || undefined });
   const hydrated = hydrateStore(created);
   return { ...hydrated, storefrontSlug: syncedExp?.slug || hydrated.store_slug, defaultWarehouse: wh };
 }

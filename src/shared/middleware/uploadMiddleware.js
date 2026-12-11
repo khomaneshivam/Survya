@@ -26,6 +26,30 @@ const contactUpload = multer({
   }
 });
 
+// Onboarding spreadsheet memory upload (caps at 30MB hard limit so validateSpreadsheetFile enforces configured MB + extension/signature rules)
+const onboardingUploadRaw = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 30 * 1024 * 1024 }
+}).single("file");
+
+function onboardingSpreadsheetUpload(req, res, next) {
+  onboardingUploadRaw(req, res, (err) => {
+    if (!err) return next();
+    if (err.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({
+        success: false,
+        code: "OVERSIZED_WORKBOOK",
+        message: "Uploaded spreadsheet exceeds maximum allowed file size limit."
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      code: err.code || "UPLOAD_ERROR",
+      message: err.message || "Spreadsheet upload failed."
+    });
+  });
+}
+
 // Dedicated Media Uploader with Safe Filename Handling (Images, Documents, Videos up to 30MB)
 const mediaStorage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -76,7 +100,8 @@ const mediaUpload = multer({
 
 export {
   contactUpload,
-  mediaUpload
+  mediaUpload,
+  onboardingSpreadsheetUpload
 };
 export default {
   contactUpload,

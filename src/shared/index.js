@@ -52,10 +52,15 @@ export {
 } from "./middleware/authMiddleware.js";
 export {
   PERMISSIONS,
+  PLATFORM_PERMISSIONS,
+  ALL_PLATFORM_PERMS,
   ROLE_PERMISSION_MATRIX,
   resolvePermissionsForUser,
+  resolvePlatformPermissionsForUser,
   userHasPermission,
+  userHasPlatformPermission,
   requirePermission,
+  requirePlatformPermission,
   requireRole
 } from "./middleware/rbacMiddleware.js";
 export {
@@ -71,6 +76,13 @@ export {
   authorize
 } from "./security/abacEngine.js";
 export {
+  normalizeIpString,
+  checkIpBlockedReason,
+  assertUrlSafeSync,
+  resolveAndPinHost,
+  safeFetch
+} from "./security/safeUrlResolver.js";
+export {
   authLimiter,
   broadcastLimiter,
   uploadLimiter,
@@ -79,7 +91,7 @@ export {
   MemoryRateLimiter
 } from "./middleware/rateLimiter.js";
 export { securityHeaders } from "./middleware/securityHeaders.js";
-export { contactUpload, mediaUpload } from "./middleware/uploadMiddleware.js";
+export { contactUpload, mediaUpload, onboardingSpreadsheetUpload } from "./middleware/uploadMiddleware.js";
 
 export {
   BUSINESS_TYPES,
@@ -105,6 +117,15 @@ export {
   getFileType
 } from "./services/excelService.js";
 export * as excelService from "./services/excelService.js";
+export {
+  escapeCsvFormulaCell,
+  neutralizeFormulaText,
+  validateSpreadsheetFile,
+  inspectXlsxZipSecurity,
+  parseExplicitDate,
+  parseSpreadsheetSafely
+} from "./services/excelSecurityUtil.js";
+export * as excelSecurityUtil from "./services/excelSecurityUtil.js";
 export { GoogleSheetService, googleSheetService } from "./services/googleSheetService.js";
 export {
   ENTITY_CONFIGS,

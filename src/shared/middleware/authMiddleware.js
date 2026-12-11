@@ -1,7 +1,10 @@
 import jwt from "jsonwebtoken";
 import { config } from "../config/env.js";
 import { db } from "../db/database.js";
-import { resolvePermissionsForUser } from "./rbacMiddleware.js";
+import {
+  resolvePermissionsForUser,
+  resolvePlatformPermissionsForUser
+} from "./rbacMiddleware.js";
 
 /**
  * Extracts authentication token from Authorization header, custom auth headers,
@@ -97,6 +100,7 @@ function resolveWorkspaceAccess(user, req) {
     }
   };
 
+  let homeMemberAttributes = null;
   try {
     const homeMembership = loadMembership(user.id, user.tenant_id);
     if (homeMembership?.role) {
@@ -104,6 +108,7 @@ function resolveWorkspaceAccess(user, req) {
       user.workspace_role = String(homeMembership.role).toUpperCase();
       permOverrides = parseAttrJson(homeMembership.role_permissions_json);
       memberAttributes = parseAttrJson(homeMembership.attributes_json);
+      homeMemberAttributes = memberAttributes;
     } else if (user.is_platform_admin || user.role === "ADMIN") {
       user.workspace_role = "OWNER";
     } else {
@@ -166,6 +171,10 @@ function resolveWorkspaceAccess(user, req) {
   user.attributes = memberAttributes || {};
   user.is_workspace_admin = isWorkspaceAdmin(user);
   user.permissions = resolvePermissionsForUser(user, permOverrides);
+  user.platform_permissions = resolvePlatformPermissionsForUser({
+    ...user,
+    attributes: homeMemberAttributes || user.attributes
+  });
   return user;
 }
 

@@ -73,6 +73,7 @@ import { hospitalityRoutes, resortController } from "../modules/hospitality/inde
 import { ecomRoutes } from "../modules/ecommerce/index.js";
 import { aiAssistantRoutes, crmPipelineRoutes, crmPipelineController, formsRoutes } from "../modules/crm-inbox/index.js";
 import { commerceRoutes, inappExperienceRoutes, publicInappRoutes, inappSseManager } from "../modules/studio/index.js";
+import { adminOnboardingRoutes } from "../modules/onboarding/index.js";
 // multer imported above
 // fs imported above
 // path imported above
@@ -131,6 +132,8 @@ router.post("/v1/discounts/approve", authenticateToken, requireTenantAccess, aut
 // =========================================================================
 // 2. MASTER ADMIN & USER/PHONE MANAGEMENT
 // =========================================================================
+router.use("/admin/customers", adminOnboardingRoutes);
+router.use("/v1/admin/customers", adminOnboardingRoutes);
 router.use("/admin", adminRoutes);
 router.use("/ai", aiAssistantRoutes);
 router.use("/v1/ai", aiAssistantRoutes);

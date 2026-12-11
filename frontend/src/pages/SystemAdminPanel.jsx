@@ -14,6 +14,7 @@ import AdminOverviewTab from '../components/admin/AdminOverviewTab';
 import AdminUsersCrudTab from '../components/admin/AdminUsersCrudTab';
 import AdminRecycleBinTab from '../components/admin/AdminRecycleBinTab';
 import AdminComplianceTab from '../components/admin/AdminComplianceTab';
+import AdminCustomersTab from '../components/admin/AdminCustomersTab';
 import AiFlowBuilderSetupCard from '../components/admin/AiFlowBuilderSetupCard';
 import {
   PageHeader,
@@ -31,6 +32,7 @@ import {
 } from '../components/ui';
 import {
   ShieldCheck,
+  Building2,
   Users,
   Smartphone,
   Key,
@@ -619,6 +621,7 @@ export default function SystemAdminPanel({ onNavigate }) {
 
   const tabs = [
     { id: 'overview', label: 'System Overview', icon: Activity },
+    { id: 'customers', label: 'Customers & Setup', icon: Building2 },
     { id: 'users', label: 'Users & Roles', icon: Users, badge: users.length },
     { id: 'recycle', label: 'Recycle Bin', icon: Trash2 },
     { id: 'compliance', label: 'DPDP Privacy Desk', icon: ShieldCheck },
@@ -873,6 +876,17 @@ export default function SystemAdminPanel({ onNavigate }) {
           metaSettings={metaSettings}
           token={token}
           onRefresh={loadAdminData}
+          flashSuccess={flashSuccess}
+          flashError={flashError}
+        />
+      )}
+
+      {/* =========================================================================
+          TAB 1b: CUSTOMERS & INTELLIGENT BUSINESS ONBOARDING
+          ========================================================================= */}
+      {activeTab === 'customers' && (
+        <AdminCustomersTab
+          token={token}
           flashSuccess={flashSuccess}
           flashError={flashError}
         />
