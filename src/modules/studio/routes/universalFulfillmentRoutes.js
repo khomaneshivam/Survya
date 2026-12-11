@@ -120,7 +120,7 @@ router.patch("/:id/status", authenticateToken, requireTenantAccess, authorize("u
     const { status, fulfillmentStatus } = req.body;
     const targetStatus = (fulfillmentStatus || status || "").toUpperCase();
 
-    const allowed = ["PENDING", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "NO_SHOW"];
+    const allowed = ["PENDING", "CONFIRMED", "IN_PROGRESS", "CHECKED_OUT", "COMPLETED", "CANCELLED", "NO_SHOW"];
     if (!allowed.includes(targetStatus)) {
       return res.status(400).json({
         success: false,

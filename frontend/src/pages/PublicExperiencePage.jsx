@@ -24,16 +24,29 @@ export default function PublicExperiencePage({
   const [addOns, setAddOns] = useState([]);
   const [galleryPhotos, setGalleryPhotos] = useState([]);
 
-  // Session & Visitor State
+  // Session & Visitor State + GBP UTM Attribution
   const [sessionToken, setSessionToken] = useState(null);
   const [stateData, setStateData] = useState({});
+  const [attribution, setAttribution] = useState({});
+  const [initialItemRef, setInitialItemRef] = useState('');
+
+  const isRetailMeta = Boolean(
+    storeConfig ||
+    ['RETAIL_ECOM', 'B2B_WHOLESALE', 'RETAIL', 'ECOMMERCE'].includes(String(experience?.domainType || '').toUpperCase())
+  );
+  const metaBusinessName = storeConfig?.storeName || linkedProperty?.name || experience?.name || experience?.title || 'Survya Storefront';
+  const metaTitle = experience ? `${metaBusinessName} — ${isRetailMeta ? 'Online Store' : 'Book Direct'}` : 'Survya Storefront';
+  const metaLocation = linkedProperty?.locationLabel || [linkedProperty?.city, linkedProperty?.state].filter(Boolean).join(', ') || storeConfig?.stateName || '';
+  const metaDesc = [experience?.theme?.tagline || experience?.description || linkedProperty?.description || '', metaLocation].filter(Boolean).join(' — ');
 
   usePageMeta({
-    title: experience?.name || experience?.title || 'SARVYA Chat Experience',
-    description: experience?.description || 'Interactive Mobile Concierge Experience',
-    noindex: true,
+    title: metaTitle,
+    rawTitle: true,
+    description: metaDesc || (isRetailMeta ? `Shop online from ${metaBusinessName}` : `Book directly with ${metaBusinessName}`),
+    noindex: Boolean(isPreview || demoMode),
+    canonical: (!isPreview && slug && typeof window !== 'undefined') ? `${window.location.origin}/x/${slug}` : null,
     manifestUrl: (!isPreview && slug) ? `/api/v1/public/x/${slug}/manifest.webmanifest` : null,
-    themeColor: experience?.theme?.primaryColor || '#2F5219'
+    themeColor: experience?.theme?.primaryColor || storeConfig?.brandColor || '#2F5219'
   });
 
   const loadExperienceData = useCallback(async () => {
@@ -75,9 +88,58 @@ export default function PublicExperiencePage({
         }
       } catch (_) {}
 
-      // 3. Redeem opaque/signed ?token=, ?ct=, or ?wa_token= continuation token if present in URL, then strip query param from URL
+      // 3. Parse UTM attribution & deep-link ?item= and persist attribution in sessionStorage across tab switches
       const urlParams = new URLSearchParams(window.location.search || '');
       const continuationToken = urlParams.get('token') || urlParams.get('ct') || urlParams.get('wa_token');
+      const itemParam = String(urlParams.get('item') || '').trim();
+      if (itemParam) setInitialItemRef(itemParam);
+
+      const urlAttr = {};
+      ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'].forEach((k) => {
+        const val = String(urlParams.get(k) || '').trim();
+        if (val) urlAttr[k] = val.slice(0, 128);
+      });
+      const attrStorageKey = `survya_utm_${slug}`;
+      let storedAttr = {};
+      try {
+        storedAttr = JSON.parse(sessionStorage.getItem(attrStorageKey) || '{}') || {};
+      } catch (_) {}
+      const resolvedAttr = {
+        ...storedAttr,
+        ...urlAttr
+      };
+      if (Object.keys(resolvedAttr).length > 0) {
+        try { sessionStorage.setItem(attrStorageKey, JSON.stringify(resolvedAttr)); } catch (_) {}
+      }
+      setAttribution(resolvedAttr);
+
+      // Record deduplicated public visit when arriving with UTM tags or item deep link
+      if (!isPreview && !demoMode && (resolvedAttr.utm_source || itemParam)) {
+        try {
+          const visitGuardKey = `survya_visit_ping_${slug}_${resolvedAttr.utm_source || ''}_${itemParam || ''}`;
+          if (!sessionStorage.getItem(visitGuardKey)) {
+            sessionStorage.setItem(visitGuardKey, '1');
+            let visitorKey = '';
+            try {
+              visitorKey = sessionStorage.getItem('survya_visitor_key') || '';
+              if (!visitorKey) {
+                visitorKey = `vk_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+                sessionStorage.setItem('survya_visitor_key', visitorKey);
+              }
+            } catch (_) {}
+            fetch(`/api/v1/public/x/${slug}/visit`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ...resolvedAttr,
+                itemRef: itemParam || undefined,
+                visitorKey: visitorKey || undefined,
+                referrerUrl: document.referrer || undefined
+              })
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      }
 
       if (continuationToken) {
         try {
@@ -119,7 +181,11 @@ export default function PublicExperiencePage({
       const sessRes = await fetch(`/api/v1/public/x/${slug}/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionToken: existingToken, demoMode })
+        body: JSON.stringify({
+          sessionToken: existingToken,
+          attribution: resolvedAttr,
+          demoMode
+        })
       });
       const sessData = await sessRes.json();
 
@@ -237,6 +303,8 @@ export default function PublicExperiencePage({
         galleryPhotos={galleryPhotos}
         sessionToken={sessionToken}
         stateData={stateData}
+        attribution={attribution}
+        initialItemRef={initialItemRef}
         onSwitchChannel={handleSwitchChannel}
         onSessionTokenUpdate={(newTok) => {
           setSessionToken(newTok);

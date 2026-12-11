@@ -58,12 +58,13 @@ function hydrateContact(row) {
 }
 
 function extractAttribution(input = {}) {
-  const utm_source = input.utm_source ?? input.utmSource ?? null;
-  const utm_medium = input.utm_medium ?? input.utmMedium ?? null;
-  const utm_campaign = input.utm_campaign ?? input.utmCampaign ?? null;
-  const utm_content = input.utm_content ?? input.utmContent ?? null;
-  const cta_id = input.cta_id ?? input.ctaId ?? input.cta ?? null;
-  const referrer_url = input.referrer_url ?? input.referrerUrl ?? input.referrer ?? null;
+  const attr = input?.attribution && typeof input.attribution === "object" ? input.attribution : {};
+  const utm_source = input.utm_source ?? input.utmSource ?? attr.utm_source ?? attr.utmSource ?? null;
+  const utm_medium = input.utm_medium ?? input.utmMedium ?? attr.utm_medium ?? attr.utmMedium ?? null;
+  const utm_campaign = input.utm_campaign ?? input.utmCampaign ?? attr.utm_campaign ?? attr.utmCampaign ?? null;
+  const utm_content = input.utm_content ?? input.utmContent ?? attr.utm_content ?? attr.utmContent ?? null;
+  const cta_id = input.cta_id ?? input.ctaId ?? input.cta ?? attr.cta_id ?? attr.ctaId ?? null;
+  const referrer_url = input.referrer_url ?? input.referrerUrl ?? input.referrer ?? attr.referrer_url ?? attr.referrerUrl ?? null;
 
   const hasAny = Boolean(utm_source || utm_medium || utm_campaign || utm_content || cta_id || referrer_url);
   return {

@@ -116,6 +116,16 @@ export default function SettingsPage() {
   });
   const [savingAutoReply, setSavingAutoReply] = useState(false);
 
+  // Google Review Booster Settings
+  const [reviewBoosterForm, setReviewBoosterForm] = useState({
+    google_review_url: '',
+    review_booster_enabled: false,
+    review_delay_hours: 24,
+    review_template_name: ''
+  });
+  const [loadingReviewBooster, setLoadingReviewBooster] = useState(false);
+  const [savingReviewBooster, setSavingReviewBooster] = useState(false);
+
   // Billing & Subscriptions State
   const [billingData, setBillingData] = useState(null);
   const [invoices, setInvoices] = useState([]);
@@ -268,6 +278,61 @@ export default function SettingsPage() {
     }
   }, [token, isWorkspaceAdmin]);
 
+  const loadReviewBoosterSettings = useCallback(async () => {
+    if (!token || !isWorkspaceAdmin) return;
+    setLoadingReviewBooster(true);
+    try {
+      const res = await fetch('/api/v1/settings/review-booster', {
+        headers: getAuthHeaders(token)
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.data) {
+        setReviewBoosterForm({
+          google_review_url: json.data.google_review_url || '',
+          review_booster_enabled: Boolean(json.data.review_booster_enabled),
+          review_delay_hours: Number(json.data.review_delay_hours || 24),
+          review_template_name: json.data.review_template_name || ''
+        });
+      }
+    } catch (_) {} finally {
+      setLoadingReviewBooster(false);
+    }
+  }, [token, isWorkspaceAdmin]);
+
+  const handleSaveReviewBooster = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    setSavingReviewBooster(true);
+    try {
+      const res = await fetch('/api/v1/settings/review-booster', {
+        method: 'PUT',
+        headers: getAuthHeaders(token, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          google_review_url: String(reviewBoosterForm.google_review_url || '').trim(),
+          review_booster_enabled: Boolean(reviewBoosterForm.review_booster_enabled),
+          review_delay_hours: Number(reviewBoosterForm.review_delay_hours || 24),
+          review_template_name: String(reviewBoosterForm.review_template_name || '').trim()
+        })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || 'Unable to save Google Review Booster settings.');
+      }
+      if (json.data) {
+        setReviewBoosterForm({
+          google_review_url: json.data.google_review_url || '',
+          review_booster_enabled: Boolean(json.data.review_booster_enabled),
+          review_delay_hours: Number(json.data.review_delay_hours || 24),
+          review_template_name: json.data.review_template_name || ''
+        });
+      }
+      flashSuccess('Google Review Booster settings saved.');
+    } catch (err) {
+      flashError(err.message);
+    } finally {
+      setSavingReviewBooster(false);
+    }
+  };
+
   const loadWhatsappCommands = useCallback(async () => {
     if (!token || !isWorkspaceAdmin) return;
     setLoadingCommands(true);
@@ -346,8 +411,11 @@ export default function SettingsPage() {
   }, [token, waUsageFrom, waUsageTo]);
 
   useEffect(() => {
-    if (!isWorkspaceAdmin && ['lines', 'modules', 'team', 'access_control', 'billing', 'autoreply', 'commands', 'audit', 'wa_usage'].includes(activeTab)) {
+    if (!isWorkspaceAdmin && ['lines', 'modules', 'team', 'access_control', 'billing', 'autoreply', 'commands', 'reviews', 'audit', 'wa_usage'].includes(activeTab)) {
       setActiveTab('profile');
+    }
+    if (activeTab === 'reviews' && isWorkspaceAdmin) {
+      loadReviewBoosterSettings();
     }
     if (activeTab === 'modules' && isWorkspaceAdmin) {
       loadDomainModules();
@@ -367,7 +435,7 @@ export default function SettingsPage() {
     if (activeTab === 'wa_usage' && isWorkspaceAdmin) {
       loadWaUsage();
     }
-  }, [activeTab, isWorkspaceAdmin, loadDomainModules, loadBillingData, loadTeamMembers, loadWhatsappCommands, loadAuditLogs, loadWaUsage]);
+  }, [activeTab, isWorkspaceAdmin, loadDomainModules, loadBillingData, loadTeamMembers, loadWhatsappCommands, loadReviewBoosterSettings, loadAuditLogs, loadWaUsage]);
 
   useEffect(() => {
     if (user) {
@@ -866,6 +934,7 @@ export default function SettingsPage() {
         { id: 'security', label: 'Security & Password', icon: Key },
         { id: 'autoreply', label: 'Inbound Auto-Reply', icon: Bot },
         { id: 'commands', label: 'WhatsApp Commands', icon: Zap },
+        { id: 'reviews', label: 'Google Reviews', icon: Star },
         { id: 'wa_usage', label: 'WhatsApp Usage', icon: Activity }
       ]
     : [
@@ -2341,6 +2410,85 @@ export default function SettingsPage() {
           </Card>
         </form>
       )}
+      {isWorkspaceAdmin && activeTab === 'reviews' && (
+        <Card style={{ maxWidth: '680px' }}>
+          <CardHeader title="Automated Google Review Booster" icon={Star} />
+          <CardBody>
+            {loadingReviewBooster ? (
+              <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Loading Google Review Booster configuration...</div>
+            ) : (
+              <form onSubmit={handleSaveReviewBooster} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13.5px', fontWeight: 700 }}>
+                  <input
+                    type="checkbox"
+                    checked={reviewBoosterForm.review_booster_enabled}
+                    onChange={(e) => setReviewBoosterForm({ ...reviewBoosterForm, review_booster_enabled: e.target.checked })}
+                  />
+                  Automatically request a Google Review after booking CHECKED_OUT or order DELIVERED
+                </label>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '5px' }}>
+                    Google Review URL *
+                  </label>
+                  <input
+                    type="url"
+                    className="sarvya-input"
+                    style={{ width: '100%' }}
+                    placeholder="https://g.page/r/your-business/review"
+                    value={reviewBoosterForm.google_review_url}
+                    onChange={(e) => setReviewBoosterForm({ ...reviewBoosterForm, google_review_url: e.target.value })}
+                  />
+                  <div style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    Must be an HTTPS direct Google review link (e.g., https://g.page/r/.../review or search.google.com/local/writereview).
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '5px' }}>
+                      Send Delay (Hours after Check-out / Delivery)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={720}
+                      className="sarvya-input"
+                      style={{ width: '100%' }}
+                      value={reviewBoosterForm.review_delay_hours}
+                      onChange={(e) => setReviewBoosterForm({ ...reviewBoosterForm, review_delay_hours: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '5px' }}>
+                      WhatsApp Template Name (Optional, for &gt;24h)
+                    </label>
+                    <input
+                      type="text"
+                      className="sarvya-input"
+                      style={{ width: '100%' }}
+                      placeholder="google_review_request"
+                      value={reviewBoosterForm.review_template_name}
+                      onChange={(e) => setReviewBoosterForm({ ...reviewBoosterForm, review_template_name: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: '12px', color: '#334155' }}>
+                  Opted-out customers are strictly skipped by the worker before dispatch, and each booking or order receives at most one review request.
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <Button type="submit" variant="primary" disabled={savingReviewBooster}>
+                    <Save size={14} /> {savingReviewBooster ? 'Saving...' : 'Save Review Booster'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </CardBody>
+        </Card>
+      )}
+
       </VerticalTabsLayout>
 
       {/* =========================================================================

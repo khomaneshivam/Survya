@@ -16,7 +16,23 @@ import { mapLegacyScreenToComponent,
 import { buildTranscriptFromScreen,
   appendConversationTurn } from "../studio/transcriptHelper.js";
 import inappSseManager from "./inappSseManager.js";
-import { cleanPhoneNumber, upsertContact } from "../../../crm-inbox/index.js";
+import { cleanPhoneNumber, upsertContact, enquiryService, contactCrmService } from "../../../crm-inbox/index.js";
+
+function extractAttribution(src = {}, fallback = {}) {
+  const obj = src && typeof src === "object" ? src : {};
+  const nested = obj.attribution && typeof obj.attribution === "object" ? obj.attribution : {};
+  const fb = fallback && typeof fallback === "object" ? fallback : {};
+  const clean = (v) => {
+    const s = String(v ?? "").trim();
+    return s ? s.slice(0, 128) : null;
+  };
+  return {
+    utm_source: clean(nested.utm_source || nested.utmSource || obj.utm_source || obj.utmSource || fb.utm_source),
+    utm_medium: clean(nested.utm_medium || nested.utmMedium || obj.utm_medium || obj.utmMedium || fb.utm_medium),
+    utm_campaign: clean(nested.utm_campaign || nested.utmCampaign || obj.utm_campaign || obj.utmCampaign || fb.utm_campaign),
+    utm_content: clean(nested.utm_content || nested.utmContent || obj.utm_content || obj.utmContent || fb.utm_content)
+  };
+}
 // businessGoalService imported above
 
 /**
@@ -1030,9 +1046,10 @@ function getExperienceCatalogMeta(exp) {
 /**
  * Starts or resumes a visitor session
  */
-function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, initialData, demoMode = false } = {}) {
+function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, initialData, attribution, demoMode = false } = {}) {
   const { experience, screens } = getPublicExperience(slug);
   const entryScreenKey = experience.entryScreenKey || screens[0]?.screenKey || "welcome";
+  const attr = extractAttribution(attribution || initialData || {});
 
   if (sessionToken && typeof sessionToken === "string") {
     // Resume existing session if not expired (checked against UTC)
@@ -1049,14 +1066,18 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
       `).get(session.id)?.is_expired === 1;
 
       if (!isExpired) {
-        // Touch session
+        // Touch session & preserve first-touch UTM if not yet set
         db.prepare(`
           UPDATE inapp_sessions
           SET last_activity_at = UTC_TIMESTAMP(),
               expires_at = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 24 HOUR),
+              utm_source = COALESCE(NULLIF(utm_source, ''), ?),
+              utm_medium = COALESCE(NULLIF(utm_medium, ''), ?),
+              utm_campaign = COALESCE(NULLIF(utm_campaign, ''), ?),
+              utm_content = COALESCE(NULLIF(utm_content, ''), ?),
               updated_at = CURRENT_TIMESTAMP
           WHERE id = ?
-        `).run(session.id);
+        `).run(attr.utm_source, attr.utm_medium, attr.utm_campaign, attr.utm_content, session.id);
 
         let transcript = [];
         try {
@@ -1083,7 +1104,13 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
   // Create brand new session pinned to currently published version snapshot (if published via governance)
   const newToken = `exp_${crypto.randomBytes(16).toString("hex")}`;
   const navigationStack = [entryScreenKey];
-  const stateData = sanitizePayloadValue(initialData && typeof initialData === "object" ? initialData : {});
+  const stateData = sanitizePayloadValue({
+    ...(initialData && typeof initialData === "object" ? initialData : {}),
+    ...(attr.utm_source ? { utm_source: attr.utm_source } : {}),
+    ...(attr.utm_medium ? { utm_medium: attr.utm_medium } : {}),
+    ...(attr.utm_campaign ? { utm_campaign: attr.utm_campaign } : {}),
+    ...(attr.utm_content ? { utm_content: attr.utm_content } : {})
+  });
   const initialTranscript = buildTranscriptFromScreen(experience.id, entryScreenKey);
 
   const sessIns = db.prepare(`
@@ -1092,6 +1119,7 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
       current_screen_key, navigation_stack_json, state_data_json, transcript_json,
       channel_owner, optimistic_lock_version, demo_mode,
       experience_version_id, experience_version_number,
+      utm_source, utm_medium, utm_campaign, utm_content,
       expires_at, last_activity_at, status, active_status, delete_status,
       created_at, updated_at
     ) VALUES (
@@ -1099,6 +1127,7 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
       ?, ?, ?, ?,
       'SURVYA', 1, ?,
       ?, ?,
+      ?, ?, ?, ?,
       DATE_ADD(UTC_TIMESTAMP(), INTERVAL 24 HOUR), UTC_TIMESTAMP(), 'ACTIVE', 1, 0,
       CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     )
@@ -1114,7 +1143,11 @@ function startOrResumeSession(slug, { sessionToken, contactPhone, contactName, i
     JSON.stringify(initialTranscript),
     demoMode ? 1 : 0,
     experience.publishedVersionId || null,
-    experience.publishedVersionNumber || null
+    experience.publishedVersionNumber || null,
+    attr.utm_source,
+    attr.utm_medium,
+    attr.utm_campaign,
+    attr.utm_content
   );
 
   if (!demoMode) {
@@ -2864,6 +2897,7 @@ async function completePublicBooking(slug, payload = {}) {
         ? (Number(quoteItems[0].quantity || 1) > 1 ? `${quoteItems[0].quantity}x ${quoteItems[0].title}` : quoteItems[0].title)
         : (payload.offeringTitle || "Selection"));
 
+  const attr = extractAttribution(payload);
   const bookingValues = {
     full_name: guestName,
     whatsapp_phone: cleanPhone,
@@ -2884,6 +2918,11 @@ async function completePublicBooking(slug, payload = {}) {
     subtotal: quote.netSubtotal || quote.itemsSubtotal || 0,
     taxAmount: quote.totalGst || 0,
     grandTotal: quote.grandTotal || 0,
+    attribution: attr,
+    utm_source: attr.utm_source || undefined,
+    utm_medium: attr.utm_medium || undefined,
+    utm_campaign: attr.utm_campaign || undefined,
+    utm_content: attr.utm_content || undefined,
     checkout_complete: true
   };
 
@@ -2942,6 +2981,118 @@ async function completePublicBooking(slug, payload = {}) {
 }
 
 /**
+ * Records a deduplicated public visit (GBP/UTM deep-link arrival) on /x/:slug.
+ */
+function recordPublicVisit(slug, payload = {}) {
+  const { experience, storeConfig } = getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+  const attr = extractAttribution(payload);
+  const visitorKey = payload.visitorKey ? String(payload.visitorKey).slice(0, 64) : null;
+  const itemRef = payload.itemRef || payload.item ? String(payload.itemRef || payload.item).slice(0, 128) : null;
+
+  if (visitorKey && attr.utm_source) {
+    try {
+      const existing = db.prepare(`
+        SELECT id FROM inapp_visit_events
+        WHERE tenant_id = ? AND experience_id = ? AND visitor_key = ? AND utm_source = ?
+          AND created_at >= DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 30 MINUTE)
+        LIMIT 1
+      `).get(tenantId, experience.id, visitorKey, attr.utm_source);
+      if (existing) {
+        return { recorded: false, deduplicated: true, visitId: existing.id };
+      }
+    } catch (_) {}
+  }
+
+  const ins = db.prepare(`
+    INSERT INTO inapp_visit_events (
+      tenant_id, experience_id, store_id, slug, session_token,
+      utm_source, utm_medium, utm_campaign, utm_content, item_ref, visitor_key, referrer_url
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    tenantId,
+    experience.id,
+    storeConfig?.id || null,
+    experience.slug,
+    payload.sessionToken ? String(payload.sessionToken).slice(0, 128) : null,
+    attr.utm_source,
+    attr.utm_medium,
+    attr.utm_campaign,
+    attr.utm_content,
+    itemRef,
+    visitorKey,
+    payload.referrerUrl ? String(payload.referrerUrl).slice(0, 512) : null
+  );
+
+  return {
+    recorded: true,
+    visitId: Number(ins.lastInsertRowid),
+    utm_source: attr.utm_source,
+    utm_medium: attr.utm_medium
+  };
+}
+
+/**
+ * Captures a direct attributed public enquiry on /x/:slug/enquiry (works for Hospitality & Retail/General).
+ */
+function submitPublicEnquiry(slug, payload = {}) {
+  const { experience, linkedProperty } = getPublicExperience(slug);
+  const tenantId = Number(experience.tenantId || experience.tenant_id || 1);
+  const guestName = String(payload.name || payload.guestName || payload.fullName || "").trim();
+  const cleanPhone = cleanPhoneNumber(payload.phone || payload.guestPhone || "");
+  if (!guestName) {
+    const err = new Error("Name is required.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!cleanPhone || cleanPhone.length < 8) {
+    const err = new Error("Valid phone number is required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const attr = extractAttribution(payload);
+  const email = payload.email ? String(payload.email).trim() : null;
+  const contact = contactCrmService.upsertAndEnrichContact(tenantId, {
+    phone: cleanPhone,
+    name: guestName,
+    email,
+    source: attr.utm_source === "google_maps" ? "GOOGLE_MAPS" : "IN_APP",
+    attribution: attr
+  });
+
+  const today = new Date().toISOString().slice(0, 10);
+  const checkIn = payload.checkIn || payload.check_in || today;
+  const checkOut = payload.checkOut || payload.check_out || checkIn;
+
+  const enquiry = enquiryService.createEnquiry(tenantId, {
+    property_id: linkedProperty?.id || null,
+    phone: cleanPhone,
+    guest_name: guestName,
+    email,
+    check_in: checkIn,
+    check_out: checkOut,
+    adults: Math.max(1, Number(payload.adults || payload.guests || 2)),
+    rooms_requested: Math.max(1, Number(payload.quantity || payload.rooms || 1)),
+    room_preference: payload.itemTitle || payload.roomPreference || payload.item || null,
+    notes: payload.notes || payload.message || `Enquiry from ${experience.name}`,
+    utm_source: attr.utm_source,
+    utm_medium: attr.utm_medium,
+    utm_campaign: attr.utm_campaign,
+    utm_content: attr.utm_content,
+    referrer_url: payload.referrerUrl || null,
+    source_channel: attr.utm_source === "google_maps" ? "GOOGLE_MAPS" : "INAPP_ENQUIRY"
+  }, "public_enquiry");
+
+  return {
+    success: true,
+    contactId: contact?.id || null,
+    enquiryId: enquiry?.id || null,
+    enquiry
+  };
+}
+
+/**
  * Generates dynamic per-tenant W3C PWA Web App Manifest JSON.
  */
 function getExperienceManifest(slug) {
@@ -2990,6 +3141,8 @@ export default {
   calculatePublicQuote,
   getVisitorActivity,
   completePublicBooking,
+  recordPublicVisit,
+  submitPublicEnquiry,
   getExperienceManifest,
   navigateSession,
   createLinkedSession,

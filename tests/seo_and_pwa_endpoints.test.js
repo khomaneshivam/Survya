@@ -1,4 +1,4 @@
-﻿import { test, describe, before, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { app } from "../server.js";
@@ -34,15 +34,18 @@ describe('Task 5: Technical SEO & PWA Verification Suite', () => {
     assert.equal(cacheControl, 'public, max-age=86400');
 
     const body = await res.text();
+    assert.ok(body.includes('User-agent: Googlebot'), 'Must declare Googlebot directives');
+    assert.ok(body.includes('User-agent: Google-InspectionTool'), 'Must declare Google-InspectionTool directives');
     assert.ok(body.includes('User-agent: *'), 'Must declare User-agent');
     assert.ok(body.includes('Allow: /'), 'Must allow root');
+    assert.ok(body.includes('Allow: /x/'), 'Must allow GBP /x/ public storefronts');
     assert.ok(body.includes('Allow: /pricing'), 'Must allow pricing');
     assert.ok(body.includes('Allow: /solutions'), 'Must allow solutions');
     assert.ok(body.includes('Disallow: /api/'), 'Must disallow api');
     assert.ok(body.includes('Disallow: /admin'), 'Must disallow admin');
     assert.ok(body.includes('Disallow: /dashboard'), 'Must disallow dashboard');
     assert.ok(body.includes('Disallow: /c/'), 'Must disallow customer links');
-    assert.ok(body.includes('Disallow: /x/'), 'Must disallow runtime links');
+    assert.ok(!body.includes('Disallow: /x/'), 'Must NOT disallow /x/ storefronts for GBP crawlers');
     assert.ok(body.includes('Sitemap:'), 'Must link to sitemap.xml');
     assert.ok(body.includes('/sitemap.xml'), 'Sitemap url must be valid');
   });

@@ -688,25 +688,39 @@ async function updateFulfillmentStatus(tenantId = 1, txnId, newStatus, userId = 
     throw err;
   }
 
-  // If COMPLETED, enqueue CSAT / Google review feedback job (+2 hours)
-  if (newStatus === "COMPLETED") {
+  // If COMPLETED or CHECKED_OUT, emit domain event for Review Booster & enqueue CSAT fallback when appropriate
+  if (newStatus === "COMPLETED" || newStatus === "CHECKED_OUT") {
     try {
-      const feedbackRunAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
-      jobQueueService.enqueueJob({
+      await internalEventBus.emitDomainEventAsync("booking.checked_out", {
         tenantId: numericTenantId,
-        jobType: "POST_FULFILLMENT_FEEDBACK",
-        idempotencyKey: `pff-${txn.reference_code}`,
-        runAt: feedbackRunAt,
-        payload: {
-          tenantId: numericTenantId,
-          referenceCode: txn.reference_code,
-          customerPhone: txn.customer_phone,
-          customerName: txn.customer_name,
-          locationId: txn.master_location_id
-        }
+        transactionId: txn.id,
+        referenceCode: txn.reference_code,
+        customerPhone: txn.customer_phone,
+        customerName: txn.customer_name,
+        status: newStatus
       });
-    } catch (fbErr) {
-      console.warn(`[UniversalFulfillment] Feedback job enqueue warning: ${fbErr.message}`);
+    } catch (evtErr) {
+      console.warn(`[UniversalFulfillment] booking.checked_out emit warning: ${evtErr.message}`);
+    }
+    if (newStatus === "COMPLETED") {
+      try {
+        const feedbackRunAt = new Date(Date.now() + 2 * 60 * 60 * 1000);
+        jobQueueService.enqueueJob({
+          tenantId: numericTenantId,
+          jobType: "POST_FULFILLMENT_FEEDBACK",
+          idempotencyKey: `pff-${txn.reference_code}`,
+          runAt: feedbackRunAt,
+          payload: {
+            tenantId: numericTenantId,
+            referenceCode: txn.reference_code,
+            customerPhone: txn.customer_phone,
+            customerName: txn.customer_name,
+            locationId: txn.master_location_id
+          }
+        });
+      } catch (fbErr) {
+        console.warn(`[UniversalFulfillment] Feedback job enqueue warning: ${fbErr.message}`);
+      }
     }
   }
 

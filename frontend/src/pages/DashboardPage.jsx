@@ -26,7 +26,8 @@ import {
   RefreshCw,
   ArrowUpRight,
   Users,
-  Calendar
+  Calendar,
+  MapPin
 } from 'lucide-react';
 import { formatIndianDate } from '../utils/indianTime';
 
@@ -221,6 +222,41 @@ export default function DashboardPage({ setActiveTab }) {
           onClick={() => setActiveTab('enquiries')}
         />
       </div>
+
+      {/* Google Maps (GBP) Revenue & Funnel Strip */}
+      <Card>
+        <CardBody style={{ padding: '14px 16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
+              <MapPin size={15} color="#1D4ED8" />
+              <span>Google Maps (GBP)</span>
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => setActiveTab('inapp_studio')}>
+              GBP Setup Kit <ArrowUpRight size={13} />
+            </Button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px' }}>
+            <div style={{ padding: '10px 12px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>GBP Visits</div>
+              <div style={{ fontSize: '19px', fontWeight: 800, color: '#0F172A' }}>{(resortSummary?.gbp_metrics?.visits ?? 0).toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>GBP Leads</div>
+              <div style={{ fontSize: '19px', fontWeight: 800, color: '#0F172A' }}>{(resortSummary?.gbp_metrics?.leads ?? 0).toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: '10px', border: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>Confirmed</div>
+              <div style={{ fontSize: '19px', fontWeight: 800, color: '#0F172A' }}>{(resortSummary?.gbp_metrics?.confirmed_count ?? 0).toLocaleString('en-IN')}</div>
+            </div>
+            <div style={{ padding: '10px 12px', borderRadius: '10px', border: '1px solid #BBF7D0', background: '#F0FDF4' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 600, color: '#166534' }}>GBP Revenue</div>
+              <div style={{ fontSize: '19px', fontWeight: 800, color: '#14532D' }}>
+                ₹{Number(resortSummary?.gbp_metrics?.revenue || 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+          </div>
+        </CardBody>
+      </Card>
 
       {/* Main Analytical Chart + CRM Distribution */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' }}>

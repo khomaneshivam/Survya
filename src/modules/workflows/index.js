@@ -39,6 +39,7 @@ import flowPreviewSandbox from "./services/flowPreviewSandbox.js";
 import flowPreviewService from "./services/flowPreviewService.js";
 import flowService, { FlowService } from "./services/flowService.js";
 import flowStarterTemplates, { STARTER_TEMPLATES } from "./services/flowStarterTemplates.js";
+import reviewBoosterService, { registerReviewBoosterListeners } from "./services/reviewBoosterService.js";
 
 export { STARTER_TEMPLATES };
 
@@ -86,5 +87,7 @@ export {
   flowPreviewService,
   flowService,
   FlowService,
-  flowStarterTemplates
+  flowStarterTemplates,
+  reviewBoosterService,
+  registerReviewBoosterListeners
 };

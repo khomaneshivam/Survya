@@ -4,6 +4,7 @@ import industryBlueprintService from "../services/studio/industryBlueprintServic
 import emailNotificationService from "../services/studio/emailNotificationService.js";
 import businessGoalService from "../services/studio/businessGoalService.js";
 import experienceGovernanceService from "../services/studio/experienceGovernanceService.js";
+import gbpKitService from "../services/studio/gbpKitService.js";
 import studioAnalyticsService from "../services/studio/studioAnalyticsService.js";
 import { domainProfileService } from "../../auth-tenants/index.js";
 
@@ -309,6 +310,36 @@ class StudioController {
       return res.status(200).json({ success: true, data: access });
     } catch (err) {
       return res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  getGbpKit(req, res) {
+    try {
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
+      const protocol = req.headers["x-forwarded-proto"] || req.protocol || "https";
+      const host = req.headers["x-forwarded-host"] || req.get("host") || "survya.flex-us.in";
+      const origin = `${protocol}://${host}`;
+      const data = gbpKitService.getGbpKit(tenantId, {
+        experienceId: req.query?.experienceId || null,
+        origin
+      });
+      return res.status(200).json({ success: true, data });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({ success: false, code: err.code || undefined, message: err.message });
+    }
+  }
+
+  updateGbpKit(req, res) {
+    try {
+      const tenantId = req.tenantId || req.user?.tenant_id || 1;
+      const actor = req.user?.id || req.user?.email || "owner";
+      const protocol = req.headers["x-forwarded-proto"] || req.protocol || "https";
+      const host = req.headers["x-forwarded-host"] || req.get("host") || "survya.flex-us.in";
+      const origin = `${protocol}://${host}`;
+      const data = gbpKitService.saveGbpKit(tenantId, req.body || {}, actor, { origin });
+      return res.status(200).json({ success: true, data });
+    } catch (err) {
+      return res.status(err.statusCode || 400).json({ success: false, code: err.code || undefined, message: err.message });
     }
   }
 

@@ -8,7 +8,8 @@ import { registerSchemaSeedHook } from "./shared/index.js";
 import {
   STARTER_TEMPLATES,
   conversationFlowSeeds,
-  eventBus as workflowEventBus
+  eventBus as workflowEventBus,
+  registerReviewBoosterListeners
 } from "./modules/workflows/index.js";
 import { catalogService, unifiedCatalogService } from "./modules/studio/index.js";
 
@@ -18,8 +19,9 @@ export function bootstrapModules() {
   if (bootstrapped) return;
   bootstrapped = true;
 
-  // Ensure workflow event bus bridge is initialized on internalEventBus
+  // Ensure workflow event bus bridge & Google Review Booster listeners are active
   void workflowEventBus;
+  registerReviewBoosterListeners();
 
   registerSchemaSeedHook((db) => {
     // 1. Seed default starter WhatsApp Flows if table is empty

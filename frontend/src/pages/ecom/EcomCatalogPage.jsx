@@ -5,7 +5,9 @@ import { queryKeys } from '../../state/queryKeys';
 import { useAppStore } from '../../state/useAppStore';
 import { useAuth } from '../../context/AuthContext';
 import { Can } from '../../components/auth/Can';
-import { Plus, Search, Download, Upload, RefreshCw, Image as ImageIcon, X } from 'lucide-react';
+import { Plus, Search, Download, Upload, RefreshCw, Image as ImageIcon, X, Link2 } from 'lucide-react';
+import { getAuthHeaders } from '../../utils/apiAuth';
+import { uiToast } from '../../components/ui';
 import {
   Box,
   Chip,
@@ -67,10 +69,33 @@ function pairsToOptionsObject(pairs = []) {
 }
 
 export default function EcomCatalogPage() {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const queryClient = useQueryClient();
   const openDrawer = useAppStore((s) => s.openDrawer);
   const tenantId = user?.tenant_id || 1;
+
+  const { data: gbpKitData } = useQuery({
+    queryKey: ['survya', 'gbp-kit', tenantId],
+    queryFn: async () => {
+      const res = await fetch('/api/v1/studio/gbp-kit', { headers: getAuthHeaders(token) });
+      const json = await res.json();
+      return json?.success ? json.data : null;
+    },
+    enabled: Boolean(token),
+    staleTime: 60_000
+  });
+
+  const handleCopyGbpProductLink = (itemRef, label = '') => {
+    const slug = gbpKitData?.selectedExperience?.slug;
+    if (!slug) {
+      uiToast('Publish an In-App Storefront in Survya Studio first to generate GBP product links.', 'error');
+      return;
+    }
+    const origin = gbpKitData?.publicOrigin || 'https://survya.flex-us.in';
+    const url = `${origin}/x/${encodeURIComponent(slug)}?item=${encodeURIComponent(String(itemRef))}&utm_source=google_maps&utm_medium=gbp_product`;
+    navigator.clipboard.writeText(url);
+    uiToast(`Copied GBP link${label ? ` for ${label}` : ''}`, 'success');
+  };
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -377,6 +402,16 @@ export default function EcomCatalogPage() {
                   </div>
                 </div>
                 <Box sx={{ display: 'flex', gap: 0.5, alignItems: 'center' }}>
+                  <Tooltip title="Copy GBP Product Link">
+                    <IconButton
+                      size="small"
+                      aria-label={`Copy GBP Product Link for ${p.title}`}
+                      onClick={() => handleCopyGbpProductLink(p.sku || p.id, p.title)}
+                      sx={{ border: '1px solid #BFDBFE', bgcolor: '#EFF6FF', color: '#1D4ED8' }}
+                    >
+                      <Link2 size={15} />
+                    </IconButton>
+                  </Tooltip>
                   <Can action="update" resource="product">
                     <Tooltip title="Quick Edit Drawer">
                       <IconButton
@@ -472,7 +507,17 @@ export default function EcomCatalogPage() {
                             />
                           </TableCell>
                           <TableCell align="right">
-                            <Tooltip title="Edit SKU Variant">
+                            <Box sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
+                              <Tooltip title="Copy GBP Product Link">
+                                <IconButton
+                                  size="small"
+                                  aria-label={`Copy GBP Product Link for ${v.sku}`}
+                                  onClick={() => handleCopyGbpProductLink(v.sku || v.id, v.sku)}
+                                >
+                                  <Link2 size={14} color="#1D4ED8" />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Edit SKU Variant">
                               <IconButton
                                 size="small"
                                 aria-label={`Edit SKU ${v.sku}`}
@@ -496,6 +541,7 @@ export default function EcomCatalogPage() {
                                 <EditOutlinedIcon fontSize="small" />
                               </IconButton>
                             </Tooltip>
+                            </Box>
                           </TableCell>
                         </TableRow>
                       );

@@ -304,6 +304,88 @@ function getStudioAnalytics(tenantId = 1, { days = 30, experienceId = null } = {
     Number(enqInappRow.enq_won_revenue || 0)
   );
 
+
+  // Google Business Profile (Google Maps) end-to-end funnel & revenue metrics
+  let gbpMetrics = {
+    visits: 0,
+    leads: 0,
+    confirmedCount: 0,
+    revenue: 0,
+    conversionRatePercent: 0
+  };
+  try {
+    const visitRow = db.prepare(`
+      SELECT COUNT(*) as cnt
+      FROM inapp_visit_events
+      WHERE tenant_id = ? AND utm_source = 'google_maps'
+        ${numericExpId ? "AND experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND created_at >= ?"}
+    `).get(...[numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]);
+
+    const sessGbpRow = db.prepare(`
+      SELECT COUNT(*) as cnt
+      FROM inapp_sessions s
+      WHERE s.tenant_id = ? AND s.utm_source = 'google_maps' AND COALESCE(s.demo_mode, 0) = 0 AND COALESCE(s.delete_status, 0) = 0
+        ${numericExpId ? "AND s.experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND s.created_at >= ?"}
+    `).get(...[numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]);
+
+    const gbpContactsRow = numericExpId
+      ? { cnt: 0 }
+      : db.prepare(`
+          SELECT COUNT(*) as cnt
+          FROM contacts
+          WHERE tenant_id = ? AND utm_source = 'google_maps'
+            ${isAllTime ? "" : "AND created_at >= ?"}
+        `).get(...[numericTenantId, ...(isAllTime ? [] : [sinceIso])]);
+
+    const gbpEnqRow = db.prepare(`
+      SELECT COUNT(*) as cnt
+      FROM booking_enquiries
+      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 AND utm_source = 'google_maps'
+        ${isAllTime ? "" : "AND created_at >= ?"}
+    `).get(...[numericTenantId, ...(isAllTime ? [] : [sinceIso])]);
+
+    const gbpTxnRow = db.prepare(`
+      SELECT
+        COUNT(*) as confirmed_cnt,
+        COALESCE(SUM(COALESCE(ut.grand_total, 0)), 0) as gbp_revenue
+      FROM universal_transactions ut
+      LEFT JOIN inapp_sessions s ON s.id = ut.inapp_session_id
+      WHERE ut.tenant_id = ? AND COALESCE(ut.delete_status, 0) = 0
+        AND COALESCE(ut.fulfillment_status, '') NOT IN ('CANCELLED')
+        AND COALESCE(ut.reference_code, '') NOT LIKE 'TXN-ENQ-%'
+        AND (
+          ut.utm_source = 'google_maps'
+          OR (
+            ut.attribution_json IS NOT NULL AND ut.attribution_json != '' AND JSON_VALID(ut.attribution_json) = 1
+            AND JSON_UNQUOTE(JSON_EXTRACT(ut.attribution_json, '$.utm_source')) = 'google_maps'
+          )
+          OR s.utm_source = 'google_maps'
+        )
+        ${numericExpId ? "AND s.experience_id = ?" : ""}
+        ${isAllTime ? "" : "AND ut.created_at >= ?"}
+    `).get(...[numericTenantId, ...(numericExpId ? [numericExpId] : []), ...(isAllTime ? [] : [sinceIso])]);
+
+    const visits = Math.max(Number(visitRow?.cnt || 0), Number(sessGbpRow?.cnt || 0));
+    const leads = Math.max(Number(gbpContactsRow?.cnt || 0), Number(gbpEnqRow?.cnt || 0));
+    const confirmedCount = Number(gbpTxnRow?.confirmed_cnt || 0);
+    const revenue = Number(gbpTxnRow?.gbp_revenue || 0);
+    const convDenominator = visits > 0 ? visits : leads;
+    const convRate = convDenominator > 0 ? Number(((confirmedCount / convDenominator) * 100).toFixed(1)) : 0;
+
+    gbpMetrics = {
+      visits,
+      leads,
+      confirmedCount,
+      revenue,
+      conversionRatePercent: convRate
+    };
+  } catch (gbpErr) {
+    console.warn("[studioAnalytics] gbpMetrics query failed:", gbpErr.message);
+  }
+
+
   return {
     windowDays: safeDays,
     funnel: {
@@ -319,6 +401,7 @@ function getStudioAnalytics(tenantId = 1, { days = 30, experienceId = null } = {
       returnedToWhatsapp: Number(sessionStats.returned_to_whatsapp || 0),
       totalAttributedRevenue: totalRevenue
     },
+    gbpMetrics,
     goalsBreakdown: goalsByType,
     emailDeliverability: emailSummary,
     experiencesBreakdown: perExperience

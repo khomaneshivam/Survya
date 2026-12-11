@@ -30,6 +30,7 @@ import inappNegotiationService from "./services/inapp/inappNegotiationService.js
 import inappRuntimeService from "./services/inapp/inappRuntimeService.js";
 import inappSseManager from "./services/inapp/inappSseManager.js";
 import inappValidator, { validateFormSubmission } from "./services/inapp/inappValidator.js";
+import publicSsrService from "./services/inapp/publicSsrService.js";
 
 import businessGoalService from "./services/studio/businessGoalService.js";
 import continuationTokenService from "./services/studio/continuationTokenService.js";
@@ -39,6 +40,7 @@ import conversationalComponentRegistry, {
 } from "./services/studio/conversationalComponentRegistry.js";
 import emailNotificationService from "./services/studio/emailNotificationService.js";
 import experienceGovernanceService from "./services/studio/experienceGovernanceService.js";
+import gbpKitService from "./services/studio/gbpKitService.js";
 import industryBlueprintService from "./services/studio/industryBlueprintService.js";
 import studioAnalyticsService from "./services/studio/studioAnalyticsService.js";
 import studioExperienceService from "./services/studio/studioExperienceService.js";
@@ -85,6 +87,7 @@ export {
   inappSseManager,
   inappValidator,
   validateFormSubmission,
+  publicSsrService,
   businessGoalService,
   continuationTokenService,
   conversationalComponentRegistry,
@@ -92,6 +95,7 @@ export {
   validateComponentTurnInput,
   emailNotificationService,
   experienceGovernanceService,
+  gbpKitService,
   industryBlueprintService,
   studioAnalyticsService,
   studioExperienceService,

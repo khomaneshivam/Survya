@@ -10,11 +10,12 @@ export function usePageMeta({
   noindex = false,
   canonical = null,
   manifestUrl = null,
-  themeColor = null
+  themeColor = null,
+  rawTitle = false
 } = {}) {
   useEffect(() => {
     const baseTitle = 'SARVYA — Zero-Markup WhatsApp Business API CRM & Automation';
-    document.title = title ? `${title} | SARVYA` : baseTitle;
+    document.title = title ? (rawTitle ? title : `${title} | SARVYA`) : baseTitle;
 
     if (description) {
       let descEl = document.querySelector('meta[name="description"]');

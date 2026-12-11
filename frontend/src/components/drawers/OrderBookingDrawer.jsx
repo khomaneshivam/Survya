@@ -160,7 +160,7 @@ export default function OrderBookingDrawer({ drawer, onClose, stackIndex = 0 }) 
               <Select label="Fulfillment Stage" value={status} onChange={(e) => setStatus(e.target.value)}>
                 {(isEcom
                   ? ['NEW', 'CONFIRMED', 'PACKED', 'SHIPPED', 'DELIVERED', 'CANCELLED']
-                  : ['PENDING', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
+                  : ['PENDING', 'CONFIRMED', 'IN_PROGRESS', 'CHECKED_OUT', 'COMPLETED', 'CANCELLED', 'NO_SHOW']
                 ).map((st) => (
                   <MenuItem key={st} value={st}>{st}</MenuItem>
                 ))}

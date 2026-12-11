@@ -43,7 +43,8 @@ import {
   studioRoutes,
   publicInappRoutes,
   universalCatalogRoutes,
-  universalFulfillmentRoutes
+  universalFulfillmentRoutes,
+  publicSsrService
 } from "./src/modules/studio/index.js";
 import {
   aiAssistantRoutes,
@@ -586,8 +587,25 @@ app.get("/robots.txt", (req, res) => {
   const baseUrl = (process.env.PUBLIC_APP_URL || `${protocol}://${host}`).replace(/\/+$/, "");
 
   const robotsTxt = [
+    "User-agent: Googlebot",
+    "Allow: /x/",
+    "Allow: /pricing",
+    "Allow: /solutions",
+    "Disallow: /api/",
+    "Disallow: /admin",
+    "Disallow: /dashboard",
+    "Disallow: /flows/",
+    "",
+    "User-agent: Google-InspectionTool",
+    "Allow: /x/",
+    "Allow: /pricing",
+    "Disallow: /api/",
+    "Disallow: /admin",
+    "Disallow: /dashboard",
+    "",
     "User-agent: *",
     "Allow: /",
+    "Allow: /x/",
     "Allow: /pricing",
     "Allow: /solutions",
     "Allow: /solutions/*",
@@ -600,7 +618,6 @@ app.get("/robots.txt", (req, res) => {
     "Disallow: /dashboard",
     "Disallow: /dashboard/",
     "Disallow: /c/",
-    "Disallow: /x/",
     "Disallow: /f/",
     "Disallow: /uploads/",
     "Disallow: /flows/",
@@ -686,6 +703,24 @@ app.get("/sw.js", (req, res) => {
     }
   }
   return res.status(404).type("text/plain").send("Service worker not found");
+});
+
+// 5f. Crawler-safe SSR metadata + JSON-LD injector for public GBP Storefronts (/x/:slug)
+app.get("/x/:slug", (req, res) => {
+  const protocol = req.headers["x-forwarded-proto"] || req.protocol || "https";
+  const host = req.headers["x-forwarded-host"] || req.get("host") || "survya.flex-us.in";
+  const origin = (process.env.PUBLIC_APP_URL || `${protocol}://${host}`).replace(/\/+$/, "");
+
+  const baseHtml = publicSsrService.readSpaHtmlTemplate([
+    path.join(distPath, "index.html"),
+    path.join(PROJECT_ROOT, "frontend", "index.html"),
+    path.join(publicPath, "index.html")
+  ]) || "<!doctype html><html><head></head><body><div id=\"root\"></div></body></html>";
+
+  const injectedHtml = publicSsrService.renderPublicExperienceHtml(baseHtml, req.params.slug, { origin });
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  return res.status(200).send(injectedHtml);
 });
 
 // 6. SPA fallback

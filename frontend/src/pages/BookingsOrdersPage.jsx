@@ -357,7 +357,7 @@ export default function BookingsOrdersPage() {
       header: 'Fulfillment',
       align: 'center',
       render: (v, txn) => {
-        const isCompleted = v === 'COMPLETED';
+        const isCompleted = v === 'COMPLETED' || v === 'CHECKED_OUT';
         const isConfirmed = v === 'CONFIRMED';
         return (
           <select
@@ -377,6 +377,7 @@ export default function BookingsOrdersPage() {
             <option value="PENDING">Pending</option>
             <option value="CONFIRMED">Confirmed</option>
             <option value="IN_PROGRESS">In Progress</option>
+            <option value="CHECKED_OUT">Checked Out</option>
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
           </select>

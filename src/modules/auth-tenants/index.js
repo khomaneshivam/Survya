@@ -22,6 +22,13 @@ import complianceService from "./services/complianceService.js";
 import domainProfileService from "./services/domainProfileService.js";
 import metaRateService from "./services/metaRateService.js";
 import paymentPayoutService from "./services/paymentPayoutService.js";
+import reviewBoosterSettingsService, {
+  validateNoShorteners,
+  validateWaMePhoneInput,
+  normalizePhoneToE164Digits,
+  validateGbpActionUrl,
+  validateGoogleReviewUrl
+} from "./services/reviewBoosterSettingsService.js";
 
 export {
   adminRoutes,
@@ -41,5 +48,11 @@ export {
   complianceService,
   domainProfileService,
   metaRateService,
-  paymentPayoutService
+  paymentPayoutService,
+  reviewBoosterSettingsService,
+  validateNoShorteners,
+  validateWaMePhoneInput,
+  normalizePhoneToE164Digits,
+  validateGbpActionUrl,
+  validateGoogleReviewUrl
 };
