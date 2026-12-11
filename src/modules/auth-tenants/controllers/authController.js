@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { config, db, timeUtil, resolvePermissionsForUser, normalizeAbacRole, normalizeSubjectAttributes, entitlementService, writeAuditLog } from "../../../shared/index.js";
+import { config, db, timeUtil, resolvePermissionsForUser, resolvePlatformPermissionsForUser, normalizeAbacRole, normalizeSubjectAttributes, entitlementService, writeAuditLog } from "../../../shared/index.js";
 import { crmPipelineService } from "../../crm-inbox/index.js";
 import domainProfileService from "../services/domainProfileService.js";
 import { metaWhatsAppService } from "../../whatsapp/index.js";
@@ -80,6 +80,11 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
     workspace_role: workspaceRole
   });
   const attributes = normalizeSubjectAttributes(user, memberAttributes);
+  const platformPermissions = resolvePlatformPermissionsForUser({
+    ...user,
+    is_platform_admin: isPlatformAdminFlag,
+    attributes
+  });
 
   return {
     id: user.id,
@@ -90,6 +95,7 @@ function buildSafeUser(user, defaultWorkspaceRole = null) {
     workspace_role: workspaceRole,
     canonical_role: canonicalRole,
     permissions,
+    platform_permissions: platformPermissions,
     attributes,
     is_platform_admin: isPlatformAdminFlag,
     is_workspace_admin: isWorkspaceAdminFlag,

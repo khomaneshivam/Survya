@@ -33,6 +33,18 @@ const PERMISSIONS = Object.freeze({
   SEND_BROADCASTS: "send_broadcasts"
 });
 
+const PLATFORM_PERMISSIONS = Object.freeze({
+  CUSTOMERS_READ: "platform.customers.read",
+  CUSTOMERS_SETUP: "platform.customers.setup",
+  CUSTOMERS_IMPORT: "platform.customers.import",
+  CUSTOMERS_IMPORT_APPLY: "platform.customers.import.apply",
+  CUSTOMERS_SETUP_PUBLISH: "platform.customers.setup.publish",
+  CUSTOMERS_SETUP_ROLLBACK: "platform.customers.setup.rollback",
+  CUSTOMERS_SETUP_AUDIT: "platform.customers.setup.audit"
+});
+
+const ALL_PLATFORM_PERMS = Object.values(PLATFORM_PERMISSIONS);
+
 const ALL_PERMS = Object.values(PERMISSIONS);
 
 const TENANT_ADMIN_PERMS = ALL_PERMS;
@@ -244,19 +256,93 @@ function requireRole(...roles) {
   };
 }
 
+/**
+ * Resolves strict platform-admin-only permissions (`platform.customers.*`).
+ * Ordinary users and tenant administrators NEVER inherit platform permissions.
+ */
+function resolvePlatformPermissionsForUser(user) {
+  if (!user) return [];
+  const isPlat = Boolean(user.is_platform_admin) || user.role === "SUPER_ADMIN" ||
+    (user.role === "ADMIN" && Number(user.original_tenant_id || user.tenant_id || 1) === 1);
+  if (!isPlat) return [];
+
+  let base = new Set(ALL_PLATFORM_PERMS);
+  const attrs = user.attributes && typeof user.attributes === "object" ? user.attributes : null;
+  if (attrs && Array.isArray(attrs.platform_permissions)) {
+    base = new Set(attrs.platform_permissions.map(String).filter((p) => ALL_PLATFORM_PERMS.includes(p)));
+  }
+  const revoked = attrs?.revoked_platform_permissions || user.revoked_platform_permissions;
+  if (Array.isArray(revoked)) {
+    for (const r of revoked) base.delete(String(r));
+  }
+  return Array.from(base);
+}
+
+function userHasPlatformPermission(user, requiredPerm) {
+  if (!user) return false;
+  const platPerms = Array.isArray(user.platform_permissions)
+    ? user.platform_permissions
+    : resolvePlatformPermissionsForUser(user);
+  return platPerms.includes(requiredPerm);
+}
+
+/**
+ * Express middleware enforcing BOTH platform-admin identity AND fine-grained platform permission.
+ */
+function requirePlatformPermission(required) {
+  const requiredList = Array.isArray(required) ? required : [required];
+  return (req, res, next) => {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required."
+      });
+    }
+    const isPlat = Boolean(req.user.is_platform_admin) || req.user.role === "SUPER_ADMIN" ||
+      (req.user.role === "ADMIN" && Number(req.user.original_tenant_id || req.user.tenant_id || 1) === 1);
+    if (!isPlat) {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_PLATFORM_ADMIN_ONLY",
+        message: "Forbidden. Platform administrator privileges are required for customer onboarding."
+      });
+    }
+    const platPerms = resolvePlatformPermissionsForUser(req.user);
+    const allowed = requiredList.some((perm) => platPerms.includes(perm));
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_PLATFORM_PERMISSION",
+        message: `Insufficient platform permission. Required: ${requiredList.join(" or ")}`
+      });
+    }
+    return next();
+  };
+}
+
 export {
   PERMISSIONS,
+  PLATFORM_PERMISSIONS,
+  ALL_PLATFORM_PERMS,
   ROLE_PERMISSION_MATRIX,
   resolvePermissionsForUser,
+  resolvePlatformPermissionsForUser,
   userHasPermission,
+  userHasPlatformPermission,
   requirePermission,
+  requirePlatformPermission,
   requireRole
 };
 export default {
   PERMISSIONS,
+  PLATFORM_PERMISSIONS,
+  ALL_PLATFORM_PERMS,
   ROLE_PERMISSION_MATRIX,
   resolvePermissionsForUser,
+  resolvePlatformPermissionsForUser,
   userHasPermission,
+  userHasPlatformPermission,
   requirePermission,
+  requirePlatformPermission,
   requireRole
 };

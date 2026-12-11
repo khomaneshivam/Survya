@@ -141,7 +141,7 @@ function getPublicExperience(slug, { versionId = null } = {}) {
           AND COALESCE(delete_status, 0) = 0
         LIMIT 1
       `).get(cleanSlug, baseCandidate);
-      if (storeRow) {
+      if (storeRow && String(storeRow.onboarding_status || "").toUpperCase() !== "DRAFT") {
         // ecomStoreService imported at module top
         const synced = ecomStoreService.syncStorefrontExperience(storeRow.tenant_id, storeRow, "system");
         if (synced?.id) {
@@ -622,7 +622,7 @@ function getPublicGallery(slug) {
           AND COALESCE(delete_status, 0) = 0
         LIMIT 1
       `).get(cleanSlug, baseCandidate);
-      if (storeRow) {
+      if (storeRow && String(storeRow.onboarding_status || "").toUpperCase() !== "DRAFT") {
         // ecomStoreService imported at module top
         const synced = ecomStoreService.syncStorefrontExperience(storeRow.tenant_id, storeRow, "system");
         if (synced?.id) {

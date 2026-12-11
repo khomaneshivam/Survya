@@ -731,6 +731,12 @@ function createRoomCategory(arg1 = 1, arg2 = {}, arg3 = 1, arg4 = "system") {
   assertPropertyOwnedByTenant(propertyId, tenantId);
 
   const amenities_json = Array.isArray(amenities) ? JSON.stringify(amenities) : (typeof amenities === "string" ? amenities : "[]");
+  if (data.requireExplicitRate && (base_rate === undefined || base_rate === null || base_rate === "" || !(Number(base_rate) > 0))) {
+    const err = new Error("Explicit positive room base_rate (> 0) is required; default fallback tariffs are disabled.");
+    err.statusCode = 400;
+    err.code = "INVALID_ROOM_TARIFF";
+    throw err;
+  }
   const cleanRate = Math.max(0, Number(base_rate) || 3500);
 
   const result = db.prepare(`

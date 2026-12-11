@@ -27,6 +27,7 @@ const SENSITIVE_KEYS = new Set([
   "JWT_SECRET",
   "GEMINI_API_KEY",
   "OPENAI_API_KEY",
+  "GOOGLE_MAPS_API_KEY",
   "RAZORPAY_WEBHOOK_SECRET",
   "FLOWS_PRIVATE_KEY",
   "FLOWS_PASSPHRASE"
@@ -210,6 +211,9 @@ async function updateSettings(req, res) {
     }
     if (req.body?.OPENAI_MODEL !== undefined && req.body.OPENAI_MODEL.trim()) {
       setSetting("OPENAI_MODEL", req.body.OPENAI_MODEL.trim());
+    }
+    if (req.body?.GOOGLE_MAPS_API_KEY !== undefined && req.body.GOOGLE_MAPS_API_KEY.trim() && !req.body.GOOGLE_MAPS_API_KEY.includes("••••")) {
+      setSetting("GOOGLE_MAPS_API_KEY", req.body.GOOGLE_MAPS_API_KEY.trim());
     }
 
     const updated = getAllSettings();
