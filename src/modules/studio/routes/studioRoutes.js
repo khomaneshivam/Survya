@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 const router = express.Router();
 import studioController from "../controllers/studioController.js";
 import { authenticateToken, requireWorkspaceAdmin } from "../../../shared/index.js";
@@ -34,6 +34,8 @@ router.post("/experiences/:id/rollback", (req, res, next) => studioController.ro
 router.get("/experiences/:id/versions", (req, res, next) => studioController.listVersions(req, res, next));
 router.get("/audit-logs", (req, res, next) => studioController.listAuditLogs(req, res, next));
 router.get("/analytics", (req, res, next) => studioController.getAnalytics(req, res, next));
+router.get("/gbp-kit", (req, res, next) => studioController.getGbpKit(req, res, next));
+router.put("/gbp-kit", (req, res, next) => studioController.updateGbpKit(req, res, next));
 router.get("/domain-access", (req, res, next) => studioController.getDomainAccess(req, res, next));
 router.post("/domain-access/activate", (req, res, next) => studioController.activateDomain(req, res, next));
 

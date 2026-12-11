@@ -20,6 +20,7 @@ function getMealPlanNightlySurcharge(rp, basePrice) {
 export default function OfferingDetailBottomSheet({
   isOpen = false,
   offering = null,
+  initialVariantRef = '',
   experience = {},
   ratePlans = [],
   addOns = [],
@@ -72,7 +73,17 @@ export default function OfferingDetailBottomSheet({
     setSheetQty(Math.max(1, Number(initialSelectedQty || quantity || 1)));
     setRatePlanId(selectedRatePlanId || ratePlans[0]?.id || null);
     const vars = Array.isArray(offering.variants) ? offering.variants : [];
-    setSelectedVariant(vars.find((v) => Number(v.stock ?? v.stockSummary?.available ?? 1) > 0) || vars[0] || null);
+    const deepRef = String(initialVariantRef || '').trim().toLowerCase();
+    const matchedVar = deepRef
+      ? vars.find(
+          (v) =>
+            String(v.sku ?? '').toLowerCase() === deepRef ||
+            String(v.variantSku ?? '').toLowerCase() === deepRef ||
+            String(v.id ?? '').toLowerCase() === deepRef ||
+            String(v.variantId ?? '').toLowerCase() === deepRef
+        )
+      : null;
+    setSelectedVariant(matchedVar || vars.find((v) => Number(v.stock ?? v.stockSummary?.available ?? 1) > 0) || vars[0] || null);
     setAddonIds(Array.isArray(selectedAddOnIds) ? selectedAddOnIds : []);
     setShowRateForm(false);
     setOfferError('');

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Compass,
   Images,
@@ -42,6 +42,8 @@ export default function MobileAppShell({
   galleryPhotos = [],
   sessionToken = null,
   stateData = {},
+  attribution = null,
+  initialItemRef = '',
   onSwitchChannel,
   onSessionTokenUpdate
 }) {
@@ -132,7 +134,51 @@ export default function MobileAppShell({
 
   // Slide-up bottom sheets & confirmation banner
   const [sheetOffering, setSheetOffering] = useState(null);
+  const [deepLinkVariantRef, setDeepLinkVariantRef] = useState('');
+  const deepLinkAppliedRef = useRef(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+
+  // GBP Product / Room deep link (/x/:slug?item=<id_or_sku>) -> open Rooms/Catalog & matching item sheet once loaded
+  useEffect(() => {
+    if (deepLinkAppliedRef.current) return;
+    const ref = String(initialItemRef || '').trim();
+    if (!ref || !Array.isArray(offerings) || offerings.length === 0) return;
+
+    const cleanNumericRef = ref.replace(/^room_/i, '');
+    const lowerRef = ref.toLowerCase();
+    let matchedVariant = '';
+    const found = offerings.find((o) => {
+      if (
+        String(o.id ?? '').toLowerCase() === lowerRef ||
+        String(o.roomTypeId ?? '').toLowerCase() === lowerRef ||
+        String(o.room_type_id ?? '').toLowerCase() === lowerRef ||
+        String(o.sku ?? '').toLowerCase() === lowerRef ||
+        (cleanNumericRef && String(o.roomTypeId ?? o.room_type_id ?? '') === cleanNumericRef)
+      ) {
+        return true;
+      }
+      const vars = Array.isArray(o.variants) ? o.variants : [];
+      const hitVar = vars.find(
+        (v) =>
+          String(v.sku ?? '').toLowerCase() === lowerRef ||
+          String(v.variantSku ?? '').toLowerCase() === lowerRef ||
+          String(v.id ?? '').toLowerCase() === lowerRef ||
+          String(v.variantId ?? '').toLowerCase() === lowerRef
+      );
+      if (hitVar) {
+        matchedVariant = String(hitVar.sku || hitVar.id || hitVar.variantId || '');
+        return true;
+      }
+      return false;
+    });
+
+    if (found) {
+      deepLinkAppliedRef.current = true;
+      setActiveTab('offerings');
+      setDeepLinkVariantRef(matchedVariant);
+      setSheetOffering(found);
+    }
+  }, [initialItemRef, offerings]);
   const [bookingBanner, setBookingBanner] = useState(null);
   const [activityRefreshNonce, setActivityRefreshNonce] = useState(0);
 
@@ -500,6 +546,7 @@ export default function MobileAppShell({
               experience={experience}
               storeConfig={storeConfig}
               stateData={stateData}
+              attribution={attribution}
               selectedItems={selectedItems}
               onChangeItemQty={handleSetOfferingQty}
               onGoToCatalog={() => setActiveTab('offerings')}
@@ -655,6 +702,7 @@ export default function MobileAppShell({
         <OfferingDetailBottomSheet
           isOpen={Boolean(sheetOffering)}
           offering={sheetOffering}
+          initialVariantRef={deepLinkVariantRef}
           experience={experience}
           ratePlans={ratePlans}
           addOns={addOns}
@@ -677,7 +725,7 @@ export default function MobileAppShell({
           selectedAddOnIds={selectedAddOnIds}
           activeNegotiation={activeNegotiation}
           onNegotiationApplied={(neg) => setActiveNegotiation(neg)}
-          onClose={() => setSheetOffering(null)}
+          onClose={() => { setSheetOffering(null); setDeepLinkVariantRef(''); }}
           onApplySelection={handleApplySheetSelection}
         />
 
@@ -689,6 +737,7 @@ export default function MobileAppShell({
           isPreview={isPreview}
           sessionToken={sessionToken}
           stateData={stateData}
+          attribution={attribution}
           selectedOffering={selectedOffering}
           selectedItems={selectedItems}
           onChangeItemQty={(offeringObj, nextQty) => handleSetOfferingQty(offeringObj, nextQty)}

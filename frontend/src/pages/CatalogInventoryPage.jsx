@@ -43,7 +43,8 @@ import {
   ToggleRight,
   X,
   Image,
-  Upload
+  Upload,
+  Link2
 } from 'lucide-react';
 
 const DOMAIN_ICONS = {
@@ -117,6 +118,28 @@ export default function CatalogInventoryPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // ALL | ACTIVE | SOLD_OUT
   const [mainTab, setMainTab] = useState('items'); // 'items' | 'availability' | 'addons' | 'pricing'
+  const [gbpKitInfo, setGbpKitInfo] = useState(null);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/v1/studio/gbp-kit', { headers: getAuthHeaders(token) })
+      .then((r) => r.json())
+      .then((j) => { if (j?.success && j.data) setGbpKitInfo(j.data); })
+      .catch(() => {});
+  }, [token]);
+
+  const handleCopyGbpCatalogLink = (item) => {
+    const slug = gbpKitInfo?.selectedExperience?.slug;
+    if (!slug) {
+      uiToast('Publish a Storefront experience in Survya Studio first.', 'error');
+      return;
+    }
+    const origin = gbpKitInfo?.publicOrigin || 'https://survya.flex-us.in';
+    const itemRef = item.sku || item.room_type_id || item.id;
+    const url = `${origin}/x/${encodeURIComponent(slug)}?item=${encodeURIComponent(String(itemRef))}&utm_source=google_maps&utm_medium=gbp_product`;
+    navigator.clipboard.writeText(url);
+    uiToast(`Copied GBP Product Link for ${item.title || 'item'}`, 'success');
+  };
   const [showBlueprintsModal, setShowBlueprintsModal] = useState(false);
 
   // Modals & Drawers
@@ -643,6 +666,16 @@ export default function CatalogInventoryPage() {
               </MuiButton>
             </Tooltip>
           )}
+          <Tooltip title="Copy GBP Product Link">
+            <IconButton
+              size="small"
+              onClick={() => handleCopyGbpCatalogLink(item)}
+              aria-label={`Copy GBP Product Link for ${item.title || 'item'}`}
+              sx={{ border: '1px solid #BFDBFE', bgcolor: '#EFF6FF', color: '#1D4ED8', width: 30, height: 30 }}
+            >
+              <Link2 size={15} />
+            </IconButton>
+          </Tooltip>
           <Tooltip title="Edit Item">
             <IconButton
               size="small"

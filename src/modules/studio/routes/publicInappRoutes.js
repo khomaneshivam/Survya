@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 const router = express.Router();
 import runtimeController from "../controllers/inappRuntimeController.js";
 import inappCallService from "../services/inapp/inappCallService.js";
@@ -16,6 +16,9 @@ router.get("/:slug/availability", (req, res, next) => runtimeController.getAvail
 router.post("/:slug/quote", (req, res, next) => runtimeController.calculateQuote(req, res, next));
 router.get("/:slug/activity", (req, res, next) => runtimeController.getActivity(req, res, next));
 router.post("/:slug/book", (req, res, next) => runtimeController.bookExperience(req, res, next));
+router.post("/:slug/visit", (req, res, next) => runtimeController.recordVisit(req, res, next));
+router.post("/:slug/enquiry", (req, res, next) => runtimeController.submitEnquiry(req, res, next));
+router.post("/:slug/order", (req, res, next) => runtimeController.checkoutStorefront(req, res, next));
 
 // Session Lifecycle & Opaque Continuation Token Exchange
 router.post("/:slug/session", (req, res, next) => runtimeController.handleSession(req, res, next));

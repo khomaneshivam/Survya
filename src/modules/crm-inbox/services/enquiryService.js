@@ -116,7 +116,12 @@ function createEnquiry(tenantId = 1, data = {}, userId = "system") {
   if (isNaN(cin.getTime()) || isNaN(cout.getTime())) {
     throw new Error("Invalid date format provided for check-in or check-out.");
   }
-  if (cout < cin || (cout.getTime() === cin.getTime() && !form_submission_id && String(source_channel || "").toUpperCase() !== "FORM")) {
+  if (
+    cout < cin ||
+    (cout.getTime() === cin.getTime() &&
+      !form_submission_id &&
+      !["FORM", "INAPP_ENQUIRY", "GOOGLE_MAPS", "WHATSAPP_GBP"].includes(String(source_channel || "").toUpperCase()))
+  ) {
     throw new Error("Check-out date must be strictly after check-in date.");
   }
 
@@ -1068,6 +1073,39 @@ function getDashboardSummary(tenantId = 1, user = null, options = {}) {
     }
   } catch (_) {}
 
+  // GBP (Google Maps) end-to-end KPI strip
+  let gbpMetrics = { visits: 0, leads: 0, confirmed_count: 0, revenue: 0 };
+  try {
+    let gDateSql = "";
+    const gParams = [tenantId];
+    if (dateFrom) {
+      gDateSql += " AND created_at >= ?";
+      gParams.push(`${dateFrom} 00:00:00`);
+    }
+    if (dateTo) {
+      gDateSql += " AND created_at <= ?";
+      gParams.push(`${dateTo} 23:59:59`);
+    }
+    const visitCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM inapp_visit_events WHERE tenant_id = ? AND utm_source = 'google_maps' ${gDateSql}`).get(...gParams)?.cnt || 0;
+    const sessCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM inapp_sessions WHERE tenant_id = ? AND utm_source = 'google_maps' AND COALESCE(demo_mode, 0) = 0 AND COALESCE(delete_status, 0) = 0 ${gDateSql}`).get(...gParams)?.cnt || 0;
+    const cCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM contacts WHERE tenant_id = ? AND utm_source = 'google_maps' ${gDateSql}`).get(...gParams)?.cnt || 0;
+    const eCnt = db.prepare(`SELECT COUNT(*) AS cnt FROM booking_enquiries WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 AND utm_source = 'google_maps' ${gDateSql}`).get(...gParams)?.cnt || 0;
+    const txnRow = db.prepare(`
+      SELECT COUNT(*) AS cnt, COALESCE(SUM(COALESCE(grand_total, 0)), 0) AS rev
+      FROM universal_transactions
+      WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0
+        AND COALESCE(fulfillment_status, '') NOT IN ('CANCELLED')
+        AND COALESCE(reference_code, '') NOT LIKE 'TXN-ENQ-%'
+        AND utm_source = 'google_maps' ${gDateSql}
+    `).get(...gParams);
+    gbpMetrics = {
+      visits: Math.max(Number(visitCnt || 0), Number(sessCnt || 0)),
+      leads: Math.max(Number(cCnt || 0), Number(eCnt || 0)),
+      confirmed_count: Number(txnRow?.cnt || 0),
+      revenue: Number(txnRow?.rev || 0)
+    };
+  } catch (_) {}
+
   return {
     counts,
     financial: {
@@ -1079,6 +1117,7 @@ function getDashboardSummary(tenantId = 1, user = null, options = {}) {
       universal_paid_revenue: universalPaidRevenue,
       avg_quote_value: Math.round(financial?.avg_quote_value || 0)
     },
+    gbp_metrics: gbpMetrics,
     conversion_rate: conversionRate,
     submissions: submissionsSummary,
     assignments: ownerAssignments,

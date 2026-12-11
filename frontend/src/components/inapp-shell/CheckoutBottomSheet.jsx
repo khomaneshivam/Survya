@@ -9,6 +9,7 @@ export default function CheckoutBottomSheet({
   isPreview = false,
   sessionToken = null,
   stateData = {},
+  attribution = null,
   selectedOffering = null,
   selectedItems = [],
   onChangeItemQty,
@@ -203,6 +204,13 @@ export default function CheckoutBottomSheet({
       return;
     }
 
+    const resolveEffectiveAttribution = () => {
+      let stored = {};
+      try { stored = JSON.parse(sessionStorage.getItem(`survya_utm_${slug}`) || '{}') || {}; } catch (_) {}
+      return { ...stored, ...(attribution && typeof attribution === 'object' ? attribution : {}) };
+    };
+    const effectiveAttr = resolveEffectiveAttribution();
+
     setSubmitting(true);
     try {
       if (isStore) {
@@ -224,6 +232,7 @@ export default function CheckoutBottomSheet({
             deliveryType,
             paymentMethod,
             shippingAddress: deliveryType === 'SHIPPING' ? shippingAddr : {},
+            attribution: Object.keys(effectiveAttr).length > 0 ? effectiveAttr : undefined,
             notes: notes.trim() || undefined
           })
         });
@@ -281,6 +290,7 @@ export default function CheckoutBottomSheet({
           guestName: guestName.trim(),
           guestPhone: guestPhone.trim(),
           guestEmail: guestEmail.trim() || undefined,
+          attribution: Object.keys(effectiveAttr).length > 0 ? effectiveAttr : undefined,
           notes: notes.trim() || undefined
         })
       });

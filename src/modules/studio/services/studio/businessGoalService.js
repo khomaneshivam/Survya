@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { db } from "../../../../shared/index.js";
 import universalPricingService from "../universal/universalPricingService.js";
 import emailNotificationService from "./emailNotificationService.js";
-import { enquiryService } from "../../../crm-inbox/index.js";
+import { enquiryService, contactCrmService } from "../../../crm-inbox/index.js";
 // quotationService imported above
 import { hospitalityPricingService, quotationService } from "../../../hospitality/index.js";
 import { calculatePublicQuote, resolveLinkedPropertyForExperience } from "../inapp/inappRuntimeService.js";
@@ -322,9 +322,27 @@ function recordGoalCompletion({
   });
 
   // Downstream sync into CRM Contacts, Booking Enquiries, Quotes, and Orders & Bookings
+  const rawAttr = (stateData?.attribution && typeof stateData.attribution === "object") ? stateData.attribution : {};
+  const attrUtmSource = String(rawAttr.utm_source || rawAttr.utmSource || stateData?.utm_source || stateData?.utmSource || session?.utm_source || "").trim() || null;
+  const attrUtmMedium = String(rawAttr.utm_medium || rawAttr.utmMedium || stateData?.utm_medium || stateData?.utmMedium || session?.utm_medium || "").trim() || null;
+  const attrUtmCampaign = String(rawAttr.utm_campaign || rawAttr.utmCampaign || stateData?.utm_campaign || stateData?.utmCampaign || session?.utm_campaign || "").trim() || null;
+  const attrUtmContent = String(rawAttr.utm_content || rawAttr.utmContent || stateData?.utm_content || stateData?.utmContent || session?.utm_content || "").trim() || null;
+  const resolvedSourceChannel = attrUtmSource === "google_maps" ? "GOOGLE_MAPS" : "IN_APP";
+
   if (!session?.demo_mode && !stateData?.demoMode && customerPhone) {
     try {
-      enquiryService.upsertContact(numericTenantId, customerPhone, customerName, customerEmail, "IN_APP");
+      contactCrmService.upsertAndEnrichContact(numericTenantId, {
+        phone: customerPhone,
+        name: customerName,
+        email: customerEmail,
+        source: resolvedSourceChannel,
+        attribution: {
+          utm_source: attrUtmSource,
+          utm_medium: attrUtmMedium,
+          utm_campaign: attrUtmCampaign,
+          utm_content: attrUtmContent
+        }
+      });
     } catch (contactErr) {
       console.warn("[businessGoalService] Contact upsert warning:", contactErr.message);
     }
@@ -377,7 +395,12 @@ function recordGoalCompletion({
           room_type_id: selectedRoomId || multiSelected?.[0]?.roomTypeId || null,
           room_preference: stateData.selectedItemTitle || null,
           flow_session_id: session?.id ? `inapp_${session.id}` : null,
-          notes: `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`
+          notes: `Survya In-App Experience (${experience.name}) [Ref: ${finalRef}]`,
+          utm_source: attrUtmSource,
+          utm_medium: attrUtmMedium,
+          utm_campaign: attrUtmCampaign,
+          utm_content: attrUtmContent,
+          source_channel: resolvedSourceChannel
         }, "inapp_studio");
 
         if (enq?.id && pricing.grandTotal > 0 && (!enq.quotes || enq.quotes.length === 0)) {
@@ -452,6 +475,7 @@ function recordGoalCompletion({
             subtotal_amount, addons_amount, discount_amount, tax_amount, grand_total,
             deposit_due, amount_paid, balance_due, currency,
             payment_status, fulfillment_status, notes, metadata_json,
+            attribution_json, utm_source, utm_medium, utm_campaign, utm_content,
             active_status, delete_status, created_by, updated_by,
             created_at, updated_at
           ) VALUES (
@@ -463,6 +487,7 @@ function recordGoalCompletion({
             ?, 0, 0, ?, ?,
             ?, 0, ?, ?,
             'UNPAID', ?, ?, ?,
+            ?, ?, ?, ?, ?,
             1, 0, 'inapp_studio', 'inapp_studio',
             UTC_TIMESTAMP(), UTC_TIMESTAMP()
           )
@@ -499,8 +524,25 @@ function recordGoalCompletion({
             selectedItems: Array.isArray(stateData.selectedItems) ? stateData.selectedItems : undefined,
             mealPlan: stateData.mealPlan || null,
             ratePlanId: stateData.ratePlanId || null
-          })
+          }),
+          JSON.stringify({
+            utm_source: attrUtmSource,
+            utm_medium: attrUtmMedium,
+            utm_campaign: attrUtmCampaign,
+            utm_content: attrUtmContent
+          }),
+          attrUtmSource,
+          attrUtmMedium,
+          attrUtmCampaign,
+          attrUtmContent
         );
+
+        if (txnRes?.lastInsertRowid && resolvedSourceChannel !== "IN_APP") {
+          try {
+            db.prepare("UPDATE universal_transactions SET source_channel = ? WHERE id = ?")
+              .run(resolvedSourceChannel, txnRes.lastInsertRowid);
+          } catch (_) {}
+        }
 
         const txnItemsSource = Array.isArray(stateData.selectedItems) && stateData.selectedItems.length > 0
           ? stateData.selectedItems

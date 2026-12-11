@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Card, CardBody, Button, Badge, DataTable, uiToast } from '../ui';
 import { getAuthHeaders } from '../../utils/apiAuth';
 import { BarChart3, ShieldCheck, History, RotateCcw, CheckCircle2 } from 'lucide-react';
+import GbpGrowthKitCard from './GbpGrowthKitCard';
 
 export default function AnalyticsGovernanceTab({ token, experiences = [], onRefreshExperiences, toast }) {
   const [analytics, setAnalytics] = useState(null);
@@ -171,6 +172,14 @@ export default function AnalyticsGovernanceTab({ token, experiences = [], onRefr
         <Stat label="Human Handoffs" value={f.humanHandoffs ?? 0} />
         <Stat label="Revenue Attributed" value={`₹${Number(f.totalAttributedRevenue || 0).toLocaleString('en-IN')}`} />
       </div>
+
+      {/* Google Business Profile (GBP) Growth Kit & Metrics */}
+      <GbpGrowthKitCard
+        token={token}
+        experienceId={analyticsExpFilter !== 'ALL' ? analyticsExpFilter : (experiences[0]?.id || null)}
+        gbpMetrics={analytics?.gbpMetrics || { visits: 0, leads: 0, confirmedCount: 0, revenue: 0 }}
+        onSaved={loadAnalyticsAndAudit}
+      />
 
       {/* Versioning, Validation & Safe Rollback */}
       <Card>

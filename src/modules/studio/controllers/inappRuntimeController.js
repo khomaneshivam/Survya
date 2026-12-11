@@ -30,6 +30,7 @@ async function handleSession(req, res) {
       contactPhone,
       contactName,
       initialData,
+      attribution: req.body?.attribution || req.query,
       demoMode: Boolean(demoMode)
     });
     return res.status(200).json({ success: true, data });
@@ -226,6 +227,30 @@ async function bookExperience(req, res) {
   }
 }
 
+async function recordVisit(req, res) {
+  try {
+    const data = inappRuntimeService.recordPublicVisit(req.params.slug, {
+      ...(req.body || {}),
+      referrerUrl: req.body?.referrerUrl || req.headers.referer || null
+    });
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
+async function submitEnquiry(req, res) {
+  try {
+    const result = inappRuntimeService.submitPublicEnquiry(req.params.slug, {
+      ...(req.body || {}),
+      referrerUrl: req.body?.referrerUrl || req.headers.referer || null
+    });
+    return res.status(201).json(result);
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, message: err.message });
+  }
+}
+
 async function submitNegotiationOffer(req, res) {
   try {
     const { slug } = req.params;
@@ -359,6 +384,8 @@ export {
   calculateQuote,
   getActivity,
   bookExperience,
+  recordVisit,
+  submitEnquiry,
   submitNegotiationOffer,
   getNegotiationStatus,
   getStorefrontData,
@@ -386,6 +413,8 @@ export default {
   calculateQuote,
   getActivity,
   bookExperience,
+  recordVisit,
+  submitEnquiry,
   submitNegotiationOffer,
   getNegotiationStatus,
   getStorefrontData,

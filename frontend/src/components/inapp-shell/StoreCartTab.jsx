@@ -21,6 +21,7 @@ export default function StoreCartTab({
   experience = {},
   storeConfig = null,
   stateData = {},
+  attribution = null,
   selectedItems = [],
   onChangeItemQty,
   onGoToCatalog,
@@ -210,6 +211,10 @@ export default function StoreCartTab({
       return;
     }
 
+    let storedAttr = {};
+    try { storedAttr = JSON.parse(sessionStorage.getItem(`survya_utm_${slug}`) || '{}') || {}; } catch (_) {}
+    const effectiveAttr = { ...storedAttr, ...(attribution && typeof attribution === 'object' ? attribution : {}) };
+
     setSubmitting(true);
     try {
       const itemsReq = selectedItems.map((entry) => ({
@@ -235,6 +240,7 @@ export default function StoreCartTab({
             stateCode: shippingAddr.stateCode.trim().toUpperCase() || 'MH',
             pincode: shippingAddr.pincode.trim()
           } : {},
+          attribution: Object.keys(effectiveAttr).length > 0 ? effectiveAttr : undefined,
           notes: notes.trim() || undefined
         })
       });

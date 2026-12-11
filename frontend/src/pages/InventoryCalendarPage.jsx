@@ -63,7 +63,8 @@ import {
   MapPin,
   Phone,
   Mail,
-  Globe
+  Globe,
+  Link2
 } from 'lucide-react';
 
 const STANDARD_AMENITIES = [
@@ -111,6 +112,27 @@ const TABS = [
 export default function InventoryCalendarPage() {
   const { token, user, isAdmin } = useAuth();
   const [activeSubTab, setActiveSubTab] = useState('overview');
+  const [gbpKitInfo, setGbpKitInfo] = useState(null);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/v1/studio/gbp-kit', { headers: getAuthHeaders(token) })
+      .then((r) => r.json())
+      .then((j) => { if (j?.success && j.data) setGbpKitInfo(j.data); })
+      .catch(() => {});
+  }, [token]);
+
+  const handleCopyGbpRoomLink = (cat) => {
+    const slug = gbpKitInfo?.selectedExperience?.slug;
+    if (!slug) {
+      uiToast('Publish a Hospitality experience in Survya Studio first.', 'error');
+      return;
+    }
+    const origin = gbpKitInfo?.publicOrigin || 'https://survya.flex-us.in';
+    const url = `${origin}/x/${encodeURIComponent(slug)}?item=${encodeURIComponent(`room_${cat.id}`)}&utm_source=google_maps&utm_medium=gbp_product`;
+    navigator.clipboard.writeText(url);
+    uiToast(`Copied GBP link for ${cat.name}`, 'success');
+  };
 
   // Multi-property & Active Property State (never hardcode Property #1)
   const [properties, setProperties] = useState([]);
@@ -2083,6 +2105,14 @@ export default function InventoryCalendarPage() {
                       </Button>
                       <Button variant="secondary" size="sm" onClick={() => handleOpenEditRoom(cat)}>
                         Specs
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        title="Copy GBP Product Link"
+                        onClick={() => handleCopyGbpRoomLink(cat)}
+                      >
+                        <Link2 size={14} /> GBP Link
                       </Button>
                       <Button
                         variant="secondary"

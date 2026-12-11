@@ -547,6 +547,12 @@ class JobWorkerEngine extends EventEmitter {
       return { success: true, referenceCode: refCode, status: "FEEDBACK_SENT" };
     });
 
+    // 14b. Automated Google Review Booster Handler
+    this.registerHandler("REVIEW_BOOSTER_SEND", async (payload, job) => {
+      const { reviewBoosterService } = await import("../../modules/workflows/index.js");
+      return await reviewBoosterService.processReviewBoosterJob(payload, job);
+    });
+
     // 15. Flow Drop-Off Daily Rollup Handler
     this.registerHandler("ROLLUP_FLOW_DROPOFFS", async (payload, job) => {
       const { flowAnalyticsService } = await import("../../modules/workflows/index.js");

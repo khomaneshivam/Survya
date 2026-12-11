@@ -430,6 +430,8 @@ router.post("/broadcast/stream-token", authenticateToken, requireTenantAccess, a
 // =========================================================================
 router.get("/settings", authenticateToken, requireTenantAccess, authorize("read", "settings"), (req, res, next) => settingsController.getSettings(req, res, next));
 router.post("/settings", authenticateToken, requireAdmin, (req, res, next) => settingsController.updateSettings(req, res, next));
+router.get(["/v1/settings/review-booster", "/settings/review-booster"], authenticateToken, requireTenantAccess, authorize("read", "settings"), (req, res, next) => settingsController.getReviewBoosterConfig(req, res, next));
+router.put(["/v1/settings/review-booster", "/settings/review-booster"], authenticateToken, requireTenantAccess, authorize("update", "settings"), (req, res, next) => settingsController.updateReviewBoosterConfig(req, res, next));
 router.post("/settings/test-connection", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.handleTestConnection(req, res, next));
 router.get("/settings/verify-meta", authenticateToken, (req, res, next) => settingsController.handleTestConnection(req, res, next));
 router.post("/settings/verify-meta", authenticateToken, requireWorkspaceAdmin, (req, res, next) => settingsController.handleTestConnection(req, res, next));

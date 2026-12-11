@@ -4,6 +4,7 @@ import { getOrCreateStore, parseJsonSafe, ensureDefaultWarehouse } from "./ecomS
 import { calculateStoreQuote } from "./ecomPricingEngine.js";
 import { reserveOrderItems, commitHoldToSaleIssue, releaseHoldToken } from "./ecomInventoryService.js";
 import paymentService from "./ecomPaymentService.js";
+import { contactCrmService } from "../../crm-inbox/index.js";
 
 function round2(v) {
   return Math.round((Number(v) || 0) * 100) / 100;
@@ -228,7 +229,17 @@ function updateCartCheckoutMeta(tenantId = 1, storeId = null, cartToken, { coupo
 /**
  * Upserts Contact record quietly during checkout (CRM sync).
  */
-function ensureContactForCheckout(tenantId, { name, phone, email, source = "INAPP_STORE" }) {
+function ensureContactForCheckout(tenantId, { name, phone, email, source = "INAPP_STORE", attribution = null }) {
+  try {
+    const contact = contactCrmService.upsertAndEnrichContact(tenantId, {
+      phone,
+      name,
+      email: email || null,
+      source,
+      attribution
+    });
+    if (contact?.id) return Number(contact.id);
+  } catch (_) {}
   try {
     let contact = db.prepare(`
       SELECT id FROM contacts WHERE tenant_id = ? AND phone_e164 = ? LIMIT 1
@@ -364,18 +375,28 @@ async function checkoutOrder(tenantId = 1, storeId = null, payload = {}, actorUs
 
   let transactionId = null;
   try {
+    const rawCartAttr = parseJsonSafe(cartRecord?.attribution_json, {});
+    const nestedAttr = (payload.attribution && typeof payload.attribution === "object") ? payload.attribution : {};
+    const resolvedAttr = {
+      utm_source: String(nestedAttr.utm_source || nestedAttr.utmSource || payload.utm_source || payload.utmSource || rawCartAttr.utm_source || rawCartAttr.utmSource || "").trim() || null,
+      utm_medium: String(nestedAttr.utm_medium || nestedAttr.utmMedium || payload.utm_medium || payload.utmMedium || rawCartAttr.utm_medium || rawCartAttr.utmMedium || "").trim() || null,
+      utm_campaign: String(nestedAttr.utm_campaign || nestedAttr.utmCampaign || payload.utm_campaign || payload.utmCampaign || rawCartAttr.utm_campaign || rawCartAttr.utmCampaign || "").trim() || null,
+      utm_content: String(nestedAttr.utm_content || nestedAttr.utmContent || payload.utm_content || payload.utmContent || rawCartAttr.utm_content || rawCartAttr.utmContent || "").trim() || null
+    };
+    const attribution = resolvedAttr;
+
     const contactId = ensureContactForCheckout(numericTenantId, {
       name: customerName,
       phone: cleanPhone,
       email: customerEmail,
-      source: payload.orderSource || "INAPP_STORE"
+      source: resolvedAttr.utm_source === "google_maps" ? "GOOGLE_MAPS" : (payload.orderSource || "INAPP_STORE"),
+      attribution: resolvedAttr
     });
 
     const isCod = paymentMethod === "COD";
     const initialFulfillmentStatus = isCod ? "CONFIRMED" : "PENDING";
     const initialFulfillmentStage = isCod ? "COD_PENDING" : "PENDING_PAYMENT";
     const initialPayStatus = isCod ? "COD_PENDING" : "UNPAID";
-    const attribution = payload.attribution || parseJsonSafe(cartRecord?.attribution_json, {});
 
     const txnIns = db.prepare(`
       INSERT INTO universal_transactions (
@@ -384,14 +405,15 @@ async function checkoutOrder(tenantId = 1, storeId = null, payload = {}, actorUs
         inapp_session_id, hold_id, subtotal_amount, discount_amount, tax_amount, cgst_total, sgst_total, igst_total,
         shipping_fee, cod_fee, coupon_code, grand_total, deposit_due, amount_paid, balance_due, currency,
         payment_status, fulfillment_status, fulfillment_stage, notes, metadata_json, attribution_json,
+        utm_source, utm_medium, utm_campaign, utm_content,
         created_by, updated_by
-      ) VALUES (?, ?, ?, ?, 'ORDER', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, 'ORDER', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       numericTenantId,
       store.id,
       wh.id,
       referenceCode,
-      String(payload.sourceChannel || "INAPP_STUDIO"),
+      String(payload.sourceChannel || (resolvedAttr.utm_source === "google_maps" ? "GOOGLE_MAPS" : "INAPP_STUDIO")),
       String(payload.orderSource || "INAPP_STORE"),
       deliveryType,
       JSON.stringify(shippingAddress || {}),
@@ -420,6 +442,10 @@ async function checkoutOrder(tenantId = 1, storeId = null, payload = {}, actorUs
       payload.notes || null,
       JSON.stringify({ contactId, taxSplitType: quote.taxSplitType }),
       JSON.stringify(attribution || {}),
+      resolvedAttr.utm_source,
+      resolvedAttr.utm_medium,
+      resolvedAttr.utm_campaign,
+      resolvedAttr.utm_content,
       String(actorUserId),
       String(actorUserId)
     );
@@ -497,8 +523,8 @@ async function checkoutOrder(tenantId = 1, storeId = null, payload = {}, actorUs
       db.prepare(`
         INSERT INTO ecom_store_events (
           tenant_id, store_id, event_type, session_token, transaction_id,
-          chat_link_id, utm_source, utm_campaign, wa_agent_id, monetary_value
-        ) VALUES (?, ?, 'ORDER_COMPLETED', ?, ?, ?, ?, ?, ?, ?)
+          chat_link_id, utm_source, utm_medium, utm_campaign, wa_agent_id, monetary_value
+        ) VALUES (?, ?, 'ORDER_COMPLETED', ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         numericTenantId,
         store.id,
@@ -506,6 +532,7 @@ async function checkoutOrder(tenantId = 1, storeId = null, payload = {}, actorUs
         transactionId,
         attribution?.chatLinkId || attribution?.chat_link_id || null,
         attribution?.utm_source || attribution?.utmSource || null,
+        attribution?.utm_medium || attribution?.utmMedium || null,
         attribution?.utm_campaign || attribution?.utmCampaign || null,
         attribution?.wa_agent_id || attribution?.waAgentId || null,
         quote.grandTotal

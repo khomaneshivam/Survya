@@ -1251,6 +1251,20 @@ class WebhookService {
       console.warn("[Webhook Attribution] Match warning:", attrErr.message);
     }
 
+    // Detect GBP ("google maps") on contact's first inbound message (check BEFORE inserting current row)
+    let isFirstInboundForPhone = false;
+    try {
+      const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
+      const priorInbound = db.prepare(`
+        SELECT COUNT(*) as cnt
+        FROM customer_replies
+        WHERE tenant_id = ?
+          AND (from_phone = ? OR RIGHT(from_phone, 10) = ?)
+          AND message_type != 'outbound'
+      `).get(tenantId, cleanPhone, last10);
+      isFirstInboundForPhone = Number(priorInbound?.cnt || 0) === 0;
+    } catch (_) {}
+
     const replySource = matchedLinkId ? "CHAT_LINK" : "WHATSAPP";
 
     const insertStmt = db.prepare(`
@@ -1288,10 +1302,65 @@ class WebhookService {
     const maskedSender = cleanPhone.length > 4 ? `***${cleanPhone.slice(-4)}` : "***";
     console.log(`[Webhook] Saved customer reply #${runResult.lastInsertRowid} from ${maskedSender} (type: ${msgType}, link: ${matchedLinkId || 'direct'})`);
 
-    // PRD PR-004: Upsert contact for incoming guest message
+    // PRD PR-004: Upsert contact for incoming guest message & auto-tag GBP WhatsApp leads
+    const matchesGoogleMaps = typeof messageBody === "string" && /google\s*maps/i.test(messageBody);
     try {
-      // enquiryService imported at module top
       enquiryService.upsertContact(tenantId, cleanPhone, customerName, null, "WHATSAPP_INBOUND");
+      if (matchesGoogleMaps) {
+        const last10 = cleanPhone.length >= 10 ? cleanPhone.slice(-10) : cleanPhone;
+        const existingContact = db.prepare(`
+          SELECT id, utm_source FROM contacts
+          WHERE tenant_id = ? AND (phone_e164 = ? OR RIGHT(phone_e164, 10) = ?)
+          ORDER BY id ASC LIMIT 1
+        `).get(tenantId, cleanPhone, last10);
+
+        if (isFirstInboundForPhone || !existingContact?.utm_source) {
+          contactCrmService.upsertAndEnrichContact(tenantId, {
+            phone: cleanPhone,
+            name: customerName,
+            source: "GOOGLE_MAPS",
+            attribution: {
+              utm_source: "google_maps",
+              utm_medium: "gbp_chat",
+              utm_campaign: "gbp_whatsapp"
+            }
+          });
+
+          const openEnq = db.prepare(`
+            SELECT id, utm_source FROM booking_enquiries
+            WHERE tenant_id = ? AND RIGHT(phone_e164, 10) = ? AND COALESCE(delete_status, 0) = 0
+            ORDER BY id DESC LIMIT 1
+          `).get(tenantId, last10);
+
+          if (openEnq && !openEnq.utm_source) {
+            db.prepare(`
+              UPDATE booking_enquiries
+              SET utm_source = 'google_maps',
+                  utm_medium = COALESCE(NULLIF(utm_medium, ''), 'gbp_chat'),
+                  utm_campaign = COALESCE(NULLIF(utm_campaign, ''), 'gbp_whatsapp'),
+                  source_channel = COALESCE(NULLIF(source_channel, ''), 'GOOGLE_MAPS')
+              WHERE id = ?
+            `).run(openEnq.id);
+          } else if (!openEnq) {
+            const todayYmd = new Date().toISOString().slice(0, 10);
+            const propRow = db.prepare(`
+              SELECT id FROM properties WHERE tenant_id = ? AND COALESCE(delete_status, 0) = 0 ORDER BY id ASC LIMIT 1
+            `).get(tenantId);
+            enquiryService.createEnquiry(tenantId, {
+              property_id: propRow?.id || null,
+              phone: cleanPhone,
+              guest_name: customerName || "Google Maps Visitor",
+              check_in: todayYmd,
+              check_out: todayYmd,
+              notes: `Inbound WhatsApp via Google Maps: ${String(messageBody || "").slice(0, 240)}`,
+              utm_source: "google_maps",
+              utm_medium: "gbp_chat",
+              utm_campaign: "gbp_whatsapp",
+              source_channel: "GOOGLE_MAPS"
+            }, "gbp_webhook");
+          }
+        }
+      }
     } catch (contactErr) {}
 
     // If inbound media needs background downloading from Meta

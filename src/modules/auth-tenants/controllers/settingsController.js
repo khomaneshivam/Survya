@@ -7,6 +7,7 @@ import { testConnection,
   getTemplateDetails,
   resolveMetaAppSecret } from "../../whatsapp/index.js";
 import billingService from "../services/billingService.js";
+import reviewBoosterSettingsService from "../services/reviewBoosterSettingsService.js";
 import { isPlatformAdmin, cryptoUtil } from "../../../shared/index.js";
 
 /**
@@ -579,13 +580,40 @@ async function deregisterMetaPhone(req, res) {
   }
 }
 
+async function getReviewBoosterConfig(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || req.user?.tenant_id || 1);
+    const data = reviewBoosterSettingsService.getReviewBoosterSettings(tenantId);
+    return res.status(200).json({ success: true, data });
+  } catch (err) {
+    return res.status(err.statusCode || 500).json({ success: false, code: err.code || undefined, message: err.message });
+  }
+}
+
+async function updateReviewBoosterConfig(req, res) {
+  try {
+    const tenantId = Number(req.tenantId || req.user?.tenant_id || 1);
+    const actor = req.user?.id || req.user?.email || "owner";
+    const data = reviewBoosterSettingsService.updateReviewBoosterSettings(tenantId, req.body || {}, actor);
+    return res.status(200).json({
+      success: true,
+      message: "Google Review Booster settings updated.",
+      data
+    });
+  } catch (err) {
+    return res.status(err.statusCode || 400).json({ success: false, code: err.code || undefined, message: err.message });
+  }
+}
+
 export {
   getSettings,
   updateSettings,
   handleTestConnection,
   getTemplateInfo,
   registerMetaPhone,
-  deregisterMetaPhone
+  deregisterMetaPhone,
+  getReviewBoosterConfig,
+  updateReviewBoosterConfig
 };
 
 export default {
@@ -594,5 +622,7 @@ export default {
   handleTestConnection,
   getTemplateInfo,
   registerMetaPhone,
-  deregisterMetaPhone
+  deregisterMetaPhone,
+  getReviewBoosterConfig,
+  updateReviewBoosterConfig
 };
